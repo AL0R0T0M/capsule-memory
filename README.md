@@ -1,0 +1,326 @@
+# Capsule Memory
+
+**English** | [Русский](README.ru.md)
+
+Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.6.0 (final prototype, closed).
+
+[![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+[![Coverage: 96.66%](https://img.shields.io/badge/coverage-96.66%25-brightgreen.svg)](#status-prototype-closed)
+
+> Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
+> a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
+> LoRA adapter bank, KV checkpoints, background prefetch, semantic adapter routing and a
+> semantic outcome detector. There is no real LLM inference in this repository
+> (`FakeEncoder` is deterministic); the contribution is the architecture, file formats,
+> lifecycle rules and a tested reference implementation.
+
+## The problem
+
+Long-context inference spends VRAM and RAM on a token stream that grows linearly with every
+turn. A KV cache is fast while it fits, but it is large, hard to index and hard to share
+between sessions. Naive truncation loses the thread of reasoning. RAG helps with external
+documents, but it was not designed around the lifetime of a conversation: it has no
+capsule-as-attempt semantics, no provenance between derived context, no content-status GC
+and no adapter routing. What is missing is a way to treat context as an indexed, versioned
+store of reusable artifacts rather than a single flat buffer.
+
+## The idea
+
+Context is an indexable artifact store, not a tape of tokens pinned in VRAM. A **capsule**
+is one successful attempt: a user query, a tool trace, an answer, its chunks and metadata.
+Capsules live on NVMe, are indexed by SQLite + ANN, and are pulled into RAM or VRAM only
+when a turn demands them (demand paging):
+
+* **VRAM** — only the active slices and the current turn's buffer;
+* **RAM** — LRU caches: `SliceCache` for slices, `PrefetchCache` for unpacked capsules and
+  KV checkpoints, `AdapterCache` for loaded LoRA adapters;
+* **NVMe** — capsules (`.capsule`), adapters (`.adpt`), KV checkpoints (`.kvpt`) and the
+  SQLite index (`index.db`).
+
+A capsule is not a text chunk. It is an artifact with an identity, a content hash, an
+outcome, a content status (`active`/`stale`/`archived`), an orthogonal cache status
+(`hot`/`warm`/`evicted`), provenance edges to the slices it was built from, an NSI group,
+and the adapter stack / agent that produced it.
+
+## How the storage tiers fit together
+
+```
+VRAM / active context
+  |   current turn buffer (SlidingBuffer), pinned slices, active adapter stack
+  |   demand paging: only routed capsules and selected slices are loaded
+  v
+RAM (caches, bounded by bytes/entries)
+  |   SliceCache        LRU + watermark eviction, pinned active slices
+  |   PrefetchCache     unpacked capsules / KV checkpoints, byte-bounded LRU
+  |   AdapterCache      plain LRU of loaded LoRA adapters
+  |   KV checkpoint RAM prefetched KV layers for the next turn
+  v
+NVMe (durable)
+  |   capsules/<uuid7>.capsule   binary capsule v1 (META, CHUNK_TABLE, PAYLOAD, CHUNKS)
+  |   adapters/<uuid7>.adpt      ADPT artifact (A/B LoRA matrices, fake values)
+  |   kv/<capsule_id>.<chunk_id>.kvpt   KVPT checkpoint (fake layers)
+  |   index.db                  SQLite graph + edges + SQLite rows + ANN source of truth
+  |
+  +-- ANN (in-memory, rebuilt from SQLite): capsule ANN, adapter ANN, chunk ANN
+  +-- semantic embedder: hash by default, optional fastembed (text space only)
+```
+
+## Quick start
+
+```bash
+uv sync
+uv run python -m capsule_memory.cli.demo
+uv run pytest -q
+```
+
+The demo is deterministic: it runs a virtual clock, 10 mock turns, builds capsules, shows
+routing, KV checkpoints, prefetch, GC, cascading delete and isolated Phase 6 blocks
+(outcome detector, transitive `strict`, embedding rebuild). See
+[docs/DETAILED.md](docs/DETAILED.md) for the full technical tour and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete design.
+
+## How it works (short)
+
+1. **Capsule** — one successful attempt stored as a binary `.capsule` file (header, meta,
+   chunk table, payload, zstd-compressed chunks); a content hash ties the file to the index.
+2. **Index** — SQLite is the source of truth; graph edges (`PROVENANCE`, `SEQ_NEXT/PREV`,
+   `SEMANTIC_KNN`, `CHUNK_OF`, `IN_GROUP`, `AGENT_USES`) plus derived in-memory ANN indexes
+   (capsules, adapters, chunks).
+3. **NSI** — append-only versioned dictionary with redirects (`merge`, `split`,
+   `deprecate`); capsules reference an NSI version and a group edge, old names resolve to
+   current ones.
+4. **Two status axes** — durable `content_status` (`active`/`stale`/`archived`, managed by
+   GC) and ephemeral `cache_status` (`hot`/`warm`/`evicted`, owned by `SliceCache`) never
+   mix.
+5. **GC** — TTL marks capsules/adapters `stale`, explicit `archive`/`restore`, dangling
+   provenance computed on the fly, checked `delete_capsule` with `dangling`/`archive`/
+   `strict` cascades.
+6. **LoRA bank** — real ADPT structure and metadata, deterministic fake matrices; adapters
+   are routed `explicit > agent > semantic > none` over an adapter ANN.
+7. **KV checkpoints** — one `.kvpt` per capsule+chunk, linked through the index; fake
+   prefill creates checkpoints on first demand load, later turns load them via `pread`.
+8. **Prefetch** — after a turn, `SEQ_NEXT` and `SEMANTIC_KNN` targets are read into
+   `PrefetchCache` by a background thread (or synchronously in tests); target outcomes can
+   be filtered before the top-k is filled.
+9. **Semantic outcome** — heuristic keywords first, then cosine similarity of the text
+   embedding against positive/negative anchors from `config/outcome_anchors.yaml`;
+   `outcome_signal_source` reports which path fired.
+
+Every section has a detailed counterpart in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Example: what one turn does
+
+```python
+from capsule_memory.runtime.executor import TurnExecutor, TurnInput
+
+with TurnExecutor(settings, session_id="demo") as executor:
+    out = executor.execute(TurnInput("how do I cook borscht?"))
+    print(out.routed, out.slice_uses, out.routed and out.routed[0].source)
+    print(out.routing_source, out.prefetched, out.rotated_capsule_id)
+```
+
+In order, one turn validates the group/adapter routing, observes the outcome window,
+routes capsules (history + capsule ANN + `SEMANTIC_KNN` expansion), demand-loads slices
+through the chunk ANN or fallback window, serves/stores slices in `SliceCache`, runs the
+mock encoder, rotates the sliding buffer into a draft `.capsule` file, updates access
+statistics and asks the prefetcher to warm `PrefetchCache` for the next turn.
+
+## What's interesting (vs RAG / KV-swap / tiered cache)
+
+* **A capsule is one successful attempt, not a text chunk.** It carries query, trace,
+  answer, chunks, outcome, NSI group, adapter stack and agent metadata as one unit.
+* **Provenance edges are first-class.** A derived capsule knows which slices of other
+  capsules it was built from; this supports audit, on-the-fly dangling status, deletion
+  safety and cascade policies (`dangling` / `archive` / `strict`).
+* **Versioned NSI with redirects.** Groups and agents are append-only dictionary versions;
+  merge/split/deprecate chains resolve old references to current names without rewriting
+  historical capsules.
+* **Two status axes are kept apart.** Content lifecycle (durable GC state) and cache state
+  (ephemeral RAM state) are independent; a cache miss never mutates content status.
+* **History of a breaking change is documented.** Phase 5 introduced `strict` as "no direct
+  dependents at all"; Phase 6 changed it to "no live (`active`/`stale`) reachable dependents,
+  archived are not blockers", matching the dangling-provenance model. See
+  [CHANGELOG.md](CHANGELOG.md) and [docs/PHASES.md](docs/PHASES.md).
+* **Two vector spaces are never mixed.** Text space (`embedder.dim`) covers capsule
+  embeddings, adapter embeddings and semantic routing / outcome anchors; hash space
+  (`embedding_dim`) covers chunk embeddings and slice selection, even when `fastembed` is
+  enabled. This is enforced by the repository and tested.
+* **The prototype is honest about its boundaries.** `FakeEncoder` does not run an LLM,
+  adapters are fake-applied, KV layers are hash-generated and every deferred feature has a
+  written rationale in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Design invariants
+
+* SQLite is the source of truth; files are written atomically before the index row, and
+  the in-memory ANN indexes are always rebuilt from SQLite on open.
+* `content_status` (GC) and `cache_status` (RAM) are orthogonal; only GC transitions change
+  the former, only cache operations change the latter.
+* Text embeddings (`embedder.dim`) and chunk/hash embeddings (`embedding_dim`) never meet
+  in one comparison; each vector is checked against its own expected BLOB length.
+* A turn validates everything (group, explicit adapter ids, agent, anchors YAML) before it
+  mutates state; failed validation rejects the whole turn.
+* `archived` capsules/adapters are never routed and never revived by access; only explicit
+  `restore` transitions bring them back.
+* Every mutation that touches multiple rows (capsule + chunks + edges, cascade archive,
+  embedding rebuild) happens inside one SQLite transaction.
+* The GC and the turn pipeline accept an injectable clock; the demo and tests run on a
+  virtual clock and are reproducible.
+* Optional extras (`fastembed`, `hnswlib`) degrade with explicit warnings or errors; there
+  is no silent fallback to a different semantic space.
+
+## Status: prototype closed
+
+Capsule Memory is a **closed reference prototype** (v0.6.0), not a production deployment.
+
+* **6 phases** — capsule format/index/cache, NSI/GC/provenance, LoRA bank/agents, KV
+  checkpoints/prefetch, semantic adapter routing/cascades, transitive strict/rebuild/outcome
+  detector.
+* **955 tests passed, 4 skipped** (optional `fastembed` and `hnswlib` extras not installed
+  in the CI baseline).
+* **96.66% coverage** (branch coverage; gate is 80%).
+* **57 source files under `mypy --strict`**, plus `ruff check src tests scripts`.
+* **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
+* **Version 0.6.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
+
+## What's NOT done (honest)
+
+This is a prototype; the following are intentionally outside its scope and marked
+`TODO(Post-prototype)` (rationales in the architecture table):
+
+* real LLM inference (`FakeEncoder` stays; no real tokenizer/model/prefill);
+* real attention weights for `attention_ema`; real KV values (SHAKE-256 fake layers);
+* real LoRA training/weights and real matrix composition (fake-applied only);
+* MoE;
+* HTTP/API, Docker, Kubernetes, distributed deployment, Postgres/Redis/Celery/Kafka;
+* encryption (`enc_id` reserved; `UnsupportedFeatureError` for any other value) and JWT
+  passports (both dropped in Phase 1; NSI version + `IN_GROUP` replaced JWT);
+* NSI autoclustering and a semantic capsule boundary detector;
+* transitive cascade archive (Phase 6 adds transitive **check** for `strict` only);
+* `kv_checkpoint_ref` inside `CHUNK_TABLE` (format v2); the link lives in the index and
+  works unchanged;
+* multilingual embedding model support (default `BAAI/bge-small-en-v1.5` is English; any
+  fastembed model can be selected via `fastembed_model`);
+* detecting a backend/model change with the same embedding dimension (rebuild compares BLOB
+  length only).
+
+## Architecture
+
+Full design, formats, invariants, diagrams and the `TODO(Post-prototype)` table:
+
+* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — English (primary);
+* [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md) — Русский;
+* [docs/DETAILED.md](docs/DETAILED.md) — detailed technical README (CLI tour, phase notes,
+  formats; preserved from the earlier root README);
+* [docs/PHASES.md](docs/PHASES.md) — how the design evolved through Phases 1–6,
+  breaking changes, rejected ideas;
+* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.6.0`.
+
+Main sections of the architecture document:
+
+* binary capsule format (CPSL v1) and its immutability across phases;
+* adapter format (ADPT) and KV checkpoint format (KVPT);
+* SQLite schema and migrations (Phase 1 → Phase 5);
+* `SqliteIndex` / `SqliteIndexRepository` protocols, ANN backends and the three indexes;
+* NSI versions, redirects, fallback and seed;
+* GC, two status axes, checked/cascading delete and provenance dangling;
+* embeddings: hash vs optional `fastembed`, two vector spaces, slice selection;
+* `SliceCache`, LoRA adapters and router, KV checkpoints, prefetcher and `PrefetchCache`;
+* sliding buffer, the 9-step turn pipeline, outcome model and semantic detector;
+* configuration, testing strategy and the full `TODO(Post-prototype)` table.
+
+## Repository layout
+
+```text
+config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
+docs/                    ARCHITECTURE.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
+                         PUBLISHING.md
+examples/                quickstart.py, README.md / README.ru.md
+scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py
+src/capsule_memory/
+  config.py, logging.py
+  core/                  capsule, chunk, status, embedding (Embedder, Hash/FastEmbedder),
+                         adapter (fake LoRA matrices), kv_checkpoint
+  format/                CPSL v1 codec/writer/reader, ADPT, KVPT, fileio
+  index/                 schema.sql, sqlite_store, ann (3 wrappers + backends),
+                         repository (embedder ownership, ANN, adapters, GC helpers,
+                         transitive strict, embedding rebuild)
+  nsi/                   models, append-only store, resolver, seed
+  gc/                    models, GarbageCollector (TTL/archive/restore, delete_capsule)
+  cache/                 slice_cache, eviction, metrics, adapter_cache, prefetch_cache
+  buffer/                sliding buffer with provenance
+  runtime/               executor (9-step pipeline), router, adapter_bank, adapter_seed,
+                         kv_checkpoint_bank, prefetch, outcome, outcome_detector
+  cli/                   app, nsi, gc, adapter, kv, embedding, demo
+tests/                   unit/ (incl. embedding/, adapter/, kv_checkpoint/, cache/, nsi/,
+                         gc/, index/, runtime/, cli/), integration/, fixtures/
+.github/                 workflows/ci.yml, ISSUE_TEMPLATE/, PULL_REQUEST_TEMPLATE.md
+```
+
+## Development
+
+```bash
+uv sync --extra fastembed --extra hnswlib   # optional extras for real embeddings / hnswlib
+make all                                    # lint + typecheck + tests (when make is available)
+```
+
+The baseline commands are:
+
+```bash
+uv run ruff check src tests scripts
+uv run mypy --strict src
+uv run pytest -q --cov=capsule_memory --cov-fail-under=80
+```
+
+Requirements: Python 3.12 (pinned in `.python-version`), [uv](https://docs.astral.sh/uv/),
+SQLite and a C-free fallback (`faiss-cpu` by default; `BruteForceIndex` always available).
+`fastembed` is optional (`uv sync --extra fastembed`), `hnswlib` is optional
+(`uv sync --extra hnswlib`). No new mandatory dependencies were added after Phase 2.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the PR process, good first issues, style rules
+and commit conventions.
+
+## FAQ
+
+**Is this a RAG replacement?** No. It is a reference architecture for conversation/context
+memory with provenance and lifecycle rules. RAG indexes external documents; capsules are
+attempts with an outcome, a content status, provenance and optional adapters. A real system
+can use both.
+
+**Can I use a real embedding model?** Yes, for the **text** space: install the optional
+extra (`uv sync --extra fastembed`), set `embed_backend="fastembed"` and optionally
+`fastembed_model`. Chunk embeddings and slice selection stay in the hash space by design;
+see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Why is `FakeEncoder` still there?** The prototype validates formats, lifecycle, routing,
+caching and GC without requiring a GPU or a model download. Real inference, real prefill and
+real attention are explicit `TODO(Post-prototype)` items.
+
+**What happens if I change `embed_backend` on an existing DB?** Old capsule/chunk vectors
+are not searchable in the new space until you run
+`uv run python -m capsule_memory.cli embedding rebuild --all` (capsules/adapters in text
+space, chunks in hash space from `.capsule` tokens). Same-dimension backend changes are not
+detected because rebuild compares BLOB length only.
+
+**Where are the exact numbers for early phases?** Only Phase 5 (895 tests / 96.78%) and
+Phase 6 (955 tests / 96.66%) have confirmed metrics preserved; earlier phase outcomes are
+described qualitatively in [docs/PHASES.md](docs/PHASES.md).
+
+**How do I contribute?** See [CONTRIBUTING.md](CONTRIBUTING.md); good first issues are
+listed there and derived from the `TODO(Post-prototype)` table.
+
+## Acknowledgments and related work
+
+This prototype is a synthesis of ideas from: **TierKV, PMKS, MFlashKV, KVSwap, OV-Memory,
+GRACE-Mem, FlashRT, LatentSkill, Micro-AGI, Fleet Semantic, Agentic JWT** — and others in
+the LLM memory / KV cache / context management space. It is not a claim of novelty for any
+single component; the contribution is the integration and the capsule-as-unit abstraction.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for what is different from existing work.
+No external URLs are asserted here because link rot and attribution errors are worse than
+omitting a link; if you maintain one of these projects, corrections are welcome.
+
+## License
+
+MIT — see [LICENSE](LICENSE). By participating, you agree to the
+[Code of Conduct](CODE_OF_CONDUCT.md).

@@ -1,0 +1,234 @@
+# Changelog
+
+**English** | [Русский](CHANGELOG.ru.md)
+
+All notable changes to this project will be documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Release dates: `2026-12-28` for 0.6.0 (initial public release); earlier phases are marked
+`TBD` because their historical dates were not preserved. See [CHANGELOG.ru.md](CHANGELOG.ru.md)
+for the Russian version.
+
+## [0.6.0] - 2026-12-28
+
+Final prototype release (Phase 6). Prototype closed.
+
+### Added
+
+- Transitive `PROVENANCE` inspection: `provenance_dependents(capsule_id, *, recursive=False)`
+  and `provenance_dependents_transitive(capsule_id)` (iterative DFS with cycle protection).
+- Transitive `strict` cascade mode in repository and GC: `delete_capsule(cascade="strict")`
+  checks all reachable dependents at any depth, blocks only `active`/`stale` and logs
+  `gc_delete_strict_blocked`. `dangling`/`archive` remain direct-only.
+- Embedding maintenance: startup warnings `capsule_embeddings_dim_mismatch` /
+  `chunk_embeddings_dim_mismatch` with hints and flags
+  `capsule_embeddings_need_rebuild` / `chunk_embeddings_need_rebuild` (no auto-recompute for
+  capsules/chunks; adapters remain auto-healed on open).
+- `EmbeddingRebuildReport` and `SqliteIndexRepository.rebuild_embeddings(...)`: rebuild NULL
+  or wrong-dimension BLOBs (capsules/adapters in text space, chunks in hash space from
+  `.capsule` tokens), one SQLite transaction, ANN rebuild, strict no-op on repeat.
+- CLI `embedding rebuild [--capsules-only | --chunks-only | --adapters-only | --all]` with
+  mutually exclusive flags (`--all` default), skipped counters and clear no-op output.
+- `runtime/outcome_detector.py`: `OutcomeAnchors`, `OutcomeDetector` (heuristic first, then
+  anchor-based cosine fallback; negative wins conflicts/ties; `detect_with_source` /
+  `last_source`), `load_outcome_anchors` (YAML `min_score` overrides Settings, malformed YAML
+  fails fast with `ValueError`).
+- `config/outcome_anchors.yaml` (positive/negative anchors, `min_score: 0.55`);
+  `Settings.outcome_anchors_path`, `Settings.outcome_semantic_min_score`.
+- `OutcomeTracker(outcome_detector=...)`, `last_signal_source`, and
+  `turn_completed.outcome_signal_source` (`heuristic` / `semantic` / `None`); missing
+  anchors file logs `outcome_anchors_unavailable` and keeps heuristic-only behavior.
+- Demo Phase 6 isolated blocks after the main summary: outcome detector, transitive `strict`
+  chain `T0 <- T1 <- T2`, and embedding rebuild on a mini-BD (`embedding_dim` 32 -> 64).
+- Publication wrapper: MIT `LICENSE`, Contributor Covenant 2.1 `CODE_OF_CONDUCT.md`,
+  bilingual README / ARCHITECTURE / PHASES / CHANGELOG / CONTRIBUTING, `docs/DETAILED.md`,
+  `docs/PUBLISHING.md`, `.github/workflows/ci.yml`, issue and PR templates,
+  `examples/quickstart.py` and its bilingual README.
+
+### Changed
+
+- **Breaking:** `strict` now blocks only reachable `active`/`stale` dependents; archived
+  reachable dependents are not blockers (all-archived chain passes). Phase 5 blocked any
+  direct existing dependent, including archived. This aligns `strict` with dangling
+  provenance.
+- All phase-numbered TODO markers were cleaned to `TODO(Post-prototype)`; the architecture
+  document now has a consolidated `TODO(Post-prototype)` table with rationales.
+- Version bumped to `0.6.0`.
+
+### Fixed
+
+- No additional bug fixes in this release; documentation now records the Phase 5/6 design
+  decisions and limitations explicitly (including same-dimension backend change detection
+  caveat and non-rebuildable chunks without capsule files).
+
+## [0.5.0] - TBD
+
+Phase 5 release: embeddings, semantic adapter routing, cascades.
+
+### Added
+
+- `Embedder` Protocol in `core/embedding.py`: `HashEmbedder` (default) and optional
+  `FastEmbedder` (`uv sync --extra fastembed`, lazy import, `EmbedderUnavailableError` with
+  install hint, probe-derived `dim`, default `BAAI/bge-small-en-v1.5`); `create_embedder`;
+  `adapter_embedding_text(name, role)`.
+- Two vector spaces: text space (`embedder.dim`) for capsule/adapter embeddings, capsule
+  ANN queries, adapter routing and semantic queries; hash space (`embedding_dim`) for chunk
+  embeddings and slice-selection queries, always hash even under `fastembed`.
+- Repository-owned embedder (`repository.embedder`, `from_settings(settings, embedder=None)`);
+  `adapters.embedding BLOB` with Phase 4 -> 5 migration (NULL backfill and dim-mismatch
+  recompute from stored `name`/`role`, warning `adapter_embeddings_rebuilt`).
+- Incompatible capsule/chunk vectors are skipped with `ann_vectors_skipped` (old BLOBs stay
+  in SQLite; switching back restores them).
+- `AdapterAnnIndex`, `AdapterHit`, `find_similar_adapters` (archived skipped inside growing
+  batches, warning `adapter_archived_skipped` with `source="semantic"`),
+  `rebuild_adapter_ann`, public `AdapterBank.embed_adapter_text`.
+- Semantic adapter routing priority `explicit > agent > semantic > none`,
+  `AdapterRouting.scores`, `semantic_routing_no_hits` with truncated query,
+  `TurnOutput.routing_source` and `turn_completed.routing_source`; `embedder=None` disables
+  semantic routing.
+- `AdapterRouter` constructor options `embedder`, `top_k=2`, `min_score=0.5`; `AdapterRequest`
+  now requires `text`; `TurnInput.text` is the semantic query.
+- `delete_capsule` cascade modes `dangling` (default), `archive` (direct active/stale
+  dependents archived in the same transaction) and `strict` (initially any direct dependent);
+  `ProvenanceDependentsError`, `provenance_dependents`, GC `gc_cascade_archive` and
+  `PrefetchCache` invalidation for target + archived dependents.
+- `prefetch_skip_outcomes: tuple[str, ...] = ()` with Settings validation (5 `Outcome` values,
+  duplicates dropped preserving order); target-outcome filter after archived/missing and
+  before filling `top_k`; anchors not filtered; `skipped_by_outcome` in `prefetch_requested`.
+- CLI `gc delete-capsule --cascade dangling|archive|strict` (archive prints archived ids) and
+  `adapter list --with-scores [--query TEXT]` (semantic ranking with cosine scores).
+- Demo session `demo-semantic` on a second `TurnExecutor` (one turn, no rotation): hash exact
+  match with cosine 1.0 and honest hash-semantics warning; `fastembed` branch with an English
+  query; `prefetch_skip_outcomes=("failed",)` in demo settings; `delete-capsule --cascade
+  archive` on D0/D1.
+- `Settings.embed_backend`, `fastembed_model`, `adapter_router_top_k`,
+  `adapter_router_min_score`, `prefetch_skip_outcomes`.
+
+### Changed
+
+- **Breaking (later revised in 0.6.0):** `strict` cascade blocked any direct dependent,
+  including archived.
+- `FakeEncoder` accepts an injected `Embedder`; `embed()` delegates to the text embedder
+  (hash default keeps previous values), `embed_tokens()` stays in the hash space;
+  `_plan_slices` receives the hash-space query `embed_tokens(encode(text))`.
+- Demo prefetch numbers changed intentionally after `prefetch_skip_outcomes=("failed",)`:
+  scheduled/completed 23 -> 20, PrefetchCache 16 hit / 5 miss (76.2%) -> 15 / 6 (71.4%),
+  entries 7 -> 5, bytes 330098 -> 185714.
+- Optional extra `fastembed>=0.3` added to `pyproject.toml`; no new mandatory dependencies.
+
+### Fixed
+
+- No documented user-facing bug fixes beyond the embedder/vector-space consistency fixes
+  covered by the new warnings and tests.
+
+## [0.4.0] - TBD
+
+Phase 4 release: KV checkpoints, background prefetch, adapter GC.
+
+### Added
+
+- KVPT checkpoint artifacts (`kv/<capsule_id>.<chunk_id>.kvpt`, one per capsule+chunk, fake
+  SHAKE-256 layers), linked from the index via `chunks.kv_checkpoint_path` /
+  `kv_checkpoint_created_at`; capsule format v1 unchanged (`kv_checkpoint_ref` stays null).
+- Demand-load KV policy: `PrefetchCache -> index + pread -> fake prefill + create`; flags
+  `kv_checkpoint_used` / `kv_checkpoint_created`; lost/corrupt file recovery with warnings.
+- Real triggered `Prefetcher` (worker thread or `sync=True`) with `schedule` / `drain` /
+  `close`; thread-safe byte-bounded `PrefetchCache`; `PrefetchCache` hit/miss counters and
+  `prefetch_hit`.
+- Prefetch candidates `SEQ_NEXT` (1) first, then `SEMANTIC_KNN` top-k by weight
+  >= `prefetch_min_score`; archived/missing excluded.
+- Adapter GC: TTL handling in `gc run`, `mark_adapter_stale`, `archive_adapter`,
+  `restore_adapter`; `AdapterArchivedError` for explicit archived requests;
+  `adapter_archived_skipped` in agent routing; `record_adapter_access` `stale -> active`.
+- Checked `gc delete-capsule`: live `PROVENANCE` blocks deletion; archived dependents keep
+  dangling `PROVENANCE` edges; KV files, `.capsule` file and `PrefetchCache` entry cleaned up.
+- CLI `kv` (`create` / `show` / `delete`), `gc delete-capsule`, `gc *-adapter` commands.
+- In-place Phase 3 -> 4 database migration.
+
+### Changed
+
+- **Breaking behavior change:** prefetch no longer filters targets by confirmed/inferred
+  outcome (Phase 1-2 behavior removed); draft capsules are prefetched by default. Archived
+  and missing capsules are excluded.
+- `PrefetchCache` is independent of `SliceCache`; the prefetcher never prefills and never
+  touches SQLite from the worker thread.
+
+### Fixed
+
+- No documented user-facing bug fixes; checkpoint recovery paths are covered by new tests.
+
+## [0.3.0] - TBD
+
+Phase 3 release: LoRA adapter bank and NSI agents.
+
+### Added
+
+- ADPT adapter artifacts (40-byte header, META, CHUNK_TABLE, A/B chunks, deterministic fake
+  LoRA matrices, SHA-256 content hash including `name`).
+- `AdapterBank` (create/load/delete), `AdapterCache` (plain LRU), `AdapterRouter`
+  (`explicit > agent`), capsule meta `adapter_ids` / `agent_id` plus SQLite mirror columns.
+- NSI agents (`entry_kind: group | agent`), `AGENT_USES` edges, `NsiKindMismatchError`,
+  `resolve_for_assignment(expected_kind=...)`.
+- `config/adapter_seed.yaml` and idempotent `scripts/seed_adapters.py`; CLI `adapter`
+  (`create` / `list` / `show` / `delete`).
+- In-place Phase 2 -> 3 database migration.
+
+### Changed
+
+- Capsule meta adds `adapter_ids = ()` and `agent_id = null` with backward-compatible
+  defaults; older capsules decode without adapters.
+
+### Fixed
+
+- No documented bug fixes.
+
+## [0.2.0] - TBD
+
+Phase 2 release: NSI, GC, provenance dangling, chunk-ANN slice selection.
+
+### Added
+
+- Append-only NSI dictionary versions (full snapshot per version), redirect chains
+  (`merge`, `split`, `deprecate`), resolver with `misc` fallback, `config/nsi_seed.yaml`
+  and idempotent `scripts/seed_nsi.py`.
+- `IN_GROUP` edges and capsule `nsi_version = current`; migrations from Phase 1.
+- `content_status` GC: TTL `active -> stale`, explicit `archive` / `restore` / `mark_stale`,
+  `stale -> active` on access; audit logs.
+- `PROVENANCE` edges with dangling status computed on the fly (archived or missing source);
+  `dangling_provenance`, `capsules_with_dangling_provenance`.
+- Chunk-ANN slice selection with cosine threshold and deterministic `fallback_tail`; CLI
+  `nsi` and `gc`; in-place Phase 1 -> 2 database migration.
+
+### Changed
+
+- Slice reason labels became `ann_chunk` / `fallback_tail`; `SLICE` slice extraction from
+  Phase 1 was replaced.
+
+### Fixed
+
+- Stabilized flaky randomized cache invariant test in `test_cache.py` (Hypothesis).
+
+## [0.1.0] - TBD
+
+Phase 1 release: binary capsules, index, slice cache, sliding buffer, mock pipeline.
+
+### Added
+
+- CPSL v1 binary capsule format (40-byte header, zstd + msgpack + varint, chunk table,
+  payload, per-chunk compression, CRC checks), atomic writer and `pread`-based reader.
+- UUIDv7 ids, content hash, Chunk/TokenRange models.
+- SQLite index + ANN backends (`hnswlib` target, `faiss-cpu` default, `BruteForceIndex`
+  fallback); capsule and chunk vector search.
+- `SliceCache` with byte capacity and high/low watermarks, eviction policy and metrics;
+  `SlidingBuffer` with rotation; `Demand`/fallback slice selection.
+- Deterministic `FakeEncoder` mock model and 9-step turn pipeline.
+- CLI root and deterministic demo; first unit/integration tests.
+
+### Changed
+
+- Initial release; no prior API.
+
+### Fixed
+
+- Initial release.

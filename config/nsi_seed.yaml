@@ -1,0 +1,41 @@
+# Starter NSI dictionary (Phase 2 + Phase 3).
+#
+# This file is only a bootstrap: run
+#     uv run python scripts/seed_nsi.py
+# to load it into the database. After that the database is the source of truth and this
+# file can stay untouched; re-running the script is idempotent (missing entry_ids are added
+# in a new version, existing entries are never overwritten).
+#
+# entry_id is a stable canonical id: it never changes on rename/merge.
+# kind: group (default; capsule groups via IN_GROUP) or agent (agents that own adapters via
+# AGENT_USES). The mandatory default group is `misc` (entry_id: misc).
+
+comment: "initial NSI seed"
+
+entries:
+  - entry_id: misc
+    canonical_name: misc
+    aliases: [разное, прочее, other]
+
+  - entry_id: general
+    canonical_name: general
+    aliases: [общее, общий, general]
+
+  - entry_id: code
+    canonical_name: code
+    aliases: [код, программирование, programming]
+
+  - entry_id: math
+    canonical_name: math
+    aliases: [математика, maths]
+
+  # Phase 3: agents are NSI entries with kind: agent (resolver works the same way).
+  - entry_id: code-agent
+    canonical_name: code-agent
+    kind: agent
+    aliases: [код-агент, coder]
+
+  - entry_id: math-agent
+    canonical_name: math-agent
+    kind: agent
+    aliases: [математик-агент, mathematician]

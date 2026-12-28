@@ -1,0 +1,37 @@
+# Starter LoRA adapter bank (Phase 3).
+#
+# Values in the .adpt artifacts are deterministic fake hash values (no training), while the
+# structure (A d_model x rank, B rank x d_model, rank/alpha/target_modules/dtype) is real.
+#
+# Run after seeding the NSI dictionary:
+#     uv run python scripts/seed_nsi.py
+#     uv run python scripts/seed_adapters.py
+# Re-running is idempotent: adapters whose name already exists are skipped (never
+# overwritten). Agents must exist in the NSI dictionary with kind=agent (code-agent,
+# math-agent come from config/nsi_seed.yaml).
+#
+# Optional per-adapter fields (default from Settings): rank, alpha, d_model, target_modules.
+
+comment: "starter adapter bank"
+
+adapters:
+  - name: code-helper
+    role: code-assistant
+    agents: [code-agent]
+    rank: 8
+    alpha: 8.0
+    target_modules: [q_proj, v_proj]
+
+  - name: code-reviewer
+    role: code-review
+    agents: [code-agent]
+    rank: 8
+    alpha: 8.0
+    target_modules: [q_proj, v_proj]
+
+  - name: math-reasoner
+    role: math-reasoning
+    agents: [math-agent]
+    rank: 8
+    alpha: 8.0
+    target_modules: [q_proj, v_proj]

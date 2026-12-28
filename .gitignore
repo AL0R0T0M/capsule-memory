@@ -1,0 +1,23 @@
+﻿# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Generated demo data / databases
+demo_data/
+data/
+data_dir/
+embedding-rebuild-demo/
+*.db
+*.db-wal
+*.db-shm
+
+.hypothesis/

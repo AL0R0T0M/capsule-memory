@@ -1,0 +1,336 @@
+# Capsule Memory
+
+[English](README.md) | **Русский**
+
+Капсульная память для контекста LLM: индексируемые артефакты с provenance, графовый
+индекс, НСИ, GC, банк LoRA-адаптеров, KV-чекпоинты, prefetch. Референсный прототип,
+v0.6.0 (финальный прототип, закрыт).
+
+[![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+[![Coverage: 96.66%](https://img.shields.io/badge/coverage-96.66%25-brightgreen.svg)](#статус-прототип-закрыт)
+
+> Референсный прототип капсульной памяти для LLM: бинарные капсулы на диске, графовый
+> индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
+> LoRA-адаптеров, KV-чекпоинты, фоновый prefetch, семантический роутинг адаптеров и
+> семантический outcome-детектор. Реального инференса LLM в этом репозитории нет
+> (`FakeEncoder` детерминирован); вклад проекта — архитектура, форматы файлов, правила
+> жизненного цикла и протестированная референсная реализация.
+
+## Проблема
+
+Длинноконтекстный инференс тратит VRAM и RAM на поток токенов, который растёт линейно с
+каждым ходом. KV-кэш быстр, пока помещается в память, но он большой, плохо индексируется
+и плохо разделяется между сессиями. Наивное усечение теряет нить рассуждения. RAG помогает
+с внешними документами, но не проектировался вокруг жизненного цикла разговора: в нём нет
+семантики «капсула = одна попытка ответа», нет provenance между производным контекстом,
+нет GC контентных статусов и нет маршрутизации адаптеров. Не хватает способа
+рассматривать контекст как индексируемое версионируемое хранилище переиспользуемых
+артефактов, а не как один плоский буфер.
+
+## Идея
+
+Контекст — это индексируемое хранилище артефактов, а не лента токенов, закреплённая в
+VRAM. **Капсула** — одна успешная попытка: пользовательский запрос, trace инструментов,
+ответ, чанки и метаданные. Капсулы живут на NVMe, индексируются в SQLite + ANN и
+подтягиваются в RAM или VRAM только тогда, когда ход их требует (demand paging):
+
+* **VRAM** — только активные срезы и буфер текущего хода;
+* **RAM** — LRU-кэши: `SliceCache` для срезов, `PrefetchCache` для распакованных капсул и
+  KV-чекпоинтов, `AdapterCache` для загруженных LoRA-адаптеров;
+* **NVMe** — капсулы (`.capsule`), адаптеры (`.adpt`), KV-чекпоинты (`.kvpt`) и
+  SQLite-индекс (`index.db`).
+
+Капсула — не текстовый чанк. Это артефакт с идентичностью, контент-хешем, outcome,
+контентным статусом (`active`/`stale`/`archived`), ортогональным кэш-статусом
+(`hot`/`warm`/`evicted`), рёбрами provenance на срезы, из которых она собрана, группой
+НСИ и стеком адаптеров / агентом, которые её произвели.
+
+## Как связаны уровни хранения
+
+```
+VRAM / активный контекст
+  |   буфер текущего хода (SlidingBuffer), закреплённые срезы, активный стек адаптеров
+  |   demand paging: загружаются только routed-капсулы и выбранные срезы
+  v
+RAM (кэши, ограничены байтами/записями)
+  |   SliceCache        LRU + watermark-вытеснение, закреплённые активные срезы
+  |   PrefetchCache     распакованные капсулы / KV-чекпоинты, LRU по байтам
+  |   AdapterCache      простой LRU загруженных LoRA-адаптеров
+  |   KV checkpoint RAM KV-слои, префетчнутые под следующий ход
+  v
+NVMe (долговременное)
+  |   capsules/<uuid7>.capsule   бинарная капсула v1 (META, CHUNK_TABLE, PAYLOAD, CHUNKS)
+  |   adapters/<uuid7>.adpt      артефакт ADPT (матрицы A/B LoRA, fake-значения)
+  |   kv/<capsule_id>.<chunk_id>.kvpt   KV-чекпоинт KVPT (fake-слои)
+  |   index.db                  граф SQLite + рёбра + строки таблиц + источник истины для ANN
+  |
+  +-- ANN (in-memory, пересобирается из SQLite): capsule ANN, adapter ANN, chunk ANN
+  +-- текстовый эмбеддер: hash по умолчанию, опционально fastembed (только text space)
+```
+
+## Быстрый старт
+
+```bash
+uv sync
+uv run python -m capsule_memory.cli.demo
+uv run pytest -q
+```
+
+Демо детерминировано: виртуальные часы, 10 мок-ходов, создание капсул, маршрутизация,
+KV-чекпоинты, prefetch, GC, каскадное удаление и изолированные блоки Фазы 6 (outcome-
+детектор, транзитивный `strict`, embedding rebuild). Полный технический тур — в
+[docs/DETAILED.md](docs/DETAILED.md), полный дизайн — в
+[docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
+
+## Как это работает (коротко)
+
+1. **Капсула** — одна успешная попытка в бинарном `.capsule`-файле (заголовок, мета,
+   таблица чанков, payload, zstd-сжатые чанки); контент-хеш связывает файл с индексом.
+2. **Индекс** — источник истины SQLite; рёбра графа (`PROVENANCE`, `SEQ_NEXT/PREV`,
+   `SEMANTIC_KNN`, `CHUNK_OF`, `IN_GROUP`, `AGENT_USES`) и производные in-memory ANN-
+   индексы (капсулы, адаптеры, чанки).
+3. **НСИ** — append-only версионируемый словарь с редиректами (`merge`, `split`,
+   `deprecate`); капсулы ссылаются на версию НСИ и ребро группы, старые имена резолвятся
+   в актуальные.
+4. **Две оси статусов** — долговременный `content_status` (`active`/`stale`/`archived`,
+   управляет GC) и эфемерный `cache_status` (`hot`/`warm`/`evicted`, владелец —
+   `SliceCache`) никогда не смешиваются.
+5. **GC** — TTL переводит капсулы/адаптеры в `stale`, явные `archive`/`restore`,
+   dangling provenance вычисляется на лету, проверяемое `delete_capsule` с каскадами
+   `dangling`/`archive`/`strict`.
+6. **Банк LoRA** — настоящая структура ADPT и метаданные, детерминированные fake-матрицы;
+   адаптеры маршрутизируются `explicit > agent > semantic > none` через adapter ANN.
+7. **KV-чекпоинты** — один `.kvpt` на пару капсула+чанк, связь через индекс; fake prefill
+   создаёт чекпоинт при первом demand load, следующие ходы загружают его через `pread`.
+8. **Prefetch** — после хода цели `SEQ_NEXT` и `SEMANTIC_KNN` читаются в `PrefetchCache`
+   фоновым потоком (или синхронно в тестах); outcome целей можно фильтровать до набора
+   top-k.
+9. **Семантический outcome** — сначала эвристические ключевые слова, затем cosine
+   текстового эмбеддинга с позитивными/негативными якорями из
+   `config/outcome_anchors.yaml`; `outcome_signal_source` сообщает, какой путь сработал.
+
+У каждого раздела есть подробный аналог в [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
+
+### Пример: что делает один ход
+
+```python
+from capsule_memory.runtime.executor import TurnExecutor, TurnInput
+
+with TurnExecutor(settings, session_id="demo") as executor:
+    out = executor.execute(TurnInput("как сварить борщ?"))
+    print(out.routed, out.slice_uses, out.routed and out.routed[0].source)
+    print(out.routing_source, out.prefetched, out.rotated_capsule_id)
+```
+
+По порядку один ход валидирует группу и маршрутизацию адаптеров, наблюдает окно outcome,
+маршрутизирует капсулы (история + capsule ANN + расширение по `SEMANTIC_KNN`), demand-
+загружает срезы через chunk ANN или fallback-окно, обслуживает/сохраняет срезы в
+`SliceCache`, запускает мок-энкодер, ротирует скользящий буфер в draft-капсулу
+`.capsule`, обновляет статистику доступа и просит prefetcher прогреть `PrefetchCache` к
+следующему ходу.
+
+## Что интересного (vs RAG / KV-swap / tiered cache)
+
+* **Капсула — одна успешная попытка, а не текстовый чанк.** Она несёт запрос, trace,
+  ответ, чанки, outcome, группу НСИ, стек адаптеров и метаданные агента как единое целое.
+* **Рёбра provenance — first-class.** Производная капсула знает, из каких срезов других
+  капсул она собрана; это даёт аудит, вычисляемый на лету dangling-статус, безопасность
+  удаления и каскадные политики (`dangling` / `archive` / `strict`).
+* **Версионируемый НСИ с редиректами.** Группы и агенты — append-only версии словаря;
+  цепочки merge/split/deprecate резолвят старые ссылки в актуальные имена без перезаписи
+  исторических капсул.
+* **Две оси статусов разделены.** Жизненный цикл контента (долговременный GC) и состояние
+  кэша (эфемерная RAM) независимы; промах кэша никогда не меняет контентный статус.
+* **История breaking change задокументирована.** В Фазе 5 `strict` означал «нет прямых
+  зависимых вообще»; в Фазе 6 он изменён на «нет живых (`active`/`stale`) достижимых
+  зависимых, archived не блокер» — в соответствии с моделью dangling provenance. См.
+  [CHANGELOG.ru.md](CHANGELOG.ru.md) и [docs/PHASES.ru.md](docs/PHASES.ru.md).
+* **Два векторных пространства не смешиваются.** Текстовое (`embedder.dim`) покрывает
+  эмбеддинги капсул, адаптеров, семантический роутинг и outcome-якоря; hash-пространство
+  (`embedding_dim`) — эмбеддинги чанков и выбор срезов, даже при включённом `fastembed`.
+  Это обеспечивается репозиторием и проверяется тестами.
+* **Прототип честен о своих границах.** `FakeEncoder` не запускает LLM, адаптеры
+  применяются fake-образом, KV-слои хеш-генерируются, и у каждой отложенной функции есть
+  письменное обоснование в [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
+
+### Инварианты дизайна
+
+* SQLite — источник истины; файлы пишутся атомарно до строки индекса, а in-memory ANN-
+  индексы всегда пересобираются из SQLite при открытии.
+* `content_status` (GC) и `cache_status` (RAM) ортогональны; только переходы GC меняют
+  первый, только операции кэша меняют второй.
+* Текстовые эмбеддинги (`embedder.dim`) и chunk/hash-эмбеддинги (`embedding_dim`) никогда
+  не сравниваются между собой; каждый вектор проверяется на собственную ожидаемую длину
+  BLOB.
+* Ход валидирует всё (группу, явные id адаптеров, агента, YAML якорей) до изменения
+  состояния; провал валидации отклоняет ход целиком.
+* `archived`-капсулы/адаптеры никогда не маршрутизируются и не оживают от обращения;
+  вернуть их может только явный `restore`.
+* Каждая мутация, затрагивающая несколько строк (капсула + чанки + рёбра, каскадная
+  архивация, embedding rebuild), выполняется в одной транзакции SQLite.
+* GC и pipeline хода принимают инъектируемые часы; демо и тесты идут на виртуальных часах
+  и воспроизводимы.
+* Опциональные extras (`fastembed`, `hnswlib`) деградируют с явными warning'ами или
+  ошибками; тихого перехода в другое семантическое пространство нет.
+
+## Статус: прототип закрыт
+
+Capsule Memory — **закрытый референсный прототип** (v0.6.0), а не production-развёртывание.
+
+* **6 фаз** — формат капсул/индекс/кэш, НСИ/GC/provenance, банк LoRA/агенты,
+  KV-чекпоинты/prefetch, семантический роутинг адаптеров/каскады, транзитивный
+  strict/rebuild/outcome-детектор.
+* **955 тестов passed, 4 skipped** (опциональные extras `fastembed` и `hnswlib` не
+  установлены в базовом CI).
+* **Покрытие 96.66%** (branch coverage; порог — 80%).
+* **57 исходных файлов под `mypy --strict`**, плюс `ruff check src tests scripts`.
+* **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
+  [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
+* **Версия 0.6.0**; история семантического версионирования — в
+  [CHANGELOG.ru.md](CHANGELOG.ru.md).
+
+## Что НЕ сделано (честно)
+
+Это прототип; следующие пункты осознанно вне его скоупа и помечены `TODO(Post-prototype)`
+(обоснования — в таблице архитектуры):
+
+* реальный инференс LLM (`FakeEncoder` остаётся; нет реального токенизатора/модели/prefill);
+* реальные веса внимания для `attention_ema`; реальные KV-значения (fake-слои SHAKE-256);
+* реальное обучение/веса LoRA и реальная композиция матриц (только fake-применение);
+* MoE;
+* HTTP/API, Docker, Kubernetes, распределённость, Postgres/Redis/Celery/Kafka;
+* шифрование (`enc_id` зарезервирован; любое иное значение — `UnsupportedFeatureError`) и
+  JWT-паспорта (оба сняты в Фазе 1; вместо JWT — версия НСИ + `IN_GROUP`);
+* автокластеризация НСИ и семантический детектор границ капсулы;
+* транзитивная каскадная архивация (в Фазе 6 добавлена только транзитивная **проверка**
+  для `strict`);
+* `kv_checkpoint_ref` в `CHUNK_TABLE` (формат v2); связь через индекс работает без
+  изменений;
+* поддержка мультиязычной embedding-модели (дефолт `BAAI/bge-small-en-v1.5` англоязычный;
+  любую модель fastembed можно выбрать через `fastembed_model`);
+* детект смены backend/модели с той же размерностью эмбеддинга (rebuild сравнивает только
+  длину BLOB).
+
+## Архитектура
+
+Полный дизайн, форматы, инварианты, диаграммы и таблица `TODO(Post-prototype)`:
+
+* [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md) — русский (основной язык исходного
+  документа);
+* [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — English (primary for GitHub);
+* [docs/DETAILED.md](docs/DETAILED.md) — подробный технический README (тур по CLI,
+  заметки по фазам, форматы; сохранён из прежнего корневого README, EN);
+* [docs/PHASES.ru.md](docs/PHASES.ru.md) — как дизайн эволюционировал в Фазах 1–6,
+  breaking changes, отвергнутые идеи;
+* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.6.0`.
+
+Основные разделы документа архитектуры:
+
+* бинарный формат капсулы (CPSL v1) и его неизменность между фазами;
+* форматы адаптера (ADPT) и KV-чекпоинта (KVPT);
+* схема SQLite и миграции (Фаза 1 → 5);
+* протоколы `SqliteIndex` / `SqliteIndexRepository`, ANN-бэкенды и три индекса;
+* версии НСИ, редиректы, fallback и seed;
+* GC, две оси статусов, проверяемое/каскадное удаление и provenance-dangling;
+* эмбеддинги: hash vs опциональный `fastembed`, два пространства, выбор среза;
+* `SliceCache`, LoRA-адаптеры и роутер, KV-чекпоинты, prefetcher и `PrefetchCache`;
+* скользящий буфер, 9-шаговый pipeline хода, outcome-модель и семантический детектор;
+* конфигурация, стратегия тестирования и полная таблица `TODO(Post-prototype)`.
+
+## Структура репозитория
+
+```text
+config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
+docs/                    ARCHITECTURE.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
+                         PUBLISHING.md
+examples/                quickstart.py, README.md / README.ru.md
+scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py
+src/capsule_memory/
+  config.py, logging.py
+  core/                  capsule, chunk, status, embedding (Embedder, Hash/FastEmbedder),
+                         adapter (fake LoRA matrices), kv_checkpoint
+  format/                CPSL v1 codec/writer/reader, ADPT, KVPT, fileio
+  index/                 schema.sql, sqlite_store, ann (3 wrappers + backends),
+                         repository (embedder ownership, ANN, adapters, GC helpers,
+                         transitive strict, embedding rebuild)
+  nsi/                   models, append-only store, resolver, seed
+  gc/                    models, GarbageCollector (TTL/archive/restore, delete_capsule)
+  cache/                 slice_cache, eviction, metrics, adapter_cache, prefetch_cache
+  buffer/                sliding buffer with provenance
+  runtime/               executor (9-step pipeline), router, adapter_bank, adapter_seed,
+                         kv_checkpoint_bank, prefetch, outcome, outcome_detector
+  cli/                   app, nsi, gc, adapter, kv, embedding, demo
+tests/                   unit/ (incl. embedding/, adapter/, kv_checkpoint/, cache/, nsi/,
+                         gc/, index/, runtime/, cli/), integration/, fixtures/
+.github/                 workflows/ci.yml, ISSUE_TEMPLATE/, PULL_REQUEST_TEMPLATE.md
+```
+
+## Разработка
+
+```bash
+uv sync --extra fastembed --extra hnswlib   # опциональные extras: реальные эмбеддинги / hnswlib
+make all                                    # lint + typecheck + tests (если есть make)
+```
+
+Базовые команды:
+
+```bash
+uv run ruff check src tests scripts
+uv run mypy --strict src
+uv run pytest -q --cov=capsule_memory --cov-fail-under=80
+```
+
+Требования: Python 3.12 (закреплён в `.python-version`), [uv](https://docs.astral.sh/uv/),
+SQLite и C-free fallback (`faiss-cpu` по умолчанию; `BruteForceIndex` доступен всегда).
+`fastembed` — опциональный (`uv sync --extra fastembed`), `hnswlib` — опциональный
+(`uv sync --extra hnswlib`). После Фазы 2 обязательных зависимостей не добавлялось.
+Процесс PR, good first issues, стиль кода и соглашения о коммитах — в
+[CONTRIBUTING.ru.md](CONTRIBUTING.ru.md).
+
+## FAQ
+
+**Это замена RAG?** Нет. Это референсная архитектура для памяти разговора/контекста с
+provenance и правилами жизненного цикла. RAG индексирует внешние документы; капсулы —
+это попытки с outcome, контентным статусом, provenance и опциональными адаптерами.
+Реальная система может использовать оба подхода.
+
+**Можно ли использовать реальную embedding-модель?** Да, для **текстового** пространства:
+установите опциональный extra (`uv sync --extra fastembed`), задайте
+`embed_backend="fastembed"` и при необходимости `fastembed_model`. Эмбеддинги чанков и
+выбор срезов остаются в hash-пространстве by design; см.
+[docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
+
+**Почему `FakeEncoder` всё ещё здесь?** Прототип проверяет форматы, жизненный цикл,
+маршрутизацию, кэши и GC без GPU и скачивания модели. Реальный инференс, prefill и
+внимание — явные пункты `TODO(Post-prototype)`.
+
+**Что будет, если сменить `embed_backend` на существующей БД?** Старые векторы
+капсул/чанков не ищутся в новом пространстве, пока вы не выполните
+`uv run python -m capsule_memory.cli embedding rebuild --all` (капсулы/адаптеры — в
+текстовом пространстве, чанки — в hash из токенов `.capsule`). Смена backend с той же
+размерностью не детектится, потому что rebuild сравнивает только длину BLOB.
+
+**Где точные цифры ранних фаз?** Подтверждённые метрики сохранены только для Фаз 5
+(895 tests / 96.78%) и 6 (955 tests / 96.66%); итоги ранних фаз описаны качественно в
+[docs/PHASES.ru.md](docs/PHASES.ru.md).
+
+**Как внести вклад?** См. [CONTRIBUTING.ru.md](CONTRIBUTING.ru.md); good first issues
+перечислены там и выведены из таблицы `TODO(Post-prototype)`.
+
+## Благодарности и related work
+
+Этот прототип — синтез идей из: **TierKV, PMKS, MFlashKV, KVSwap, OV-Memory, GRACE-Mem,
+FlashRT, LatentSkill, Micro-AGI, Fleet Semantic, Agentic JWT** — и других работ в
+пространстве LLM memory / KV cache / context management. Это не заявка на новизну
+какого-либо отдельного компонента; вклад — интеграция и абстракция «капсула как
+единица». См. [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md), чем это отличается от
+существующих работ. Внешние URL здесь намеренно не приводятся: устаревшие ссылки и
+ошибки атрибуции хуже, чем отсутствие ссылки; если вы поддерживаете один из этих
+проектов — исправления приветствуются.
+
+## Лицензия
+
+MIT — см. [LICENSE](LICENSE). Участвуя в проекте, вы соглашаетесь с
+[Кодексом поведения](CODE_OF_CONDUCT.md).
