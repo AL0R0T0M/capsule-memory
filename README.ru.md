@@ -4,12 +4,12 @@
 
 Капсульная память для контекста LLM: индексируемые артефакты с provenance, графовый
 индекс, НСИ, GC, банк LoRA-адаптеров, KV-чекпоинты, prefetch. Референсный прототип,
-v0.6.0 (финальный прототип, закрыт).
+v0.7.0 (прототип закрыт).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.66%](https://img.shields.io/badge/coverage-96.66%25-brightgreen.svg)](#статус-прототип-закрыт)
+[![Coverage: 96.64%](https://img.shields.io/badge/coverage-96.64%25-brightgreen.svg)](#статус-прототип-закрыт)
 
 > Референсный прототип капсульной памяти для LLM: бинарные капсулы на диске, графовый
 > индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
@@ -131,6 +131,62 @@ with TurnExecutor(settings, session_id="demo") as executor:
 `.capsule`, обновляет статистику доступа и просит prefetcher прогреть `PrefetchCache` к
 следующему ходу.
 
+## Мультиязычные эмбеддинги (RU + EN)
+
+`embed_backend="hash"` остаётся дефолтом (детерминированный feature hashing, без модели и
+сети). Для реальной семантики установите опциональный extra (`uv sync --extra fastembed`) и
+задайте `embed_backend="fastembed"`. Дефолтная модель `BAAI/bge-small-en-v1.5` не меняется и
+поддерживает только английский.
+
+Для русского и английского используйте рекомендуемую модель
+**`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`**
+(`MULTILINGUAL_FASTEMBED_MODEL` в `core/embedding.py`). Проверено по fastembed 0.10.0
+(версия зафиксирована в `uv.lock`): 384 размерности, ONNX ~0.22 ГБ, ~50 языков, обрезка до
+128 токенов, Apache-2.0, префиксы запросов/документов не нужны.
+
+```bash
+uv sync --extra fastembed
+export CAPSULE_MEMORY_EMBED_BACKEND=fastembed
+export CAPSULE_MEMORY_FASTEMBED_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+uv run python scripts/check_multilingual_fastembed.py
+```
+
+В PowerShell задайте те же переменные через `$env:CAPSULE_MEMORY_EMBED_BACKEND = "fastembed"`
+и `$env:CAPSULE_MEMORY_FASTEMBED_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"`,
+либо сконструируйте `Settings(embed_backend="fastembed", fastembed_model=...)` напрямую.
+
+Мультиязычная модель используется только для **текстового пространства**: эмбеддинги и ANN
+капсул, эмбеддинги и семантический роутинг адаптеров, семантический outcome-детектор.
+Эмбеддинги чанков, chunk ANN и выбор срезов всегда остаются в **hash-пространстве**
+(`embedding_dim`) даже с `fastembed` (в капсулах хранятся hash-токены, а не текст чанков);
+пространства не смешиваются. Подробности: [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
+
+* Первый запуск скачивает ONNX-модель в кэш fastembed (сеть нужна один раз). `FastEmbedder`
+  по умолчанию использует ONNX на CPU и не предоставляет настройки CUDA/провайдеров.
+* Отсутствующий пакет, неподдерживаемое имя модели или ошибка скачивания поднимают
+  `EmbedderUnavailableError` с именем модели, причиной и подсказками (`uv sync --extra
+  fastembed`, сеть/кэш, `fastembed.TextEmbedding.list_supported_models()`).
+* После смены `embed_backend` / `embedding_dim` выполните `uv run python -m capsule_memory.cli
+  embedding rebuild --all` (или `--capsules-only`, `--chunks-only`, `--adapters-only`).
+  Капсулы/адаптеры пересобираются в текстовом пространстве, чанки — в hash-пространстве из
+  токенов `.capsule`-файлов.
+* **Смена модели с той же размерностью не детектится.** У дефолтной `BAAI/bge-small-en-v1.5`
+  и мультиязычной `paraphrase-multilingual-MiniLM-L12-v2` обе `dim=384`; `embedding rebuild`
+  и стартовые warning'и сравнивают только длину BLOB, поэтому при переключении между ними
+  остаются старые векторы (rebuild сообщает, что пересобирать нечего). Используйте чистый
+  `data_dir` или вручную очистите текстовые векторы (капсулы + адаптеры). Хранение имени
+  модели в метаданных эмбеддингов — `TODO(Post-prototype)`.
+* Якоря outcome — короткие фразы: с реальными моделями fastembed некоторые нерелевантные
+  короткие реплики могут превышать дефолтный `min_score=0.55` (в smoke-прогоне на
+  MiniLM-L12-v2 фраза «как сварить борщ» получила failed, а «как дела?» — confirmed).
+  Проверяйте и настраивайте `config/outcome_anchors.yaml` / `outcome_semantic_min_score` под
+  свой домен; точные фразы-якоря и heuristic-путь работают как задокументировано.
+* Медленные real-model тесты: `uv sync --extra fastembed`, затем `uv run pytest -m slow` (или
+  `make test-slow`); базовый CI запускает `pytest -m "not slow"` и модели не скачивает.
+  В fastembed 0.10.0 `intfloat/multilingual-e5-small` не поддерживается; проверенные
+  альтернативы: `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` (768
+  размерностей, ~1 ГБ) и `intfloat/multilingual-e5-large` (1024, ~2.24 ГБ, нужны префиксы).
+
 ## Что интересного (vs RAG / KV-swap / tiered cache)
 
 * **Капсула — одна успешная попытка, а не текстовый чанк.** Она несёт запрос, trace,
@@ -177,18 +233,19 @@ with TurnExecutor(settings, session_id="demo") as executor:
 
 ## Статус: прототип закрыт
 
-Capsule Memory — **закрытый референсный прототип** (v0.6.0), а не production-развёртывание.
+Capsule Memory — **закрытый референсный прототип** (v0.7.0), а не production-развёртывание.
 
 * **6 фаз** — формат капсул/индекс/кэш, НСИ/GC/provenance, банк LoRA/агенты,
   KV-чекпоинты/prefetch, семантический роутинг адаптеров/каскады, транзитивный
   strict/rebuild/outcome-детектор.
-* **955 тестов passed, 4 skipped** (опциональные extras `fastembed` и `hnswlib` не
-  установлены в базовом CI).
-* **Покрытие 96.66%** (branch coverage; порог — 80%).
+* **960 тестов passed, 1 skipped, 6 slow-тестов deselected** в базовом CI (опциональные
+  extras `fastembed` и `hnswlib` не установлены; медленные real-model тесты запускаются через
+  `uv run pytest -m slow` после `uv sync --extra fastembed`).
+* **Покрытие 96.64%** (branch coverage; порог — 80%).
 * **57 исходных файлов под `mypy --strict`**, плюс `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
-* **Версия 0.6.0**; история семантического версионирования — в
+* **Версия 0.7.0**; история семантического версионирования — в
   [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
 ## Что НЕ сделано (честно)
@@ -208,8 +265,6 @@ Capsule Memory — **закрытый референсный прототип** 
   для `strict`);
 * `kv_checkpoint_ref` в `CHUNK_TABLE` (формат v2); связь через индекс работает без
   изменений;
-* поддержка мультиязычной embedding-модели (дефолт `BAAI/bge-small-en-v1.5` англоязычный;
-  любую модель fastembed можно выбрать через `fastembed_model`);
 * детект смены backend/модели с той же размерностью эмбеддинга (rebuild сравнивает только
   длину BLOB).
 
@@ -224,7 +279,7 @@ Capsule Memory — **закрытый референсный прототип** 
   заметки по фазам, форматы; сохранён из прежнего корневого README, EN);
 * [docs/PHASES.ru.md](docs/PHASES.ru.md) — как дизайн эволюционировал в Фазах 1–6,
   breaking changes, отвергнутые идеи;
-* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.6.0`.
+* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.7.0`.
 
 Основные разделы документа архитектуры:
 
@@ -246,7 +301,8 @@ config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
 docs/                    ARCHITECTURE.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
                          PUBLISHING.md
 examples/                quickstart.py, README.md / README.ru.md
-scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py
+scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py,
+                         check_multilingual_fastembed.py
 src/capsule_memory/
   config.py, logging.py
   core/                  capsule, chunk, status, embedding (Embedder, Hash/FastEmbedder),
@@ -298,8 +354,9 @@ provenance и правилами жизненного цикла. RAG индек
 
 **Можно ли использовать реальную embedding-модель?** Да, для **текстового** пространства:
 установите опциональный extra (`uv sync --extra fastembed`), задайте
-`embed_backend="fastembed"` и при необходимости `fastembed_model`. Эмбеддинги чанков и
-выбор срезов остаются в hash-пространстве by design; см.
+`embed_backend="fastembed"` и выберите `fastembed_model` (дефолтная
+`BAAI/bge-small-en-v1.5` англоязычна; для RU + EN см. раздел «Мультиязычные эмбеддинги»
+ниже). Эмбеддинги чанков и выбор срезов остаются в hash-пространстве by design; см.
 [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
 
 **Почему `FakeEncoder` всё ещё здесь?** Прототип проверяет форматы, жизненный цикл,
@@ -309,8 +366,10 @@ provenance и правилами жизненного цикла. RAG индек
 **Что будет, если сменить `embed_backend` на существующей БД?** Старые векторы
 капсул/чанков не ищутся в новом пространстве, пока вы не выполните
 `uv run python -m capsule_memory.cli embedding rebuild --all` (капсулы/адаптеры — в
-текстовом пространстве, чанки — в hash из токенов `.capsule`). Смена backend с той же
-размерностью не детектится, потому что rebuild сравнивает только длину BLOB.
+текстовом пространстве, чанки — в hash из токенов `.capsule`). Смена backend/модели с той
+же размерностью не детектится, потому что rebuild сравнивает только длину BLOB: например,
+дефолтная англоязычная модель (384) и мультиязычная (384) при переключении требуют чистого
+`data_dir` или ручной очистки текстовых векторов.
 
 **Где точные цифры ранних фаз?** Подтверждённые метрики сохранены только для Фаз 5
 (895 tests / 96.78%) и 6 (955 tests / 96.66%); итоги ранних фаз описаны качественно в

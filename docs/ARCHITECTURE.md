@@ -2,7 +2,7 @@
 
 **English** | [Русский](ARCHITECTURE.ru.md)
 
-**Prototype is closed (v0.6.0).** The final phase of the "capsule memory" prototype for
+**Prototype is closed (v0.7.0).** The final phase of the "capsule memory" prototype for
 LLMs: binary capsules on disk, SQLite + ANN graph index (capsules, adapters and chunks),
 a versioned NSI dictionary with a group and agent resolver, GC of `content_status` (capsules and
 adapters) with verifiable and cascading `delete_capsule`, provenance-dangling, slice-cache with
@@ -41,9 +41,10 @@ KV checkpoints on demand load (fake prefill) and their reuse; adapter GC
 
 Phase 5 added: the `Embedder` Protocol in `core/embedding.py` — `HashEmbedder` (the previous
 feature-hashing, dimension `embedding_dim`) and `FastEmbedder` (optional extra
-`fastembed>=0.3`: lazy import, `EmbedderUnavailableError` with the hint
-`uv sync --extra fastembed`, `dim` from a probe embedding, model
-`fastembed_model="BAAI/bge-small-en-v1.5"`); **two incomparable vector spaces**:
+`fastembed>=0.3`: lazy import, `EmbedderUnavailableError` with hints for a missing package
+and model-load failures, `dim` from a probe embedding, model
+`fastembed_model="BAAI/bge-small-en-v1.5"`; the recommended RU + EN setting is
+`MULTILINGUAL_FASTEMBED_MODEL`); **two incomparable vector spaces**:
 text (`embedder.dim`: capsules `embedding_text`, capsule-ANN queries, adapters
 `adapter_embedding_text(name, role) = "<name> <role>"`, semantic routing query) and
 chunk/hash (`embedding_dim`: chunks `embed_tokens(chunk.tokens)`, slice-selection query
@@ -90,7 +91,12 @@ atomic transaction + ANN rebuild; a repeated run is a strict no-op), CLI
 `TurnExecutor` (warning `outcome_anchors_unavailable` if the file is missing, `ValueError`
 fail-fast on malformed YAML; `turn_completed.outcome_signal_source`); Phase 6 demo blocks after
 the main summary (outcome detector, transitive `strict` on T0←T1←T2, `embedding rebuild`
-on a mini-DB). Package version — `0.6.0`.
+on a mini-DB). Package version — `0.7.0`.
+
+Post-prototype 0.7.0: recommended multilingual fastembed model
+(`MULTILINGUAL_FASTEMBED_MODEL`; default stays `BAAI/bge-small-en-v1.5`), wrapped model-loading
+errors, slow real-model tests (`-m slow`) and `scripts/check_multilingual_fastembed.py`
+(issue #4), plus `kv delete-chunk` (PR #6). The prototype remains closed.
 
 ## Layer diagram
 
@@ -832,11 +838,24 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
     embeddings via the optional `fastembed` (ONNX, CPU; extra
     `uv sync --extra fastembed`). The import is lazy (in `__init__`); without the package —
     `EmbedderUnavailableError` with a hint about `uv sync --extra fastembed`, **with no silent
-    fallback to hash**. `dim` is determined by a probe embedding `_dim_probe_`; an empty probe →
-    `EmbedderUnavailableError`; no vector on `embed` → `RuntimeError`.
-    `embed_backend="fastembed"` enables it; the model is set by `fastembed_model`
-    (default `BAAI/bge-small-en-v1.5` — English-language, queries/texts for it are English;
-    a multilingual model is a `TODO(Post-prototype)` choice). The first run may download the model.
+    fallback to hash**. Model loading errors (unsupported name, first-run download failure,
+    probe failure) are wrapped into `EmbedderUnavailableError` with the model name, cause and
+    hints (network/cache, `fastembed.TextEmbedding.list_supported_models()`,
+    `uv sync --extra fastembed`). `dim` is determined by a probe embedding `_dim_probe_`; an
+    empty probe → `EmbedderUnavailableError`; no vector on `embed` → `RuntimeError`.
+    `embed_backend="fastembed"` enables it; the model is set by `fastembed_model`.
+    **The default stays `BAAI/bge-small-en-v1.5` (English-only, 384 dims).** For RU + EN use
+    the recommended `MULTILINGUAL_FASTEMBED_MODEL`
+    (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, verified in fastembed
+    0.10.0: 384 dims, ~0.22 GB ONNX, ~50 languages, 128-token truncation, Apache-2.0, no
+    prefixes); check names against `fastembed.TextEmbedding.list_supported_models()` for the
+    installed fastembed version. The first run downloads the model into the fastembed cache;
+    ONNX runs on CPU by default and this wrapper does not expose CUDA/provider settings.
+    Real-model outcome note: `config/outcome_anchors.yaml` uses short phrases; with the
+    multilingual MiniLM model at `min_score=0.55`, some unrelated short turns crossed the
+    threshold (e.g. «как сварить борщ» → failed, «как дела?» → confirmed); the default
+    English model shows the same effect on arbitrary text. Tune anchors / `min_score` per
+    domain; exact anchors and heuristic keywords behave as documented.
 * `create_embedder(settings) -> Embedder`: `hash` → `HashEmbedder(embedding_dim,
   vocab_size)`, `fastembed` → `FastEmbedder(fastembed_model)`, anything else → `ValueError`.
 * `adapter_embedding_text(name, role) = f"{name} {role}"` — the canonical adapter text format
@@ -853,6 +872,14 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
     the dimension of the chunk/hash space; `embedder.dim` is that of the text space (they are equal only under
     `hash`). Changing `embed_backend` on an existing DB makes old capsules/chunks
     invisible in the new space until a rebuild/re-creation of the DB (see "DB Migration").
+    The multilingual model therefore affects only the **text space** (capsule embeddings
+    and capsule ANN, adapter embeddings/routing, outcome detector); chunk embeddings, chunk
+    ANN and slice selection always stay in the hash space (`embedding_dim`). A model switch
+    with the same dimension (for example the default 384-dim `BAAI/bge-small-en-v1.5` and the
+    384-dim `paraphrase-multilingual-MiniLM-L12-v2`) is **not detected** by `embedding
+    rebuild` or startup warnings because only BLOB length is compared — use a fresh
+    `data_dir` or clear the text-space vectors manually (capsules + adapters).
+    `TODO(Post-prototype): store model_name in embedding metadata to detect same-dim model switches`.
 * `decode_tokens(tokens) -> str` — a deterministic chunk "text": `"tok12 tok345"`,
   an empty list → `""`.
 * `hash_tokens(text, vocab_size)` (== `FakeEncoder.encode`): if the entire text consists of words
@@ -1510,7 +1537,9 @@ Phase 5: `embed_backend: Literal["hash", "fastembed"] = "hash"`,
 ...] = ()` (validator: only `Outcome` values, unknown ones → error, duplicates
 are removed preserving order; `SKIPPABLE_OUTCOMES` is a frozenset of values).
 The `fastembed>=0.3` package is an optional extra only (`uv sync --extra fastembed`);
-no mandatory dependencies were added in Phase 5. `embedding_dim` is the dimension of the
+no mandatory dependencies were added in Phase 5. `MULTILINGUAL_FASTEMBED_MODEL` is the
+recommended RU + EN value for `fastembed_model` (the default above stays unchanged).
+`embedding_dim` is the dimension of the
 chunk/hash space; `embedder.dim` is that of the text space. Phase 6:
 `outcome_anchors_path = Path("config/
 outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]);
@@ -1548,8 +1577,7 @@ with the justifications below remain.
 | Cascading archival of transitive dependents | In Phase 6, transitive checking exists only for `strict`; `archive` (Phase 5) archives direct dependents, transitive ones remain as is — sufficient for a consistent dangling model | `gc/gc.py`, `index/repository.py` |
 | Real LoRA composition (`W + Σ (alpha_i/rank_i)·B_i·A_i`), real adapter training/weights | In the prototype, the ADPT structure/bank/routing/GC are validated on fake matrices; real weights and composition require a real model and trainer | `core/adapter.py`, `runtime/executor.py::_apply_adapters` |
 | Real LLM tokenizer/encoder for the chunk/hash space | Chunks store hash tokens and feature hashing; the text space can already use `fastembed`; a real tokenizer/encoder is a separate step | `core/embedding.py`, `index/ann.py` |
-| Multilingual embedding model for `fastembed` | The default `BAAI/bge-small-en-v1.5` is English-only; a multilingual model is configured via `fastembed_model`, but was not tested in the prototype | `config.py` (`fastembed_model`) |
-| Changing `embed_backend` with a matching `dim` | `embedding rebuild` and startup warnings compare only the BLOB length (`dim`); the backend/model name is not stored, so switching hash↔model with the same dim is not detected (prototype limitation) | `index/repository.py` |
+| Changing `embed_backend` or `fastembed_model` with a matching `dim` | `embedding rebuild` and startup warnings compare only the BLOB length (`dim`); the model name is not stored, so e.g. switching `BAAI/bge-small-en-v1.5` ↔ `paraphrase-multilingual-MiniLM-L12-v2` (both 384 dims) is not detected and a rebuild is a no-op. `TODO(Post-prototype): store model_name in embedding metadata to detect same-dim model switches` | `index/repository.py` |
 | Chunks without a `.capsule` file | The DB stores only `token_start/token_end` and the BLOB, tokens are in `.capsule`; without the file the chunk cannot be recomputed (skip + warning) | `index/repository.py` (`rebuild_embeddings`) |
 | Smarter prefetch planning (priorities/aging, predictive triggers) | Triggered SEQ_NEXT + SEMANTIC_KNN top-k with `prefetch_skip_outcomes` is sufficient to validate background prefetch/PrefetchCache | `runtime/prefetch.py` |
 | Additional adapter and KV `dtype`s (`float16`/`bfloat16`) | The prototype fixes `float32` so that formats and fake generation are deterministic | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*` |
@@ -1564,8 +1592,8 @@ Notes: `hnswlib` is an optional extra (no wheel for Windows/cp312), default is `
 ## What is intentionally not included in Phases 1–6 (prototype closed)
 
 See the `TODO(Post-prototype)` table above: MoE, real LLM/inference/prefill/attention/KV,
-real LoRA weights/training/composition, multilingual embedding model/real
-tokenizer, semantic capsule boundary detector, NSI auto-clustering, transitive
+real LoRA weights/training/composition, real LLM
+tokenizer/encoder for the chunk space, semantic capsule boundary detector, NSI auto-clustering, transitive
 archival, background GC service, HTTP/API, Docker, k8s, distribution,
 Postgres/Redis/Celery/Kafka, encryption, JWT passports, additional `dtype`s.
 
@@ -1575,8 +1603,11 @@ Postgres/Redis/Celery/Kafka, encryption, JWT passports, additional `dtype`s.
   * `test_config.py`, `test_core.py`, `test_embedding.py` (feature hashing, round-trip
     `encode(decode(t)) == t`, partial overlap, empty bag), `embedding/test_embedder.py`
     (Phase 5: `HashEmbedder`, `FastEmbedder` with a fake `fastembed` module in `sys.modules`,
-    `EmbedderUnavailableError` with a hint, `create_embedder`, `adapter_embedding_text`,
-    `pytest.importorskip` for the real package), `test_format.py` (unit +
+    `EmbedderUnavailableError` with hints for the missing package and wrapped model-load
+    errors, `create_embedder`, `adapter_embedding_text`, `MULTILINGUAL_FASTEMBED_MODEL`, slow
+    real-package test), `embedding/test_multilingual_fastembed.py` (slow: real multilingual
+    model, RU/EN dim consistency and relative cross-lingual cosine; skipped without fastembed
+    or a loadable model), `test_format.py` (unit +
     hypothesis: writer→reader roundtrip, partial read with corrupted other sections,
     broken CRCs, unknown version, empty chunks, truncated, varint, msgpack),
     `test_ann.py` (all backends + `ChunkAnnIndex` + fake hnswlib), `test_index_store.py`,
@@ -1759,6 +1790,12 @@ Postgres/Redis/Celery/Kafka, encryption, JWT passports, additional `dtype`s.
   outcome scenario (hash, dim=64): «хорошо» → confirmed, «заново» → failed,
   `turn_completed.outcome_signal_source="semantic"`; fastembed check with
   `pytest.importorskip("fastembed")`.
+* Optional slow tests: tests marked `pytest.mark.slow` load real fastembed models (the
+  multilingual RU + EN tests and real-package checks); baseline CI runs
+  `pytest -m "not slow"`, manual runs use `uv run pytest -m slow` (or `make test-slow`)
+  after `uv sync --extra fastembed`. `scripts/check_multilingual_fastembed.py` is the
+  standalone smoke check; tests skip with a clear reason when fastembed or the model is
+  unavailable.
 * Threshold: `pytest --cov=capsule_memory --cov-fail-under=80`; actual coverage — see the
   final report (nsi, gc, index, runtime, adapter, kv_checkpoint, prefetch — each
   substantially above 80%).

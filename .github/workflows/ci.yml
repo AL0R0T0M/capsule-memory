@@ -35,4 +35,4 @@ jobs:
         # assert raw "--option" text, so keep Rich help in plain non-terminal mode.
         env:
           _TYPER_FORCE_DISABLE_TERMINAL: "1"
-        run: uv run pytest -q --cov=capsule_memory --cov-fail-under=80
+        run: uv run pytest -q -m "not slow" --cov=capsule_memory --cov-fail-under=80

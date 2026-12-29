@@ -10,15 +10,47 @@ Release dates: `2026-12-28` for 0.6.0 (initial public release); earlier phases a
 `TBD` because their historical dates were not preserved. See [CHANGELOG.ru.md](CHANGELOG.ru.md)
 for the Russian version.
 
-## [Unreleased]
+## [0.7.0] - 2026-XX-XX
+
+Minor post-prototype release: multilingual fastembed support (issue #4) and single-chunk KV
+checkpoint deletion (PR #6).
 
 ### Added
 
+- Recommended multilingual fastembed setting `MULTILINGUAL_FASTEMBED_MODEL =
+  "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"` (verified against
+  fastembed 0.10.0: 384 dims, ~0.22 GB ONNX, ~50 languages, 128-token truncation, Apache-2.0,
+  no prefixes). The default `embed_backend="hash"` and default model
+  `BAAI/bge-small-en-v1.5` are unchanged; chunks and slices stay in the hash space.
+- `FastEmbedder` wraps model-loading failures (unsupported model, download error, probe
+  failure) into `EmbedderUnavailableError` with the model name, cause and hints (network/cache,
+  `fastembed.TextEmbedding.list_supported_models()`, `uv sync --extra fastembed`).
+- Real-model tests marked `pytest.mark.slow`: multilingual RU/EN dim consistency and relative
+  cross-lingual cosine, multilingual outcome-detector check, and the existing real-package
+  checks. Baseline CI runs `pytest -m "not slow"`; run them manually with `make test-slow` or
+  `uv run pytest -m slow` after `uv sync --extra fastembed`.
+- `scripts/check_multilingual_fastembed.py`: standalone manual smoke check (model name, dim,
+  RU/EN cosine, outcome anchors, clear errors).
+- CLI `embedding rebuild` regression test with the text space (`embedder.dim=6`) different
+  from the hash space (`embedding_dim=12`) for `--capsules-only`, `--chunks-only`,
+  `--adapters-only`, including ANN checks after rebuild.
+- Documentation (EN + RU): multilingual section in `README.md` / `README.ru.md`; updated
+  `docs/ARCHITECTURE.md` / `docs/ARCHITECTURE.ru.md` (text vs hash spaces, first-run download,
+  CPU defaults, verified model list, same-dim caveat, `TODO(Post-prototype)` to store the model
+  name in embedding metadata); updated `CONTRIBUTING.md` / `CONTRIBUTING.ru.md` and status
+  metrics.
 - CLI `kv delete-chunk <capsule_id|prefix> <chunk_id>`: removes one chunk's KV checkpoint
   (index link + `.kvpt` file) while leaving the capsule's other checkpoints untouched
   ([#6](https://github.com/AL0R0T0M/capsule-memory/pull/6)). The `TODO(Post-prototype)` row
   for this command was removed from `docs/ARCHITECTURE.md` and `docs/ARCHITECTURE.ru.md`;
   module docstring/help wording polished in the same release cycle.
+
+### Changed
+
+- Package version bumped to `0.7.0` (`pyproject.toml`, `capsule_memory.__version__`).
+- Pytest marker `slow` registered; CI test step runs
+  `pytest -q -m "not slow" --cov=capsule_memory --cov-fail-under=80`; `Makefile` adds
+  `test-slow`.
 
 ## [0.6.0] - 2026-12-28
 

@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md) | **Русский**
 
-**Прототип закрыт (v0.6.0).** Финальная фаза прототипа системы «капсульной памяти» для
+**Прототип закрыт (v0.7.0).** Финальная фаза прототипа системы «капсульной памяти» для
 LLM: бинарные капсулы на диске, графовый индекс SQLite + ANN (капсулы, адаптеры и чанки),
 версионируемый словарь НСИ с резолвером групп и агентов, GC `content_status` (капсулы и
 адаптеры) с проверяемым и каскадным `delete_capsule`, provenance-dangling, slice-cache с
@@ -41,9 +41,10 @@ KV-чекпоинтов на demand load (fake prefill) и их повторно
 
 Фаза 5 добавила: `Embedder` Protocol в `core/embedding.py` — `HashEmbedder` (прежний
 feature-hashing, размерность `embedding_dim`) и `FastEmbedder` (опциональный extra
-`fastembed>=0.3`: ленивый импорт, `EmbedderUnavailableError` с подсказкой
-`uv sync --extra fastembed`, `dim` по probe-эмбеддингу, модель
-`fastembed_model="BAAI/bge-small-en-v1.5"`); **два несравнимых векторных пространства**:
+`fastembed>=0.3`: ленивый импорт, `EmbedderUnavailableError` с подсказками для отсутствующего
+пакета и ошибок загрузки модели, `dim` по probe-эмбеддингу, модель
+`fastembed_model="BAAI/bge-small-en-v1.5"`; рекомендуемая настройка RU + EN —
+`MULTILINGUAL_FASTEMBED_MODEL`); **два несравнимых векторных пространства**:
 текстовое (`embedder.dim`: капсулы `embedding_text`, запросы capsule-ANN, адаптеры
 `adapter_embedding_text(name, role) = "<name> <role>"`, запрос семантического роутинга) и
 chunk/hash (`embedding_dim`: чанки `embed_tokens(chunk.tokens)`, запрос выбора среза
@@ -90,7 +91,12 @@ capsules_skipped=0, chunks_skipped=0, adapters_skipped=0)` (капсулы/ад�
 `TurnExecutor` (warning `outcome_anchors_unavailable` при отсутствии файла, `ValueError`
 fail-fast при битом YAML; `turn_completed.outcome_signal_source`); демо-блоки Фазы 6 после
 основной сводки (outcome-детектор, транзитивный `strict` на T0←T1←T2, `embedding rebuild`
-на мини-БД). Версия пакета — `0.6.0`.
+на мини-БД). Версия пакета — `0.7.0`.
+
+Пост-прототипный релиз 0.7.0: рекомендуемая мультиязычная модель fastembed
+(`MULTILINGUAL_FASTEMBED_MODEL`; дефолт остаётся `BAAI/bge-small-en-v1.5`), обёрнутые ошибки
+загрузки модели, медленные real-model тесты (`-m slow`) и `scripts/check_multilingual_fastembed.py`
+(issue #4), плюс `kv delete-chunk` (PR #6). Прототип остаётся закрытым.
 
 ## Диаграмма слоёв
 
@@ -833,12 +839,26 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   * `FastEmbedder(model_name="BAAI/bge-small-en-v1.5")` — реальные семантические
     эмбеддинги через опциональный `fastembed` (ONNX, CPU; extra
     `uv sync --extra fastembed`). Импорт ленивый (в `__init__`); без пакета —
-    `EmbedderUnavailableError` с подсказкой про `uv sync --extra fastembed`, **без тихого
-    фолбэка на hash**. `dim` определяется probe-эмбеддингом `_dim_probe_`; пустой probe →
-    `EmbedderUnavailableError`; отсутствие вектора при `embed` → `RuntimeError`.
-    `embed_backend="fastembed"` включает его; модель задаётся `fastembed_model`
-    (дефолт `BAAI/bge-small-en-v1.5` — англоязычная, запросы/тексты для неё английские;
-    мультиязычная модель — выбор `TODO(Post-prototype)`). Первый запуск может скачивать модель.
+    `EmbedderUnavailableError` с подсказкой про `uv sync --extra fastembed` (**без тихого
+    фолбэка на hash**). Ошибки загрузки модели (неподдерживаемое имя, ошибка скачивания при
+    первом запуске, сбой probe) оборачиваются в `EmbedderUnavailableError` с именем модели,
+    причиной и подсказками (сеть/кэш, `fastembed.TextEmbedding.list_supported_models()`,
+    `uv sync --extra fastembed`). `dim` определяется probe-эмбеддингом `_dim_probe_`; пустой
+    probe → `EmbedderUnavailableError`; отсутствие вектора при `embed` → `RuntimeError`.
+    `embed_backend="fastembed"` включает его; модель задаётся `fastembed_model`.
+    **Дефолт остаётся `BAAI/bge-small-en-v1.5` (только английский, 384 размерности).**
+    Для RU + EN рекомендуется `MULTILINGUAL_FASTEMBED_MODEL`
+    (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, проверено в fastembed
+    0.10.0: 384 размерности, ONNX ~0.22 ГБ, ~50 языков, обрезка 128 токенов, Apache-2.0, без
+    префиксов); имена моделей нужно сверять с `fastembed.TextEmbedding.list_supported_models()`
+    установленной версии. Первый запуск скачивает модель в кэш fastembed; ONNX по умолчанию
+    работает на CPU, обёртка не предоставляет настройки CUDA/провайдеров.
+    Замечание про outcome на реальной модели: `config/outcome_anchors.yaml` использует
+    короткие фразы; с мультиязычной MiniLM при `min_score=0.55` некоторые нерелевантные
+    короткие реплики превышали порог (например, «как сварить борщ» → failed, «как дела?» →
+    confirmed); у дефолтной английской модели тот же эффект на произвольном тексте.
+    Настраивайте якоря / `min_score` под домен; точные якоря и heuristic-ключи работают как
+    задокументировано.
 * `create_embedder(settings) -> Embedder`: `hash` → `HashEmbedder(embedding_dim,
   vocab_size)`, `fastembed` → `FastEmbedder(fastembed_model)`, иное → `ValueError`.
 * `adapter_embedding_text(name, role) = f"{name} {role}"` — канонический формат текста
@@ -855,6 +875,14 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
     размерность chunk/hash-пространства; `embedder.dim` — текстового (равны только при
     `hash`). Смена `embed_backend` на существующей БД делает старые капсулы/чанки
     невидимыми в новом пространстве до rebuild/пересоздания БД (см. «Миграция БД»).
+    Мультиязычная модель влияет только на **текстовое пространство** (эмбеддинги капсул и
+    capsule ANN, эмбеддинги/роутинг адаптеров, outcome-детектор); эмбеддинги чанков, chunk ANN
+    и выбор срезов всегда остаются в hash-пространстве (`embedding_dim`). Смена модели с той
+    же размерностью (например, дефолтная 384-мерная `BAAI/bge-small-en-v1.5` и 384-мерная
+    `paraphrase-multilingual-MiniLM-L12-v2`) **не детектится** `embedding rebuild` и
+    startup-warnings, т.к. сравнивается только длина BLOB — нужен чистый `data_dir` или ручной
+    сброс текстовых эмбеддингов (капсулы + адаптеры).
+    `TODO(Post-prototype): store model_name in embedding metadata to detect same-dim model switches`.
 * `decode_tokens(tokens) -> str` — детерминированный «текст» чанка: `"tok12 tok345"`,
   пустой список → `""`.
 * `hash_tokens(text, vocab_size)` (== `FakeEncoder.encode`): если весь текст состоит из слов
@@ -1515,7 +1543,9 @@ HNSW, `router_top_k`, `semantic_knn_k` (≤ 6), `slice_top_k=3`, `slice_min_scor
 ...] = ()` (валидатор: только значения `Outcome`, неизвестные → ошибка, дубликаты
 убираются с сохранением порядка; `SKIPPABLE_OUTCOMES` — frozenset значений). Пакет
 `fastembed>=0.3` — только optional extra (`uv sync --extra fastembed`), обязательных
-зависимостей в Фазе 5 не добавлено. `embedding_dim` — размерность chunk/hash-пространства;
+зависимостей в Фазе 5 не добавлено. `MULTILINGUAL_FASTEMBED_MODEL` — рекомендуемое значение
+`fastembed_model` для RU + EN (дефолт выше не меняется). `embedding_dim` — размерность
+chunk/hash-пространства;
 `embedder.dim` — текстового. Фаза 6: `outcome_anchors_path = Path("config/
 outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]);
 обязательных зависимостей не добавлено (PyYAML уже есть).
@@ -1552,8 +1582,7 @@ outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]
 | Каскадная архивация транзитивных зависимостей | В Фазе 6 транзитивная проверка есть только у `strict`; `archive` (Фаза 5) архивирует прямых зависимых, транзитивные остаются как есть — достаточно для согласованной модели dangling | `gc/gc.py`, `index/repository.py` |
 | Реальная композиция LoRA (`W + Σ (alpha_i/rank_i)·B_i·A_i`), реальное обучение/веса адаптеров | В прототипе ADPT-структура/банк/маршрутизация/GC проверены на fake-матрицах; реальные веса и композиция требуют реальной модели и тренера | `core/adapter.py`, `runtime/executor.py::_apply_adapters` |
 | Реальный LLM tokenizer/encoder для chunk/hash-пространства | Чанки хранят hash-токены и feature-hashing; текстовое пространство уже может использовать `fastembed`; реальный токенизатор/энкодер — отдельный шаг | `core/embedding.py`, `index/ann.py` |
-| Мультиязычная embedding-модель для `fastembed` | Дефолт `BAAI/bge-small-en-v1.5` англоязычный; мультиязычная модель настраивается `fastembed_model`, но не проверялась в прототипе | `config.py` (`fastembed_model`) |
-| Смена `embed_backend` с совпадающим `dim` | `embedding rebuild` и startup-warnings сравнивают только длину BLOB (`dim`); backend/имя модели не хранятся, поэтому смена hash↔модель с тем же dim не детектится (ограничение прототипа) | `index/repository.py` |
+| Смена `embed_backend` или `fastembed_model` с совпадающим `dim` | `embedding rebuild` и startup-warnings сравнивают только длину BLOB (`dim`); имя модели не хранится, поэтому смена, например, `BAAI/bge-small-en-v1.5` ↔ `paraphrase-multilingual-MiniLM-L12-v2` (обе 384) не детектится и rebuild ничего не делает. `TODO(Post-prototype): store model_name in embedding metadata to detect same-dim model switches` | `index/repository.py` |
 | Чанки без `.capsule`-файла | В БД хранятся только `token_start/token_end` и BLOB, токены — в `.capsule`; без файла чанк нельзя пересчитать (skip + warning) | `index/repository.py` (`rebuild_embeddings`) |
 | Более умное планирование prefetch (приоритеты/aging, предиктивные триггеры) | Триггерный SEQ_NEXT + SEMANTIC_KNN top-k c `prefetch_skip_outcomes` достаточен для проверки фонового prefetch/PrefetchCache | `runtime/prefetch.py` |
 | Дополнительные `dtype` адаптеров и KV (`float16`/`bfloat16`) | Прототип фиксирует `float32`, чтобы форматы и fake-генерация были детерминированы | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*` |
@@ -1568,8 +1597,9 @@ outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]
 ## Что намеренно не входит в Фазы 1–6 (прототип закрыт)
 
 См. таблицу `TODO(Post-prototype)` выше: MoE, реальная LLM/инференс/prefill/attention/KV,
-реальные LoRA-веса/обучение/композиция, мультиязычная embedding-модель/реальный
-tokenizer, семантический детектор границ капсулы, автокластеризация НСИ, транзитивная
+реальные LoRA-веса/обучение/композиция, реальный LLM
+tokenizer/encoder для chunk-пространства, семантический детектор границ капсулы,
+автокластеризация НСИ, транзитивная
 архивация, фоновая GC-служба, HTTP/API, Docker, k8s, распределённость,
 Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, дополнительные `dtype`.
 
@@ -1579,8 +1609,11 @@ Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, доп�
   * `test_config.py`, `test_core.py`, `test_embedding.py` (feature hashing, round-trip
     `encode(decode(t)) == t`, partial overlap, пустой мешок), `embedding/test_embedder.py`
     (Фаза 5: `HashEmbedder`, `FastEmbedder` с fake-модулем `fastembed` в `sys.modules`,
-    `EmbedderUnavailableError` с подсказкой, `create_embedder`, `adapter_embedding_text`,
-    `pytest.importorskip` для реального пакета), `test_format.py` (unit +
+    `EmbedderUnavailableError` с подсказками для отсутствующего пакета и обёрнутых ошибок
+    загрузки модели, `create_embedder`, `adapter_embedding_text`, `MULTILINGUAL_FASTEMBED_MODEL`,
+    медленный тест реального пакета), `embedding/test_multilingual_fastembed.py` (slow:
+    реальная мультиязычная модель, консистентность dim RU/EN и относительный cross-lingual
+    cosine; skip без fastembed или загружаемой модели), `test_format.py` (unit +
     hypothesis: roundtrip writer→reader, частичное чтение при испорченных других секциях,
     битые CRC, неизвестная версия, пустые чанки, truncated, varint, msgpack),
     `test_ann.py` (все бэкенды + `ChunkAnnIndex` + фейковый hnswlib), `test_index_store.py`,
@@ -1763,6 +1796,11 @@ Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, доп�
   outcome-сценарий (hash, dim=64): `хорошо` → confirmed, `заново` → failed,
   `turn_completed.outcome_signal_source="semantic"`; fastembed-проверка с
   `pytest.importorskip("fastembed")`.
+* Опциональные медленные тесты: тесты с `pytest.mark.slow` загружают реальные модели
+  fastembed (мультиязычные RU + EN тесты и проверки реального пакета); базовый CI запускает
+  `pytest -m "not slow"`, ручной запуск — `uv run pytest -m slow` (или `make test-slow`)
+  после `uv sync --extra fastembed`. `scripts/check_multilingual_fastembed.py` — отдельный
+  smoke-скрипт; тесты делают skip с понятной причиной, если fastembed или модель недоступны.
 * Порог: `pytest --cov=capsule_memory --cov-fail-under=80`; фактическое покрытие — см.
   итоговый отчёт (nsi, gc, index, runtime, adapter, kv_checkpoint, prefetch — каждый
   существенно выше 80%).

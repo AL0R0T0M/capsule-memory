@@ -9,15 +9,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Даты релизов: `2026-12-28` для 0.6.0 (первый публичный релиз); более ранние фазы помечены
 `TBD`, так как исторические даты не сохранились.
 
-## [Unreleased]
+## [0.7.0] - 2026-XX-XX
+
+Минорный пост-прототипный релиз: поддержка мультиязычной модели fastembed (issue #4) и
+удаление KV-чекпоинта одного чанка (PR #6).
 
 ### Added
 
+- Рекомендуемая настройка мультиязычной модели fastembed `MULTILINGUAL_FASTEMBED_MODEL =
+  "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"` (проверено по fastembed
+  0.10.0: 384 размерности, ONNX ~0.22 ГБ, ~50 языков, обрезка 128 токенов, Apache-2.0, без
+  префиксов). Дефолтные `embed_backend="hash"` и `BAAI/bge-small-en-v1.5` не меняются; чанки
+  и срезы остаются в hash-пространстве.
+- `FastEmbedder` оборачивает ошибки загрузки модели (неподдерживаемая модель, ошибка
+  скачивания, сбой probe) в `EmbedderUnavailableError` с именем модели, причиной и
+  подсказками (сеть/кэш, `fastembed.TextEmbedding.list_supported_models()`,
+  `uv sync --extra fastembed`).
+- Real-model тесты помечены `pytest.mark.slow`: консистентность dim RU/EN и относительный
+  cross-lingual cosine для мультиязычной модели, проверка мультиязычного outcome-детектора и
+  существующие проверки реального пакета. Базовый CI запускает `pytest -m "not slow"`; ручной
+  запуск — `make test-slow` или `uv run pytest -m slow` после `uv sync --extra fastembed`.
+- `scripts/check_multilingual_fastembed.py`: отдельный ручной smoke-скрипт (имя модели, dim,
+  cosine RU/EN, outcome anchors, понятные ошибки).
+- Регрессионный CLI-тест `embedding rebuild`, где текстовое пространство (`embedder.dim=6`)
+  отличается от hash-пространства (`embedding_dim=12`), для `--capsules-only`,
+  `--chunks-only`, `--adapters-only`, включая проверку ANN после rebuild.
+- Документация (EN + RU): раздел про мультиязычные эмбеддинги в `README.md` /
+  `README.ru.md`; обновлены `docs/ARCHITECTURE.md` / `docs/ARCHITECTURE.ru.md` (текстовое и
+  hash-пространства, скачивание при первом запуске, CPU по умолчанию, проверенный список
+  моделей, оговорка про одинаковый dim, `TODO(Post-prototype)` о хранении имени модели в
+  метаданных эмбеддингов); обновлены `CONTRIBUTING.md` / `CONTRIBUTING.ru.md` и статус-метрики.
 - CLI `kv delete-chunk <capsule_id|prefix> <chunk_id>`: удаляет KV-чекпоинт одного чанка
   (ссылку в индексе + `.kvpt`-файл), не затрагивая остальные чекпоинты капсулы
   ([#6](https://github.com/AL0R0T0M/capsule-memory/pull/6)). Строка `TODO(Post-prototype)`
   для этой команды удалена из `docs/ARCHITECTURE.md` и `docs/ARCHITECTURE.ru.md`;
   формулировки docstring/help модуля уточнены в том же релизном цикле.
+
+### Changed
+
+- Версия пакета поднята до `0.7.0` (`pyproject.toml`, `capsule_memory.__version__`).
+- Зарегистрирован pytest-маркер `slow`; шаг Test в CI запускает
+  `pytest -q -m "not slow" --cov=capsule_memory --cov-fail-under=80`; в `Makefile` добавлена
+  цель `test-slow`.
 
 ## [0.6.0] - 2026-12-28
 
