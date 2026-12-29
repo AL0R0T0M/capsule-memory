@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import sqlite3
 import sys
-from collections.abc import Callable
+import types
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -16,6 +17,11 @@ from capsule_memory.cli.app import app
 from capsule_memory.config import Settings
 from capsule_memory.core.adapter import make_adapter
 from capsule_memory.core.capsule import Capsule
+from capsule_memory.core.embedding import (
+    MULTILINGUAL_FASTEMBED_MODEL,
+    adapter_embedding_text,
+    embed_tokens,
+)
 from capsule_memory.format.writer import CapsuleWriter
 from capsule_memory.index.repository import SqliteIndexRepository
 
@@ -82,6 +88,33 @@ def _blob_lengths(data_dir: Path) -> tuple[list[int], list[int], list[int]]:
 
 
 def _set_env(monkeypatch: pytest.MonkeyPatch, embedding_dim: int = 16) -> None:
+    monkeypatch.setenv("CAPSULE_MEMORY_EMBEDDING_DIM", str(embedding_dim))
+    monkeypatch.setenv("CAPSULE_MEMORY_ANN_BACKEND", "brute")
+
+
+class _FakeMultilingualEmbedding:
+    """Deterministic fake fastembed.TextEmbedding with a 6-dim text space."""
+
+    def __init__(self, *, model_name: str, **kwargs: Any) -> None:
+        self.model_name = model_name
+        self.kwargs = kwargs
+
+    def embed(self, texts: list[str]) -> Iterator[list[float]]:
+        for text in texts:
+            vector = [0.0] * 6
+            vector[sum(ord(char) for char in text) % 6] = 1.0
+            yield vector
+
+
+def _install_fake_fastembed(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = types.ModuleType("fastembed")
+    module.TextEmbedding = _FakeMultilingualEmbedding  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "fastembed", module)
+
+
+def _set_fastembed_env(monkeypatch: pytest.MonkeyPatch, embedding_dim: int) -> None:
+    monkeypatch.setenv("CAPSULE_MEMORY_EMBED_BACKEND", "fastembed")
+    monkeypatch.setenv("CAPSULE_MEMORY_FASTEMBED_MODEL", MULTILINGUAL_FASTEMBED_MODEL)
     monkeypatch.setenv("CAPSULE_MEMORY_EMBEDDING_DIM", str(embedding_dim))
     monkeypatch.setenv("CAPSULE_MEMORY_ANN_BACKEND", "brute")
 
@@ -161,6 +194,68 @@ def test_embedding_rebuild_scope_flags_select_only_requested_scope(
     assert "capsules=0 (skipped 0), chunks=0 (skipped 0), adapters=0 (skipped 0)" in adapters_out
     assert "nothing to rebuild" in adapters_out
     assert _blob_lengths(data_dir) == ([16 * 4], [16 * 4, 16 * 4], [16 * 4])
+
+
+def test_embedding_rebuild_scopes_keep_text_and_hash_spaces_separate(
+    tmp_path: Path,
+    capsule_factory: Callable[..., Capsule],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    data_dir, cid, aid = _prepare(tmp_path, capsule_factory, embedding_dim=8)
+    assert _blob_lengths(data_dir) == ([8 * 4], [8 * 4, 8 * 4], [8 * 4])
+    _install_fake_fastembed(monkeypatch)
+    _set_fastembed_env(monkeypatch, embedding_dim=12)
+
+    only_capsules = _run(
+        "embedding", "rebuild", "--capsules-only", "--data-dir", str(data_dir)
+    )
+    assert only_capsules.exit_code == 0, _out(only_capsules)
+    out = _out(only_capsules)
+    assert "embedding rebuild (capsules):" in out
+    assert "capsules=1 (skipped 0), chunks=0 (skipped 0), adapters=0 (skipped 0)" in out
+    # text space = fake embedder dim 6; chunks stay hash embedding_dim 8;
+    # adapters are auto-healed on repository open (text space 6).
+    assert _blob_lengths(data_dir) == ([6 * 4], [8 * 4, 8 * 4], [6 * 4])
+
+    only_chunks = _run(
+        "embedding", "rebuild", "--chunks-only", "--data-dir", str(data_dir)
+    )
+    assert only_chunks.exit_code == 0, _out(only_chunks)
+    out = _out(only_chunks)
+    assert "embedding rebuild (chunks):" in out
+    assert "capsules=0 (skipped 0), chunks=2 (skipped 0), adapters=0 (skipped 0)" in out
+    # chunks are rebuilt in hash embedding_dim 12; text-space rows stay at dim 6.
+    assert _blob_lengths(data_dir) == ([6 * 4], [12 * 4, 12 * 4], [6 * 4])
+
+    only_adapters = _run(
+        "embedding", "rebuild", "--adapters-only", "--data-dir", str(data_dir)
+    )
+    assert only_adapters.exit_code == 0, _out(only_adapters)
+    out = _out(only_adapters)
+    assert "embedding rebuild (adapters):" in out
+    assert "capsules=0 (skipped 0), chunks=0 (skipped 0), adapters=0 (skipped 0)" in out
+    assert _blob_lengths(data_dir) == ([6 * 4], [12 * 4, 12 * 4], [6 * 4])
+
+    # Reopening the rebuilt DB rebuilds the ANNs from SQLite: both spaces are searchable.
+    settings = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        data_dir=data_dir,
+        embed_backend="fastembed",
+        fastembed_model=MULTILINGUAL_FASTEMBED_MODEL,
+        embedding_dim=12,
+        ann_backend="brute",
+    )
+    with SqliteIndexRepository.from_settings(settings) as repository:
+        assert repository.capsule_embeddings_need_rebuild is False
+        assert repository.chunk_embeddings_need_rebuild is False
+        capsule_hits = repository.find_similar("alpha summary", 5)
+        assert [hit.capsule_id for hit in capsule_hits] == [cid]
+        assert capsule_hits[0].score == pytest.approx(1.0, abs=1e-6)
+        chunk_hits = repository.find_similar_chunks(embed_tokens((1, 2, 3), 12), 5)
+        assert chunk_hits and chunk_hits[0].score == pytest.approx(1.0, abs=1e-6)
+        adapter_query = repository.embedder.embed(adapter_embedding_text("code-helper", "role"))
+        adapter_hits = repository.find_similar_adapters(adapter_query, 1)
+        assert [hit.adapter_id for hit in adapter_hits] == [aid]
 
 
 def test_embedding_rebuild_empty_database_is_noop(

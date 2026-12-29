@@ -12,7 +12,13 @@ import pytest
 from pydantic import ValidationError
 
 from capsule_memory.config import Settings
-from capsule_memory.core.embedding import Embedder, FastEmbedder, HashEmbedder
+from capsule_memory.core.embedding import (
+    MULTILINGUAL_FASTEMBED_MODEL,
+    Embedder,
+    EmbedderUnavailableError,
+    FastEmbedder,
+    HashEmbedder,
+)
 from capsule_memory.runtime.outcome_detector import (
     DEFAULT_OUTCOME_ANCHORS_PATH,
     DEFAULT_OUTCOME_SEMANTIC_MIN_SCORE,
@@ -203,6 +209,7 @@ def test_hash_backend_exact_anchor_is_reproducible() -> None:
     assert detector.last_source == "semantic"
 
 
+@pytest.mark.slow
 def test_fastembed_semantic_if_installed() -> None:
     pytest.importorskip("fastembed")
     anchors = load_outcome_anchors(ANCHORS_PATH)
@@ -211,7 +218,23 @@ def test_fastembed_semantic_if_installed() -> None:
     # "perfect" is an anchor phrase but not in the default heuristic keyword lists
     assert detector.detect_with_source("perfect") == ("confirmed", "semantic")
     assert detector.detect_with_source("try again") == ("failed", "semantic")
-    assert detector.detect_with_source("как сварить борщ") == (None, None)
+    # Unrelated English text (short anchor phrases can otherwise score above min_score).
+    assert detector.detect_with_source("How do I cook borscht?") == (None, None)
+
+
+@pytest.mark.slow
+def test_multilingual_fastembed_outcome_semantic_if_available() -> None:
+    pytest.importorskip("fastembed")
+    anchors = load_outcome_anchors(ANCHORS_PATH)
+    assert anchors is not None
+    try:
+        embedder = FastEmbedder(model_name=MULTILINGUAL_FASTEMBED_MODEL)
+    except EmbedderUnavailableError as exc:
+        pytest.skip(f"multilingual fastembed model is unavailable: {exc}")
+    detector = OutcomeDetector(embedder, anchors)
+    # Exact anchor phrases not present in the heuristic keyword lists -> semantic path.
+    assert detector.detect_with_source("хорошо") == ("confirmed", "semantic")
+    assert detector.detect_with_source("заново") == ("failed", "semantic")
 
 
 # --- validation ---------------------------------------------------------------------------

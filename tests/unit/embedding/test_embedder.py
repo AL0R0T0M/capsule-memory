@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import sys
 import types
+import warnings
 from collections.abc import Iterator
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -14,6 +15,7 @@ import pytest
 from capsule_memory.config import Settings
 from capsule_memory.core.embedding import (
     DEFAULT_FASTEMBED_MODEL,
+    MULTILINGUAL_FASTEMBED_MODEL,
     Embedder,
     EmbedderUnavailableError,
     FastEmbedder,
@@ -122,6 +124,30 @@ class _NoVectorEmbedding(_FakeTextEmbedding):
         yield  # pragma: no cover - makes this a generator
 
 
+class _UnsupportedModelEmbedding(_FakeTextEmbedding):
+    def __init__(self, *, model_name: str, **kwargs: Any) -> None:
+        raise ValueError(f"Model {model_name} is not supported in TextEmbedding")
+
+
+class _FailingProbeEmbedding(_FakeTextEmbedding):
+    def embed(self, texts: list[str]) -> Iterator[list[float]]:
+        raise RuntimeError("download failed: offline or model file missing")
+        yield  # pragma: no cover - makes this a generator
+
+
+class _SymlinkWarningEmbedding(_FakeTextEmbedding):
+    """Mimics huggingface_hub's symlink warning on Windows during the first download."""
+
+    def __init__(self, *, model_name: str, **kwargs: Any) -> None:
+        warnings.warn(
+            "`huggingface_hub` cache-system uses symlinks by default to efficiently store "
+            "duplicated files but your machine does not support them",
+            UserWarning,
+            stacklevel=2,
+        )
+        super().__init__(model_name=model_name, **kwargs)
+
+
 def _install_fake_fastembed(
     monkeypatch: pytest.MonkeyPatch, cls: type = _FakeTextEmbedding
 ) -> type:
@@ -189,6 +215,63 @@ def test_fast_embedder_without_package_raises_with_hint(
     assert DEFAULT_FASTEMBED_MODEL == "BAAI/bge-small-en-v1.5"
 
 
+def test_fast_embedder_model_load_errors_are_wrapped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install_fake_fastembed(monkeypatch, _UnsupportedModelEmbedding)
+    with pytest.raises(EmbedderUnavailableError) as excinfo:
+        FastEmbedder(model_name="fake/unsupported")
+    message = str(excinfo.value)
+    assert "fake/unsupported" in message
+    assert "is not supported" in message
+    assert "list_supported_models()" in message
+    assert "uv sync --extra fastembed" in message
+
+    _install_fake_fastembed(monkeypatch, _FailingProbeEmbedding)
+    with pytest.raises(EmbedderUnavailableError) as excinfo:
+        FastEmbedder(model_name="fake/offline")
+    message = str(excinfo.value)
+    assert "fake/offline" in message
+    assert "download failed" in message
+    assert "first use downloads" in message
+    assert "list_supported_models()" in message
+    assert "uv sync --extra fastembed" in message
+
+    # The harmless huggingface_hub symlink warning (Windows, first download) must not
+    # fail FastEmbedder under pytest's `filterwarnings = ["error"]`.
+    _install_fake_fastembed(monkeypatch, _SymlinkWarningEmbedding)
+    embedder = FastEmbedder(model_name="fake/symlink-warning")
+    assert embedder.dim == 4
+    assert embedder.embed("hello") == (float(sum(ord(c) for c in "hello") % 97), 1.0, 5.0, 0.5)
+
+
+def test_multilingual_model_constant_is_recommended_not_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert MULTILINGUAL_FASTEMBED_MODEL == (
+        "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    )
+    assert MULTILINGUAL_FASTEMBED_MODEL != DEFAULT_FASTEMBED_MODEL
+    assert DEFAULT_FASTEMBED_MODEL == "BAAI/bge-small-en-v1.5"
+    # The default stays English; the multilingual model is an explicit opt-in.
+    settings = _settings()
+    assert settings.embed_backend == "hash"
+    assert settings.fastembed_model == DEFAULT_FASTEMBED_MODEL
+
+    _FakeTextEmbedding.instances.clear()
+    _install_fake_fastembed(monkeypatch)
+    embedder = create_embedder(
+        _settings(
+            embed_backend="fastembed",
+            fastembed_model=MULTILINGUAL_FASTEMBED_MODEL,
+        )
+    )
+    assert isinstance(embedder, FastEmbedder)
+    assert embedder.model_name == MULTILINGUAL_FASTEMBED_MODEL
+    assert _FakeTextEmbedding.instances[-1].model_name == MULTILINGUAL_FASTEMBED_MODEL
+
+
+@pytest.mark.slow
 def test_fast_embedder_real_package_if_installed() -> None:
     pytest.importorskip("fastembed")
     embedder = FastEmbedder()

@@ -6,9 +6,11 @@ adds the :class:`Embedder` Protocol with two implementations:
 * :class:`HashEmbedder` — the Phase 1-4 feature-hashing behavior (``hash_tokens`` +
   ``embed_tokens``, dimension = ``Settings.embedding_dim``);
 * :class:`FastEmbedder` — optional real semantic embeddings via ``fastembed`` (ONNX, CPU;
-  ``uv sync --extra fastembed``). The import is lazy; when the package is missing,
-  :class:`EmbedderUnavailableError` is raised with an installation hint (no silent
-  fallback to hash embeddings).
+  ``uv sync --extra fastembed``). The import is lazy; when the package is missing or the
+  model cannot be loaded, :class:`EmbedderUnavailableError` is raised with a hint (no silent
+  fallback to hash embeddings). The default model is English-only; for RU + EN set
+  ``Settings.fastembed_model`` to :data:`MULTILINGUAL_FASTEMBED_MODEL` (the default stays
+  ``BAAI/bge-small-en-v1.5``).
 
 Two vector spaces exist in Phase 5 and are NEVER compared with each other:
 
@@ -37,6 +39,7 @@ import hashlib
 import math
 import re
 import struct
+import warnings
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -46,6 +49,11 @@ if TYPE_CHECKING:
 DEFAULT_VOCAB_SIZE = 32_000
 PROJECTIONS_PER_TOKEN = 4
 DEFAULT_FASTEMBED_MODEL = "BAAI/bge-small-en-v1.5"
+# Recommended RU + EN setting for ``Settings.fastembed_model`` (NOT the default).
+# Verified against fastembed 0.10.0 (uv.lock): 384 dim, ONNX ~0.22 GB, ~50 languages,
+# 128-token truncation, Apache-2.0, no query/document prefixes. The default above stays
+# unchanged; ``intfloat/multilingual-e5-small`` is NOT in fastembed 0.10.0's supported list.
+MULTILINGUAL_FASTEMBED_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 _TOKEN_WORD = re.compile(r"tok(\d+)")
 _EMPTY_SEED = b"capsule-memory/embed/v1\0empty"
@@ -209,9 +217,12 @@ class FastEmbedder:
     """Optional real semantic embedder backed by ``fastembed`` (ONNX, CPU).
 
     ``fastembed`` is an optional extra (``uv sync --extra fastembed``); it is imported
-    lazily in ``__init__``. When the package is missing, :class:`EmbedderUnavailableError`
-    is raised with an installation hint — there is no silent fallback to hash embeddings.
-    ``dim`` is taken from the model itself (probe embedding of a tiny text).
+    lazily in ``__init__``. When the package is missing or the model cannot be loaded,
+    :class:`EmbedderUnavailableError` is raised with a hint — there is no silent fallback
+    to hash embeddings. ``dim`` is taken from the model itself (probe embedding of a tiny
+    text). The default model is English-only; pass
+    :data:`MULTILINGUAL_FASTEMBED_MODEL` (RU + EN) via ``Settings.fastembed_model`` if
+    needed. The first use of a model downloads its ONNX files into the fastembed cache.
     """
 
     def __init__(self, *, model_name: str = DEFAULT_FASTEMBED_MODEL) -> None:
@@ -225,8 +236,26 @@ class FastEmbedder:
                 "run `uv sync --extra fastembed` (or `pip install fastembed`)"
             ) from exc
         self._model_name = model_name
-        self._model: Any = fastembed.TextEmbedding(model_name=model_name)
-        probe = list(self._model.embed(["_dim_probe_"]))
+        try:
+            with warnings.catch_warnings():
+                # huggingface_hub warns about missing symlink support on Windows during the
+                # first model download; caching still works (only slower/duplicated files).
+                # The warning would otherwise become an error under pytest's -W error.
+                warnings.filterwarnings(
+                    "ignore",
+                    message=r".*cache-system uses symlinks.*",
+                    category=UserWarning,
+                )
+                self._model: Any = fastembed.TextEmbedding(model_name=model_name)
+                probe = list(self._model.embed(["_dim_probe_"]))
+        except Exception as exc:
+            raise EmbedderUnavailableError(
+                f"cannot load fastembed model {model_name!r}: {exc}. "
+                "The first use downloads the ONNX model (check network access and cache); "
+                "ensure the model is supported via `fastembed.TextEmbedding."
+                "list_supported_models()`, install the optional extra with "
+                "`uv sync --extra fastembed`, or choose another `fastembed_model`."
+            ) from exc
         if not probe or len(probe[0]) == 0:
             raise EmbedderUnavailableError(
                 f"fastembed model {model_name!r} returned an empty embedding"

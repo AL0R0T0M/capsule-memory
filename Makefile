@@ -1,7 +1,10 @@
-.PHONY: test lint typecheck demo all
+.PHONY: test test-slow lint typecheck demo all
 
 test:
-	uv run pytest -q --cov=capsule_memory --cov-fail-under=80
+	uv run pytest -q -m "not slow" --cov=capsule_memory --cov-fail-under=80
+
+test-slow:
+	uv run pytest -q -m slow
 
 lint:
 	uv run ruff check src tests

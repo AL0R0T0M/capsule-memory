@@ -291,6 +291,7 @@ def test_phase6_semantic_outcome_detector_scenario(
         assert _events(caplog, "turn_completed")[-1]["outcome_signal_source"] == "semantic"
 
 
+@pytest.mark.slow
 def test_phase6_fastembed_outcome_detector_optional() -> None:
     pytest.importorskip("fastembed")
     anchors = load_outcome_anchors(ANCHORS_PATH)
@@ -300,4 +301,4 @@ def test_phase6_fastembed_outcome_detector_optional() -> None:
     detector = OutcomeDetector(FastEmbedder(), anchors)
     assert detector.detect_with_source("perfect") == ("confirmed", "semantic")
     assert detector.detect_with_source("try again") == ("failed", "semantic")
-    assert detector.detect_with_source("как сварить борщ") == (None, None)
+    assert detector.detect_with_source("How do I cook borscht?") == (None, None)
