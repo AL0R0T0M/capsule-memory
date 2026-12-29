@@ -8,10 +8,11 @@ Run after installing the optional extra (the first run downloads the ONNX model)
         --model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
 
 Checks covered: dimension consistency for Russian and English, relative cross-lingual
-cosine similarity (close RU/EN vs unrelated texts), and the semantic outcome detector on
-the anchors from ``config/outcome_anchors.yaml``. Exits non-zero with a clear message when
-``fastembed`` is missing or the model cannot be loaded. This script is not part of the
-default CI; related checks live in the slow tests (``uv run pytest -m slow``).
+cosine similarity (close RU/EN vs unrelated texts), and the semantic outcome detector
+(heuristic -> question/request guard -> margin-based anchors from
+``config/outcome_anchors.yaml``). Exits non-zero with a clear message when ``fastembed`` is
+missing or the model cannot be loaded. This script is not part of the default CI; related
+checks live in the slow tests (``uv run pytest -m slow``).
 """
 
 from __future__ import annotations
@@ -114,27 +115,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"error: outcome anchors file not found: {args.anchors}", file=sys.stderr)
         return 1
     detector = OutcomeDetector(embedder, anchors)
-    for text in ("хорошо", "заново", "спасибо", "расскажи о погоде"):
-        signal, source = detector.detect_with_source(text)
-        print(f"outcome {text!r}: signal={signal} source={source}")
-    checks.append(
-        (
-            "outcome 'хорошо' -> confirmed/semantic",
-            detector.detect_with_source("хорошо") == ("confirmed", "semantic"),
-        )
+    outcome_cases: tuple[tuple[str, tuple[str | None, str | None]], ...] = (
+        ("хорошо", ("confirmed", "semantic")),
+        ("заново", ("failed", "semantic")),
+        ("спасибо", ("confirmed", "heuristic")),
+        ("как сварить борщ", (None, None)),
+        ("как дела?", (None, None)),
+        ("How do I cook borscht?", (None, None)),
+        ("расскажи о погоде", (None, None)),
     )
-    checks.append(
-        (
-            "outcome 'заново' -> failed/semantic",
-            detector.detect_with_source("заново") == ("failed", "semantic"),
-        )
-    )
-    checks.append(
-        (
-            "outcome 'расскажи о погоде' -> None/None",
-            detector.detect_with_source("расскажи о погоде") == (None, None),
-        )
-    )
+    for text, expected in outcome_cases:
+        actual = detector.detect_with_source(text)
+        print(f"outcome {text!r}: signal={actual[0]} source={actual[1]}")
+        checks.append((f"outcome {text!r} -> {expected[0]}/{expected[1]}", actual == expected))
 
     failed = False
     for label, ok in checks:
