@@ -1269,8 +1269,8 @@ rebuild ...` работает (callback-group в Typer, чтобы не схло
   ошибка, потерянный файл при живой ссылке → пересоздаёт), `kv show <capsule_id|prefix>
   <chunk_id>` (ссылка в индексе, header/meta, `content_hash`, файл, таблица слоёв;
   потерянный/битый файл → `error:` код 1), `kv delete <capsule_id|prefix>` (все чекпоинты
-  капсулы: ссылки + `.kvpt`-файлы). `TODO(Post-prototype)`: удаление одного чанка из CLI;
-  реальные KV-значения.
+  капсулы: ссылки + `.kvpt`-файлы), `kv delete-chunk <capsule_id|prefix> <chunk_id>`
+  (ссылка и `.kvpt`-файл одного чанка). `TODO(Post-prototype)`: реальные KV-значения.
 
 ### Prefetch: `Prefetcher` и `PrefetchCache` (`runtime/prefetch.py`, `cache/prefetch_cache.py`)
 
@@ -1558,7 +1558,6 @@ outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]
 | Более умное планирование prefetch (приоритеты/aging, предиктивные триггеры) | Триггерный SEQ_NEXT + SEMANTIC_KNN top-k c `prefetch_skip_outcomes` достаточен для проверки фонового prefetch/PrefetchCache | `runtime/prefetch.py` |
 | Дополнительные `dtype` адаптеров и KV (`float16`/`bfloat16`) | Прототип фиксирует `float32`, чтобы форматы и fake-генерация были детерминированы | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*` |
 | `rename` адаптера | `name` входит в `content_hash` и `adapters.embedding`; переименование = новый артефакт, для прототипа не нужно | `runtime/adapter_bank.py` |
-| Удаление одного KV-чекпоинта чанка из CLI | `KvCheckpointBank.delete` уже умеет; CLI-команда не входила в критерии прототипа | `cli/kv.py` |
 | Фоновый прогон GC | Часы инъектируются, GC запускается явно (`gc run` / `run()`); фоновый scheduler/threading не нужен для механики TTL/переходов | `gc/gc.py` |
 | Миграция капсул Фазы 1 на актуальную NSI-группу | Работает fallback на `misc` + аудит; явный скрипт миграции не требовался | `nsi/resolver.py` |
 | Более богатый семантический outcome-детектор (LLM-суждения) | Фаза 6 даёт heuristic + anchor-based cosine (hash/fastembed) с порогом и negative-приоритетом; LLM-судья — вне прототипа | `runtime/outcome_detector.py` |

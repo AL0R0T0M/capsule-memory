@@ -1265,8 +1265,8 @@ rebuild ...` works (a callback group in Typer so that the single command is not 
   error, a lost file with a live reference → recreated), `kv show <capsule_id|prefix>
   <chunk_id>` (index reference, header/meta, `content_hash`, file, layer table;
   lost/corrupted file → `error:` exit code 1), `kv delete <capsule_id|prefix>` (all checkpoints
-  of the capsule: references + `.kvpt` files). `TODO(Post-prototype)`: deleting a single chunk from the CLI;
-  real KV values.
+  of the capsule: references + `.kvpt` files), `kv delete-chunk <capsule_id|prefix>
+  <chunk_id>` (one chunk's reference + `.kvpt` file). `TODO(Post-prototype)`: real KV values.
 
 ### Prefetch: `Prefetcher` and `PrefetchCache` (`runtime/prefetch.py`, `cache/prefetch_cache.py`)
 
@@ -1554,7 +1554,6 @@ with the justifications below remain.
 | Smarter prefetch planning (priorities/aging, predictive triggers) | Triggered SEQ_NEXT + SEMANTIC_KNN top-k with `prefetch_skip_outcomes` is sufficient to validate background prefetch/PrefetchCache | `runtime/prefetch.py` |
 | Additional adapter and KV `dtype`s (`float16`/`bfloat16`) | The prototype fixes `float32` so that formats and fake generation are deterministic | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*` |
 | Adapter `rename` | `name` is part of `content_hash` and `adapters.embedding`; renaming = a new artifact, not needed for the prototype | `runtime/adapter_bank.py` |
-| Deleting a single chunk KV checkpoint from the CLI | `KvCheckpointBank.delete` already supports it; a CLI command was not part of the prototype criteria | `cli/kv.py` |
 | Background GC run | Clocks are injected, GC is launched explicitly (`gc run` / `run()`); a background scheduler/threading is not needed for TTL/transition mechanics | `gc/gc.py` |
 | Migration of Phase 1 capsules to the current NSI group | Fallback to `misc` + audit works; an explicit migration script was not required | `nsi/resolver.py` |
 | Richer semantic outcome detector (LLM judgments) | Phase 6 provides heuristic + anchor-based cosine (hash/fastembed) with a threshold and negative priority; an LLM judge is outside the prototype | `runtime/outcome_detector.py` |
