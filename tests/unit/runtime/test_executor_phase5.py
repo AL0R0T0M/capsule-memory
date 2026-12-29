@@ -139,13 +139,18 @@ class _SyncHarness:
 
 
 class _TinyEmbedder:
-    def __init__(self, dim: int = 3) -> None:
+    def __init__(self, dim: int = 3, *, model_name: str = "fake") -> None:
         self._dim = dim
+        self._model_name = model_name
         self.calls: list[str] = []
 
     @property
     def dim(self) -> int:
         return self._dim
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
 
     def embed(self, text: str) -> tuple[float, ...]:
         self.calls.append(text)

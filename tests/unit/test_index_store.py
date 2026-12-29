@@ -100,6 +100,11 @@ def test_schema_has_required_tables_indexes_and_no_cache_status(store: SqliteInd
     assert "content_status" in columns
     assert "cache_status" not in columns  # ephemeral, owned by the RAM cache
     assert "attention_ema" in columns  # reserved for real attention in Phase 4
+    assert "embedding_model" in columns  # 0.8.0 embedding metadata
+    chunk_columns = {row["name"] for row in conn.execute("PRAGMA table_info(chunks)")}
+    adapter_columns = {row["name"] for row in conn.execute("PRAGMA table_info(adapters)")}
+    assert "embedding_model" in chunk_columns
+    assert "embedding_model" in adapter_columns
 
     edge_columns = {row["name"] for row in conn.execute("PRAGMA table_info(edges)")}
     assert {"src_id", "dst_id", "kind", "weight", "metadata", "ordinal"} <= edge_columns

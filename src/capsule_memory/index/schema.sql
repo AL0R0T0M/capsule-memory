@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS capsules (
     file_path      TEXT,
     token_count    INTEGER NOT NULL DEFAULT 0,
     embedding      BLOB NOT NULL,               -- packed little-endian float32 vector
+    embedding_model TEXT,                       -- 0.8.0: text embedder model_name (NULL = legacy/unknown)
     access_count   INTEGER NOT NULL DEFAULT 0,
     attention_ema  REAL NOT NULL DEFAULT 0.0,
     created_at     TEXT NOT NULL,
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS chunks (
     token_start              INTEGER NOT NULL,
     token_end                INTEGER NOT NULL,
     embedding                BLOB,
+    embedding_model          TEXT,             -- 0.8.0: always 'hash' for the chunk/hash space
     kv_checkpoint_path       TEXT,
     kv_checkpoint_created_at TEXT,
     PRIMARY KEY (capsule_id, chunk_id),
@@ -102,7 +104,8 @@ CREATE TABLE IF NOT EXISTS adapters (
     -- Phase 5: text-space embedding of adapter_embedding_text(name, role). Nullable only
     -- for rows migrated from a pre-Phase-5 database: the repository backfills/recomputes
     -- them from name + role on open (adapter ANN is always consistent with the embedder).
-    embedding        BLOB
+    embedding        BLOB,
+    embedding_model  TEXT                        -- 0.8.0: text embedder model_name (NULL = legacy/unknown)
 );
 
 CREATE INDEX IF NOT EXISTS idx_adapters_content_status ON adapters(content_status);

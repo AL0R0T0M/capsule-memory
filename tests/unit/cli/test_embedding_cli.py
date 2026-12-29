@@ -87,6 +87,24 @@ def _blob_lengths(data_dir: Path) -> tuple[list[int], list[int], list[int]]:
     return capsules, chunks, adapters
 
 
+def _models(data_dir: Path) -> tuple[list[str | None], list[str | None], list[str | None]]:
+    conn = sqlite3.connect(data_dir / "index.db")
+    try:
+        capsules = [
+            row[0] for row in conn.execute("SELECT embedding_model FROM capsules")
+        ]
+        chunks = [
+            row[0]
+            for row in conn.execute("SELECT embedding_model FROM chunks ORDER BY chunk_id")
+        ]
+        adapters = [
+            row[0] for row in conn.execute("SELECT embedding_model FROM adapters")
+        ]
+    finally:
+        conn.close()
+    return capsules, chunks, adapters
+
+
 def _set_env(monkeypatch: pytest.MonkeyPatch, embedding_dim: int = 16) -> None:
     monkeypatch.setenv("CAPSULE_MEMORY_EMBEDDING_DIM", str(embedding_dim))
     monkeypatch.setenv("CAPSULE_MEMORY_ANN_BACKEND", "brute")
@@ -235,6 +253,11 @@ def test_embedding_rebuild_scopes_keep_text_and_hash_spaces_separate(
     assert "embedding rebuild (adapters):" in out
     assert "capsules=0 (skipped 0), chunks=0 (skipped 0), adapters=0 (skipped 0)" in out
     assert _blob_lengths(data_dir) == ([6 * 4], [12 * 4, 12 * 4], [6 * 4])
+    assert _models(data_dir) == (
+        [MULTILINGUAL_FASTEMBED_MODEL],
+        ["hash", "hash"],
+        [MULTILINGUAL_FASTEMBED_MODEL],
+    )
 
     # Reopening the rebuilt DB rebuilds the ANNs from SQLite: both spaces are searchable.
     settings = Settings(  # type: ignore[call-arg]

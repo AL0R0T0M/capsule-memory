@@ -39,12 +39,17 @@ SEED_PATH = Path(__file__).resolve().parents[3] / "config" / "nsi_seed.yaml"
 class _FakeEmbedder:
     """Deterministic text embedder with configurable dim (fastembed-like stub)."""
 
-    def __init__(self, dim: int) -> None:
+    def __init__(self, dim: int, *, model_name: str = "fake") -> None:
         self._dim = dim
+        self._model_name = model_name
 
     @property
     def dim(self) -> int:
         return self._dim
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
 
     def embed(self, text: str) -> tuple[float, ...]:
         raw = [0.0] * self._dim

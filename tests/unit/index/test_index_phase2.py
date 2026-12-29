@@ -829,7 +829,13 @@ def test_migration_skips_chunks_whose_capsule_file_is_missing(
         assert repository.find_similar_chunks(
             embed_tokens(hash_tokens("как сварить борщ"), DIM), 3
         ) == []
-        # the capsule-level ANN still works
+        # Migrated rows have NULL embedding_model: the capsule is excluded from the ANN
+        # with a model-mismatch warning until an explicit rebuild fills the metadata.
+        assert repository.capsule_embeddings_need_rebuild is True
+        assert repository.find_similar("как сварить борщ", 1) == []
+        rebuilt = repository.rebuild_embeddings(capsules=True, chunks=False, adapters=False)
+        assert rebuilt.capsules_rebuilt == 1
+        assert repository.capsule_embeddings_need_rebuild is False
         assert repository.find_similar("как сварить борщ", 1)[0].capsule_id == capsule.capsule_id
 
 

@@ -49,6 +49,9 @@ if TYPE_CHECKING:
 DEFAULT_VOCAB_SIZE = 32_000
 PROJECTIONS_PER_TOKEN = 4
 DEFAULT_FASTEMBED_MODEL = "BAAI/bge-small-en-v1.5"
+# Model name recorded in embedding metadata for the hash space (chunks always use it;
+# HashEmbedder reports it as its model_name).
+HASH_MODEL_NAME = "hash"
 # Recommended RU + EN setting for ``Settings.fastembed_model`` (NOT the default).
 # Verified against fastembed 0.10.0 (uv.lock): 384 dim, ONNX ~0.22 GB, ~50 languages,
 # 128-token truncation, Apache-2.0, no query/document prefixes. The default above stays
@@ -167,6 +170,11 @@ class Embedder(Protocol):
     @property
     def dim(self) -> int: ...
 
+    @property
+    def model_name(self) -> str:
+        """Stable model identifier stored in embedding metadata (``"hash"`` or model id)."""
+        ...
+
     def embed(self, text: str) -> tuple[float, ...]: ...
 
 
@@ -202,6 +210,11 @@ class HashEmbedder:
         return self._dim
 
     @property
+    def model_name(self) -> str:
+        """Model name recorded in embedding metadata: always ``"hash"``."""
+        return HASH_MODEL_NAME
+
+    @property
     def vocab_size(self) -> int:
         """Mock tokenizer vocabulary size."""
         return self._vocab_size
@@ -229,7 +242,7 @@ class FastEmbedder:
         if not isinstance(model_name, str) or not model_name.strip():
             raise ValueError("model_name must be a non-empty string")
         try:
-            import fastembed  # type: ignore[import-not-found]
+            import fastembed  # type: ignore[import-not-found, unused-ignore]
         except ImportError as exc:
             raise EmbedderUnavailableError(
                 "embed_backend='fastembed' requires the optional 'fastembed' package: "
@@ -269,7 +282,7 @@ class FastEmbedder:
 
     @property
     def model_name(self) -> str:
-        """Name of the underlying fastembed model."""
+        """Name of the underlying fastembed model (stored in embedding metadata)."""
         return self._model_name
 
     def embed(self, text: str) -> tuple[float, ...]:

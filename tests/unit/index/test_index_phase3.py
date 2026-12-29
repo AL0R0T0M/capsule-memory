@@ -111,6 +111,7 @@ def test_create_and_get_adapter_with_agent_uses(repo: SqliteIndexRepository) -> 
         last_accessed_at=T0,
         access_count=0,
         embedding=expected_embedding,
+        embedding_model="hash",
     )
     assert repo.get_adapter_by_name("code-helper") == row
     assert repo.get_adapter_by_name("missing") is None

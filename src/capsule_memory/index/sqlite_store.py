@@ -70,6 +70,8 @@ class CapsuleRow:
     # Phase 3: applied LoRA stack (ordered) and the agent the answer was produced for.
     adapter_ids: tuple[str, ...] = ()
     agent_id: str | None = None
+    # 0.8.0: text embedder model_name; None = legacy row migrated from <= 0.7.0.
+    embedding_model: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +97,8 @@ class AdapterRow:
     # Phase 5: text-space embedding of adapter_embedding_text(name, role); None only for
     # rows migrated from a pre-Phase-5 database before the repository backfills them.
     embedding: bytes | None = None
+    # 0.8.0: text embedder model_name; None = legacy row migrated from <= 0.7.0.
+    embedding_model: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +117,8 @@ class ChunkRow:
     embedding: bytes | None = None
     kv_checkpoint_path: Path | None = None
     kv_checkpoint_created_at: datetime | None = None
+    # 0.8.0: always "hash" for the chunk/hash space; None = legacy row from <= 0.7.0.
+    embedding_model: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,11 +183,17 @@ class SqliteIndex:
                 )
             if "agent_id" not in capsule_cols:
                 conn.execute("ALTER TABLE capsules ADD COLUMN agent_id TEXT")
+            if "embedding_model" not in capsule_cols:
+                # 0.8.0: old rows keep NULL (model unknown) and trigger a warning/rebuild.
+                conn.execute("ALTER TABLE capsules ADD COLUMN embedding_model TEXT")
             chunk_cols = {row["name"] for row in conn.execute("PRAGMA table_info(chunks)")}
             if "embedding" not in chunk_cols:
                 # NULL embeddings are backfilled with tokens from the capsule files by
                 # SqliteIndexRepository on open (see _backfill_chunk_embeddings).
                 conn.execute("ALTER TABLE chunks ADD COLUMN embedding BLOB")
+            if "embedding_model" not in chunk_cols:
+                # 0.8.0: old rows keep NULL (model unknown) and trigger a warning/rebuild.
+                conn.execute("ALTER TABLE chunks ADD COLUMN embedding_model TEXT")
             if "kv_checkpoint_path" not in chunk_cols:
                 # Phase 1-3 chunks have no KV checkpoint yet (NULL default).
                 conn.execute("ALTER TABLE chunks ADD COLUMN kv_checkpoint_path TEXT")
@@ -194,6 +206,9 @@ class SqliteIndex:
                 # Phase 5: adapters get a text-space embedding; NULL rows are backfilled
                 # from name + role by SqliteIndexRepository on open.
                 conn.execute("ALTER TABLE adapters ADD COLUMN embedding BLOB")
+            if adapter_cols and "embedding_model" not in adapter_cols:
+                # 0.8.0: old rows keep NULL (model unknown) and trigger a warning/rebuild.
+                conn.execute("ALTER TABLE adapters ADD COLUMN embedding_model TEXT")
             nsi_cols = {
                 row["name"] for row in conn.execute("PRAGMA table_info(nsi_entries_versioned)")
             }
@@ -289,9 +304,9 @@ class SqliteIndex:
             INSERT INTO capsules (
                 capsule_id, session_id, seq, timestamp, content_hash, tokenizer_id, model_id,
                 nsi_version, outcome, content_status, summary, file_path, token_count,
-                embedding, access_count, attention_ema, created_at, updated_at,
+                embedding, embedding_model, access_count, attention_ema, created_at, updated_at,
                 last_accessed_at, adapter_ids, agent_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(row.capsule_id),
@@ -308,6 +323,7 @@ class SqliteIndex:
                 str(row.file_path) if row.file_path is not None else None,
                 row.token_count,
                 sqlite3.Binary(row.embedding),
+                row.embedding_model,
                 row.access_count,
                 row.attention_ema,
                 row.created_at.isoformat(),
@@ -343,6 +359,7 @@ class SqliteIndex:
             last_accessed_at=datetime.fromisoformat(row["last_accessed_at"]),
             adapter_ids=tuple(json.loads(row["adapter_ids"])),
             agent_id=row["agent_id"],
+            embedding_model=row["embedding_model"],
         )
 
     def get_capsule(self, capsule_id: UUID | str) -> CapsuleRow | None:
@@ -514,10 +531,11 @@ class SqliteIndex:
     # --- chunks --------------------------------------------------------------------------
 
     def insert_chunks(self, rows: Sequence[ChunkRow]) -> None:
-        """Insert chunk nodes (with optional embeddings)."""
+        """Insert chunk nodes (with optional embeddings and their embedding metadata)."""
         self._conn.executemany(
-            "INSERT INTO chunks (capsule_id, chunk_id, token_start, token_end, embedding) "
-            "VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO chunks "
+            "(capsule_id, chunk_id, token_start, token_end, embedding, embedding_model) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
             [
                 (
                     str(row.capsule_id),
@@ -525,6 +543,7 @@ class SqliteIndex:
                     row.token_start,
                     row.token_end,
                     sqlite3.Binary(row.embedding) if row.embedding is not None else None,
+                    row.embedding_model,
                 )
                 for row in rows
             ],
@@ -545,13 +564,23 @@ class SqliteIndex:
             kv_checkpoint_created_at=(
                 datetime.fromisoformat(kv_created) if kv_created else None
             ),
+            embedding_model=row["embedding_model"],
         )
 
-    def set_capsule_embedding(self, capsule_id: UUID | str, embedding: bytes) -> bool:
-        """Store the text-space embedding of one capsule; False if it does not exist."""
+    @staticmethod
+    def _validated_embedding_model(embedding_model: str) -> str:
+        if not isinstance(embedding_model, str) or not embedding_model.strip():
+            raise ValueError("embedding_model must be a non-empty string")
+        return embedding_model
+
+    def set_capsule_embedding(
+        self, capsule_id: UUID | str, embedding: bytes, embedding_model: str
+    ) -> bool:
+        """Store one capsule's text-space embedding and model name; False if absent."""
+        model = self._validated_embedding_model(embedding_model)
         cursor = self._conn.execute(
-            "UPDATE capsules SET embedding = ? WHERE capsule_id = ?",
-            (sqlite3.Binary(embedding), str(capsule_id)),
+            "UPDATE capsules SET embedding = ?, embedding_model = ? WHERE capsule_id = ?",
+            (sqlite3.Binary(embedding), model, str(capsule_id)),
         )
         return cursor.rowcount > 0
 
@@ -563,12 +592,30 @@ class SqliteIndex:
         ).fetchone()
         return int(row["n"])
 
+    def count_capsules_with_wrong_embedding_model(self, expected_model: str) -> int:
+        """Capsules with a non-NULL embedding whose model is NULL or differs from expected."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM capsules WHERE embedding IS NOT NULL "
+            "AND (embedding_model IS NULL OR embedding_model != ?)",
+            (expected_model,),
+        ).fetchone()
+        return int(row["n"])
+
     def count_chunks_with_wrong_embedding_length(self, expected_bytes: int) -> int:
         """Chunks with a non-NULL embedding BLOB whose length differs from ``expected_bytes``."""
         row = self._conn.execute(
             "SELECT COUNT(*) AS n FROM chunks "
             "WHERE embedding IS NOT NULL AND length(embedding) != ?",
             (expected_bytes,),
+        ).fetchone()
+        return int(row["n"])
+
+    def count_chunks_with_wrong_embedding_model(self, expected_model: str) -> int:
+        """Chunks with a non-NULL embedding whose model is NULL or differs from expected."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM chunks WHERE embedding IS NOT NULL "
+            "AND (embedding_model IS NULL OR embedding_model != ?)",
+            (expected_model,),
         ).fetchone()
         return int(row["n"])
 
@@ -602,11 +649,15 @@ class SqliteIndex:
         ).fetchone()
         return int(row["n"])
 
-    def set_chunk_embedding(self, capsule_id: UUID, chunk_id: int, embedding: bytes) -> bool:
-        """Store the embedding of one chunk; returns False if the chunk does not exist."""
+    def set_chunk_embedding(
+        self, capsule_id: UUID, chunk_id: int, embedding: bytes, embedding_model: str
+    ) -> bool:
+        """Store one chunk's embedding and model name; False if the chunk does not exist."""
+        model = self._validated_embedding_model(embedding_model)
         cursor = self._conn.execute(
-            "UPDATE chunks SET embedding = ? WHERE capsule_id = ? AND chunk_id = ?",
-            (sqlite3.Binary(embedding), str(capsule_id), chunk_id),
+            "UPDATE chunks SET embedding = ?, embedding_model = ? "
+            "WHERE capsule_id = ? AND chunk_id = ?",
+            (sqlite3.Binary(embedding), model, str(capsule_id), chunk_id),
         )
         return cursor.rowcount > 0
 
@@ -787,8 +838,8 @@ class SqliteIndex:
             INSERT INTO adapters (
                 adapter_id, name, role, rank, alpha, d_model, dtype, target_modules,
                 file_path, content_hash, nsi_version, created_at, updated_at,
-                content_status, last_accessed_at, access_count, embedding
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                content_status, last_accessed_at, access_count, embedding, embedding_model
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(row.adapter_id),
@@ -808,6 +859,7 @@ class SqliteIndex:
                 row.last_accessed_at.isoformat(),
                 row.access_count,
                 sqlite3.Binary(row.embedding) if row.embedding is not None else None,
+                row.embedding_model,
             ),
         )
 
@@ -833,6 +885,7 @@ class SqliteIndex:
             last_accessed_at=datetime.fromisoformat(row["last_accessed_at"]),
             access_count=int(row["access_count"]),
             embedding=bytes(embedding) if embedding is not None else None,
+            embedding_model=row["embedding_model"],
         )
 
     def get_adapter(self, adapter_id: UUID | str) -> AdapterRow | None:
@@ -870,13 +923,41 @@ class SqliteIndex:
         )
         return [self._adapter_from_row(row) for row in cursor.fetchall()]
 
-    def set_adapter_embedding(self, adapter_id: UUID | str, embedding: bytes) -> bool:
-        """Store the embedding of one adapter; returns False if the adapter does not exist."""
+    def set_adapter_embedding(
+        self, adapter_id: UUID | str, embedding: bytes, embedding_model: str
+    ) -> bool:
+        """Store one adapter's embedding and model name; False if the adapter is absent."""
+        model = self._validated_embedding_model(embedding_model)
         cursor = self._conn.execute(
-            "UPDATE adapters SET embedding = ? WHERE adapter_id = ?",
-            (sqlite3.Binary(embedding), str(adapter_id)),
+            "UPDATE adapters SET embedding = ?, embedding_model = ? WHERE adapter_id = ?",
+            (sqlite3.Binary(embedding), model, str(adapter_id)),
         )
         return cursor.rowcount > 0
+
+    def count_adapters_with_wrong_embedding_length(self, expected_bytes: int) -> int:
+        """Adapters with a non-NULL embedding BLOB of a different length than expected."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM adapters "
+            "WHERE embedding IS NOT NULL AND length(embedding) != ?",
+            (expected_bytes,),
+        ).fetchone()
+        return int(row["n"])
+
+    def count_adapters_without_embedding(self) -> int:
+        """Number of adapter rows whose embedding is NULL."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM adapters WHERE embedding IS NULL"
+        ).fetchone()
+        return int(row["n"])
+
+    def count_adapters_with_wrong_embedding_model(self, expected_model: str) -> int:
+        """Adapters with a non-NULL embedding whose model is NULL or differs from expected."""
+        row = self._conn.execute(
+            "SELECT COUNT(*) AS n FROM adapters WHERE embedding IS NOT NULL "
+            "AND (embedding_model IS NULL OR embedding_model != ?)",
+            (expected_model,),
+        ).fetchone()
+        return int(row["n"])
 
     def delete_adapter(self, adapter_id: UUID | str) -> bool:
         """Delete an adapter node and its incoming AGENT_USES edges (one transaction).
