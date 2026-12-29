@@ -33,6 +33,7 @@ class _RecordingEmbedder:
     dim: int = 4
     fail: bool = False
     calls: list[str] = field(default_factory=list)
+    model_name: str = "fake"
 
     def embed(self, text: str) -> tuple[float, ...]:
         self.calls.append(text)

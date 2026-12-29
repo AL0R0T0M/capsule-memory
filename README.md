@@ -2,12 +2,12 @@
 
 **English** | [Русский](README.ru.md)
 
-Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.7.0 (prototype closed).
+Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.8.0 (prototype closed).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.64%](https://img.shields.io/badge/coverage-96.64%25-brightgreen.svg)](#status-prototype-closed)
+[![Coverage: 96.70%](https://img.shields.io/badge/coverage-96.70%25-brightgreen.svg)](#status-prototype-closed)
 
 > Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
 > a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
@@ -104,9 +104,9 @@ routing, KV checkpoints, prefetch, GC, cascading delete and isolated Phase 6 blo
 8. **Prefetch** — after a turn, `SEQ_NEXT` and `SEMANTIC_KNN` targets are read into
    `PrefetchCache` by a background thread (or synchronously in tests); target outcomes can
    be filtered before the top-k is filled.
-9. **Semantic outcome** — heuristic keywords first, then cosine similarity of the text
-   embedding against positive/negative anchors from `config/outcome_anchors.yaml`;
-   `outcome_signal_source` reports which path fired.
+9. **Semantic outcome** — heuristic keywords first, then a question/request guard, then
+   margin-based cosine similarity of the text embedding against positive/negative anchors
+   from `config/outcome_anchors.yaml`; `outcome_signal_source` reports which path fired.
 
 Every section has a detailed counterpart in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -162,21 +162,22 @@ two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
 * A missing package, unsupported model name or failed download raises
   `EmbedderUnavailableError` with the model name, cause and hints (`uv sync --extra
   fastembed`, cache/network, `fastembed.TextEmbedding.list_supported_models()`).
-* After changing `embed_backend` / `embedding_dim`, run `uv run python -m capsule_memory.cli
-  embedding rebuild --all` (or `--capsules-only`, `--chunks-only`, `--adapters-only`).
-  Capsules/adapters rebuild in the text space; chunks rebuild in the hash space from
-  `.capsule` tokens.
-* **Same-dimension switch is not detected.** The default `BAAI/bge-small-en-v1.5` and the
-  multilingual `paraphrase-multilingual-MiniLM-L12-v2` both have `dim=384`; `embedding
-  rebuild` and startup warnings compare BLOB length only, so switching between them keeps
-  the old vectors (rebuild reports nothing to do). Use a fresh `data_dir` or clear the
-  text-space vectors manually (capsules + adapters). Storing the model name in embedding
-  metadata is a `TODO(Post-prototype)`.
-* Outcome anchors are short phrases: with real fastembed models some unrelated short turns
-  can score above the default `min_score=0.55` (in the MiniLM-L12-v2 smoke run
-  `как сварить борщ` was tagged failed and `как дела?` confirmed). Validate and tune
-  `config/outcome_anchors.yaml` / `outcome_semantic_min_score` for your domain; exact anchor
-  phrases and the heuristic keyword path work as documented.
+* `capsules`, `chunks` and `adapters` store `embedding_model` metadata: the text embedder
+  model name for capsules/adapters, always `"hash"` for chunks. On startup a dim/model
+  mismatch or a legacy `NULL` model logs `*_embeddings_model_mismatch` warnings, sets
+  `*_embeddings_need_rebuild` and excludes those vectors from the ANN until `embedding
+  rebuild` (run `uv run python -m capsule_memory.cli embedding rebuild --all`, or
+  `--capsules-only`, `--chunks-only`, `--adapters-only`). Capsules/adapters rebuild in the
+  text space, chunks in the hash space from `.capsule` tokens. Same-dimension model
+  switches (384-dim English ↔ 384-dim multilingual) are now detected; rows migrated from
+  <= 0.7.0 have `embedding_model = NULL` and need a rebuild.
+* Outcome guard + margin: before semantic scoring, questions/requests (ending in `?`/`？`
+  or starting with RU/EN question words or request imperatives such as `как`, `что`,
+  `расскажи`, `помоги`, `how`, `what`, `tell`, `help`, ...) return `None`; heuristic
+  keywords still win first. Semantic decisions also require the winning side to lead by
+  at least `min_margin=0.05` (`outcome_semantic_min_margin` / YAML `min_margin`), so
+  near-ties return `None` instead of a false outcome. Tune anchors/`min_score`/`min_margin`
+  for your domain; exact anchor phrases and the heuristic path work as documented.
 * Slow real-model tests: `uv sync --extra fastembed` then `uv run pytest -m slow` (or
   `make test-slow`); baseline CI runs `pytest -m "not slow"` and never downloads models.
   In fastembed 0.10.0, `intfloat/multilingual-e5-small` is not supported; verified
@@ -229,19 +230,19 @@ two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
 
 ## Status: prototype closed
 
-Capsule Memory is a **closed reference prototype** (v0.7.0), not a production deployment.
+Capsule Memory is a **closed reference prototype** (v0.8.0), not a production deployment.
 
 * **6 phases** — capsule format/index/cache, NSI/GC/provenance, LoRA bank/agents, KV
   checkpoints/prefetch, semantic adapter routing/cascades, transitive strict/rebuild/outcome
   detector.
-* **960 tests passed, 1 skipped, 6 slow tests deselected** in the CI baseline (optional
+* **1028 tests passed, 1 skipped, 7 slow tests deselected** in the CI baseline (optional
   `fastembed` and `hnswlib` extras are not installed; slow real-model tests run with
   `uv run pytest -m slow` after `uv sync --extra fastembed`).
-* **96.64% coverage** (branch coverage; gate is 80%).
+* **96.70% coverage** (branch coverage; gate is 80%).
 * **57 source files under `mypy --strict`**, plus `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
-* **Version 0.7.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
+* **Version 0.8.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's NOT done (honest)
 
@@ -258,9 +259,7 @@ This is a prototype; the following are intentionally outside its scope and marke
 * NSI autoclustering and a semantic capsule boundary detector;
 * transitive cascade archive (Phase 6 adds transitive **check** for `strict` only);
 * `kv_checkpoint_ref` inside `CHUNK_TABLE` (format v2); the link lives in the index and
-  works unchanged;
-* detecting a backend/model change with the same embedding dimension (rebuild compares BLOB
-  length only).
+  works unchanged.
 
 ## Architecture
 
@@ -272,7 +271,7 @@ Full design, formats, invariants, diagrams and the `TODO(Post-prototype)` table:
   formats; preserved from the earlier root README);
 * [docs/PHASES.md](docs/PHASES.md) — how the design evolved through Phases 1–6,
   breaking changes, rejected ideas;
-* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.7.0`.
+* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.8.0`.
 
 Main sections of the architecture document:
 
@@ -358,10 +357,11 @@ real attention are explicit `TODO(Post-prototype)` items.
 **What happens if I change `embed_backend` on an existing DB?** Old capsule/chunk vectors
 are not searchable in the new space until you run
 `uv run python -m capsule_memory.cli embedding rebuild --all` (capsules/adapters in text
-space, chunks in hash space from `.capsule` tokens). Same-dimension backend/model changes
-are not detected because rebuild compares BLOB length only: for example the default
-384-dim English model and the 384-dim multilingual model require a fresh `data_dir` or
-manual clearing of text-space vectors when switching.
+space, chunks in hash space from `.capsule` tokens). A same-dimension model switch (for
+example the 384-dim English model and the 384-dim multilingual model) is detected via the
+stored `embedding_model`: startup logs `*_embeddings_model_mismatch`, vectors are excluded
+from the ANN until `embedding rebuild` fills the new model name. Rows migrated from
+<= 0.7.0 have `embedding_model = NULL` and also require a rebuild.
 
 **Where are the exact numbers for early phases?** Only Phase 5 (895 tests / 96.78%) and
 Phase 6 (955 tests / 96.66%) have confirmed metrics preserved; earlier phase outcomes are

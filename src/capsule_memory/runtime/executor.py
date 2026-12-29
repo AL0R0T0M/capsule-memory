@@ -528,18 +528,21 @@ class TurnExecutor:
         anchors = load_outcome_anchors(
             settings.outcome_anchors_path,
             default_min_score=settings.outcome_semantic_min_score,
+            default_min_margin=settings.outcome_semantic_min_margin,
         )
         if anchors is None:
             self._logger.warning(
                 "outcome_anchors_unavailable",
                 path=str(settings.outcome_anchors_path),
                 min_score=settings.outcome_semantic_min_score,
+                min_margin=settings.outcome_semantic_min_margin,
                 fallback="heuristic",
             )
             anchors = OutcomeAnchors(
                 positive=[],
                 negative=[],
                 min_score=settings.outcome_semantic_min_score,
+                min_margin=settings.outcome_semantic_min_margin,
             )
         return OutcomeDetector(
             self._repository.embedder,

@@ -15,6 +15,7 @@ import pytest
 from capsule_memory.config import Settings
 from capsule_memory.core.embedding import (
     DEFAULT_FASTEMBED_MODEL,
+    HASH_MODEL_NAME,
     MULTILINGUAL_FASTEMBED_MODEL,
     Embedder,
     EmbedderUnavailableError,
@@ -55,6 +56,7 @@ def test_hash_embedder_is_an_embedder_and_matches_embed_text() -> None:
     embedder = HashEmbedder(dim=16, vocab_size=500)
     assert isinstance(embedder, Embedder)
     assert embedder.dim == 16
+    assert embedder.model_name == HASH_MODEL_NAME == "hash"
     assert embedder.vocab_size == 500
     vector = embedder.embed("рецепт борща")
     assert isinstance(vector, tuple)
@@ -292,6 +294,7 @@ def test_create_embedder_hash(monkeypatch: pytest.MonkeyPatch) -> None:
     assert isinstance(embedder, HashEmbedder)
     assert isinstance(embedder, Embedder)
     assert embedder.dim == 32
+    assert embedder.model_name == "hash"
     assert embedder.vocab_size == 99
     vector = embedder.embed("текст")
     assert vector == tuple(embed_text("текст", 32, vocab_size=99))

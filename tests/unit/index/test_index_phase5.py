@@ -29,6 +29,7 @@ from capsule_memory.core.embedding import (
     hash_tokens,
 )
 from capsule_memory.core.status import ContentStatus
+from capsule_memory.format.writer import CapsuleWriter
 from capsule_memory.index.ann import AdapterAnnIndex, BruteForceIndex
 from capsule_memory.index.repository import (
     AdapterHit,
@@ -57,14 +58,23 @@ class _FakeEmbedder:
     """Deterministic text embedder with a custom dim and optional explicit vectors."""
 
     def __init__(
-        self, dim: int = 4, vectors: dict[str, tuple[float, ...]] | None = None
+        self,
+        dim: int = 4,
+        vectors: dict[str, tuple[float, ...]] | None = None,
+        *,
+        model_name: str = "fake",
     ) -> None:
         self._dim = dim
         self._vectors = dict(vectors) if vectors is not None else {}
+        self._model_name = model_name
 
     @property
     def dim(self) -> int:
         return self._dim
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
 
     def embed(self, text: str) -> tuple[float, ...]:
         if text in self._vectors:
@@ -216,6 +226,10 @@ CREATE TABLE edges (
 
 
 def _write_phase4_db(db_path: Path, capsule: Capsule, adapter: Adapter) -> None:
+    # A real Phase 4 DB references a capsule file on disk; chunks rebuild needs its tokens.
+    capsule_path = db_path.parent / "capsules" / f"{capsule.capsule_id}.capsule"
+    capsule_path.parent.mkdir(parents=True, exist_ok=True)
+    CapsuleWriter().write(capsule, capsule_path)
     conn = sqlite3.connect(db_path)
     try:
         conn.executescript(_PHASE4_SCHEMA)
@@ -224,13 +238,14 @@ def _write_phase4_db(db_path: Path, capsule: Capsule, adapter: Adapter) -> None:
             "tokenizer_id, model_id, nsi_version, outcome, content_status, summary, "
             "file_path, token_count, embedding, access_count, attention_ema, created_at, "
             "updated_at, last_accessed_at, adapter_ids, agent_id) "
-            "VALUES (?, 's', 0, ?, ?, 't', 'm', '\"1\"', 'draft', 'active', ?, NULL, 5, ?, "
+            "VALUES (?, 's', 0, ?, ?, 't', 'm', '\"1\"', 'draft', 'active', ?, ?, 5, ?, "
             "0, 0.0, ?, ?, ?, '[]', NULL)",
             (
                 str(capsule.capsule_id),
                 T0.isoformat(),
                 capsule.content_hash,
                 capsule.summary,
+                str(capsule_path),
                 encode_embedding(embed_text(capsule.summary, DIM)),
                 T0.isoformat(),
                 T0.isoformat(),
@@ -306,22 +321,45 @@ def test_phase4_database_migrates_adapters_embedding_and_backfills(
         assert rebuilt[0]["backfilled"] == 1
         assert rebuilt[0]["dim_mismatch"] == 0
         assert rebuilt[0]["adapter_ids"] == [str(adapter.adapter_id)]
+        assert row.embedding_model == "hash"
         hits = repository.find_similar_adapters(expected, 5)
         assert [hit.adapter_id for hit in hits] == [adapter.adapter_id]  # stale participates
         assert hits[0].score == pytest.approx(1.0, abs=1e-5)
 
-        # old capsule and chunks still searchable with the hash embedder
+        # 0.8.0: migrated capsule/chunk rows have NULL embedding_model -> warnings, excluded
+        # from the ANN until an explicit rebuild fills the metadata.
+        assert _events(caplog, "capsule_embeddings_model_mismatch")[0]["count"] == 1
+        assert _events(caplog, "chunk_embeddings_model_mismatch")[0]["count"] == 2
+        assert repository.capsule_embeddings_need_rebuild is True
+        assert repository.chunk_embeddings_need_rebuild is True
+        assert repository.adapter_embeddings_need_rebuild is False
+        assert repository.find_similar("alpha capsule", 5) == []
+        assert repository.find_similar_chunks(embed_tokens((1, 2, 3), DIM), 5) == []
+
+        report = repository.rebuild_embeddings(capsules=True, chunks=True, adapters=True)
+        assert report.capsules_rebuilt == 1
+        assert report.chunks_rebuilt == 2
+        assert report.adapters_rebuilt == 0  # adapter was auto-healed on open
+        assert repository.capsule_embeddings_need_rebuild is False
+        assert repository.chunk_embeddings_need_rebuild is False
         assert [h.capsule_id for h in repository.find_similar("alpha capsule", 5)] == [
             capsule.capsule_id
         ]
         assert repository.find_similar_chunks(embed_tokens((1, 2, 3), DIM), 5)
+        rebuilt_capsule = repository.get_capsule(capsule.capsule_id)
+        assert rebuilt_capsule is not None and rebuilt_capsule.embedding_model == "hash"
+        chunks = repository.store.list_chunks(capsule.capsule_id)
+        assert [chunk.embedding_model for chunk in chunks] == ["hash", "hash"]
 
-    # reopening is idempotent: no backfill warning, embedding untouched
+    # reopening after rebuild is idempotent: no warnings, no backfill, embeddings untouched
     caplog.clear()
     with SqliteIndexRepository(db_path, embedding_dim=DIM, ann_backend="brute") as reopened:
         assert _events(caplog, "adapter_embeddings_rebuilt") == []
+        assert _events(caplog, "capsule_embeddings_model_mismatch") == []
+        assert _events(caplog, "chunk_embeddings_model_mismatch") == []
         row = reopened.get_adapter(adapter.adapter_id)
         assert row is not None and row.embedding == encode_embedding(expected)
+        assert row.embedding_model == "hash"
 
 
 def test_phase1_chain_adds_adapters_embedding_column(tmp_path: Path) -> None:
@@ -643,9 +681,9 @@ def test_rebuild_adapter_ann_recomputes_corrupt_and_null_embeddings(
         assert [row.adapter_id for row in repository.store.list_adapters_without_embedding()] == [
             second.adapter_id
         ]
-        assert (
-            repository.store.set_adapter_embedding(UUID(int=0), b"12345678abcdefgh") is False
-        )
+        assert repository.store.set_adapter_embedding(
+            UUID(int=0), b"12345678abcdefgh", "fake"
+        ) is False
         caplog.clear()
 
         repository.rebuild_adapter_ann()

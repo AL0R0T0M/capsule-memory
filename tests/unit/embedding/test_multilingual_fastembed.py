@@ -51,6 +51,21 @@ def test_multilingual_embedder_dim_is_consistent_for_ru_and_en(
     assert ru == multilingual_embedder.embed("Как сварить борщ?")
 
 
+def test_default_english_and_multilingual_models_share_dim_but_differ_by_name() -> None:
+    pytest.importorskip("fastembed")
+    try:
+        english = FastEmbedder()
+        multilingual = FastEmbedder(model_name=MULTILINGUAL_FASTEMBED_MODEL)
+    except EmbedderUnavailableError as exc:
+        pytest.skip(f"fastembed model is unavailable: {exc}")
+    # Both models are 384-dim, so only model_name (stored in embedding metadata) can detect
+    # a switch between them.
+    assert english.dim == multilingual.dim == 384
+    assert english.model_name == "BAAI/bge-small-en-v1.5"
+    assert multilingual.model_name == MULTILINGUAL_FASTEMBED_MODEL
+    assert english.model_name != multilingual.model_name
+
+
 def test_multilingual_cross_lingual_similarity_beats_unrelated(
     multilingual_embedder: FastEmbedder,
 ) -> None:

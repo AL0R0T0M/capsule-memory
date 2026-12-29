@@ -9,6 +9,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Даты релизов: `2026-12-28` для 0.6.0 (первый публичный релиз); более ранние фазы помечены
 `TBD`, так как исторические даты не сохранились.
 
+## [0.8.0] - 2026-XX-XX
+
+Follow-up релиз по итогам проверки реальной мультиязычной модели в #4: метаданные модели
+эмбеддингов (смена модели с той же размерностью) и калибровка outcome-детектора.
+
+### Added
+
+- Метаданные эмбеддингов `embedding_model TEXT` (nullable) в `capsules`, `chunks` и
+  `adapters`; идемпотентная миграция SQLite с 0.7.0 добавляет колонки (у существующих строк
+  `NULL` = модель неизвестна). `Embedder.model_name` — `"hash"` для `HashEmbedder` и
+  настроенный id модели для `FastEmbedder`; капсулы/адаптеры пишут `embedder.model_name`,
+  чанки всегда пишут `"hash"` даже при `embed_backend="fastembed"`.
+- Startup-warning'и `capsule_embeddings_model_mismatch`, `chunk_embeddings_model_mismatch`,
+  `adapter_embeddings_model_mismatch` (`count`, `expected`, `hint`) и флаг
+  `adapter_embeddings_need_rebuild`; `capsule_embeddings_need_rebuild` /
+  `chunk_embeddings_need_rebuild` теперь покрывают dim mismatch, model mismatch и NULL-модель
+  при не-NULL эмбеддинге. Старые/чужие векторы исключаются из in-memory ANN
+  (`ann_vectors_skipped`) до rebuild.
+- `rebuild_embeddings` выбирает строки с `embedding IS NULL`, неверной размерностью,
+  `embedding_model IS NULL` или `embedding_model != expected`, и заполняет `embedding_model`
+  для всех пересчитанных капсул/чанков/адаптеров. Адаптеры сохраняют авто-heal Фазы 5 для
+  NULL/dim mismatch; same-dim model mismatch даёт warning и чинится только
+  `embedding rebuild --adapters-only`.
+- Guard outcome-детектора `looks_like_question_or_request`: `?`/`？` или RU/EN
+  вопросительные слова и императивы запросов (`QUESTION_START_WORDS`, плюс префиксы
+  `можно ли` / `есть ли`) срабатывают после heuristic и до семантики; guard возвращает
+  `(None, None)` без эмбеддинга запроса.
+- Margin-based семантическое решение: `OutcomeAnchors.min_margin` (дефолт 0.05, валидация
+  `>= 0`), `Settings.outcome_semantic_min_margin`, YAML `min_margin` (YAML приоритетнее
+  Settings) и `load_outcome_anchors(..., default_min_margin=...)`; победившая сторона должна
+  достичь `min_score` и опережать другую на `min_margin`, иначе `None`.
+- Тесты: `test_embedding_metadata.py` (миграция с 0.7.0, NULL-model warning'и, смена
+  fake-модели A/B с тем же dim, hash→fastembed, чанки остаются `"hash"`, исключение из ANN
+  и rebuild, валидация store); CLI-тест rebuild проверяет `embedding_model`; guard/margin/
+  YAML-тесты outcome-детектора; slow-тест двух реальных 384-мерных моделей fastembed;
+  обновлённый slow-тест мультиязычного outcome и smoke-проверки (11).
+
+### Changed
+
+- **Breaking (семантическое поведение):** `OutcomeDetector` больше не трактует близкие
+  конфликты как `failed`/`confirmed` — при дефолтном `min_margin=0.05` они возвращают
+  `None`; negative побеждает точное равенство только при `min_margin == 0`. Вопросы/запросы
+  больше не оцениваются семантически (heuristic по-прежнему первый и не менялся). Причина:
+  ложный outcome хуже пропуска, т.к. outcome влияет на prefetch и метаданные капсулы;
+  дефолт `min_score=0.55` и heuristic-ключи не менялись.
+- **Изменение поведения для мигрированных/старых БД:** legacy-строки
+  (`embedding_model IS NULL`) и векторы другой модели исключаются из ANN до
+  `embedding rebuild`, который заполняет метаданные/векторы; ранее same-dim векторы
+  оставались доступными для поиска сразу. Миграционный тест Фазы 4 → 5 и тест миграции
+  Фазы 1 с отсутствующим файлом теперь проверяют warning/исключение до rebuild и поиск
+  после rebuild.
+- Версия пакета поднята до `0.8.0` (`pyproject.toml`, `capsule_memory.__version__`,
+  `uv.lock`); статус-метрики README обновлены по фактическому прогону (1028 non-slow passed,
+  1 skipped, 7 slow deselected, покрытие 96.70%).
+- Документация EN + RU: README (метаданные эмбеддингов/детект same-dim, guard/margin,
+  статус), ARCHITECTURE (миграция/метаданные, исключение из ANN, outcome-детектор
+  heuristic → guard → margin, TODO-таблица, тестирование), версия в CONTRIBUTING;
+  smoke-скрипт обновлён до 11 проверок.
+
+### Fixed
+
+- Смена модели с той же размерностью (например, 384-мерные `BAAI/bge-small-en-v1.5` ↔
+  `paraphrase-multilingual-MiniLM-L12-v2`) детектится по метаданным `embedding_model` и
+  даёт warning/need_rebuild вместо тихого сохранения старых векторов.
+- Ложные срабатывания outcome на реальной модели на вопросах/коротких запросах («как
+  сварить борщ», «как дела?», «расскажи о погоде» и т.п.) подавляются guard'ом; близкие
+  семантические сигналы больше не дают ложный outcome.
+- Типизация `FastEmbedder` при установленном extra `fastembed` больше не даёт лишний
+  `type: ignore` (`import-not-found, unused-ignore`).
+
 ## [0.7.0] - 2026-XX-XX
 
 Минорный пост-прототипный релиз: поддержка мультиязычной модели fastembed (issue #4) и

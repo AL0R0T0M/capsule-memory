@@ -27,6 +27,7 @@ from capsule_memory.core.capsule import Capsule
 from capsule_memory.core.chunk import TokenRange
 from capsule_memory.core.embedding import (
     DEFAULT_VOCAB_SIZE,
+    HASH_MODEL_NAME,
     Embedder,
     HashEmbedder,
     adapter_embedding_text,
@@ -403,22 +404,28 @@ class IndexRepository(Protocol):
 
     @property
     def capsule_embeddings_need_rebuild(self) -> bool:
-        """True when capsule vectors of a foreign dimension were detected on open."""
+        """True when capsule vectors mismatch dim/model or lack a model name."""
         ...
 
     @property
     def chunk_embeddings_need_rebuild(self) -> bool:
-        """True when chunk vectors of a foreign dimension were detected on open."""
+        """True when chunk vectors mismatch dim/model or lack a model name."""
+        ...
+
+    @property
+    def adapter_embeddings_need_rebuild(self) -> bool:
+        """True when adapter vectors mismatch dim/model or lack a model name."""
         ...
 
     def rebuild_embeddings(
         self, *, capsules: bool = True, chunks: bool = True, adapters: bool = True
     ) -> EmbeddingRebuildReport:
-        """Rebuild capsule/chunk/adapter vectors whose BLOB is NULL or of a wrong size.
+        """Rebuild vectors whose BLOB is NULL/wrong-size or whose model name mismatches.
 
-        Capsules/adapters use the text space (``embedder.dim``); chunks use the hash space
-        (``embedding_dim``, tokens read from the capsule files). Rebuilds the in-memory
-        ANN indexes afterwards; rows already matching the expected dimension are a no-op.
+        Capsules/adapters use the text space (``embedder.dim`` + ``embedder.model_name``);
+        chunks use the hash space (``embedding_dim`` + ``"hash"``, tokens read from the
+        capsule files). Rebuilds the in-memory ANN indexes afterwards; rows already matching
+        the expected dimension and model name are a no-op.
         """
         ...
 
@@ -570,9 +577,10 @@ class SqliteIndexRepository:
         self._chunk_ranges: dict[str, tuple[UUID, int, TokenRange]] = {}
         self._capsule_embeddings_need_rebuild = False
         self._chunk_embeddings_need_rebuild = False
+        self._adapter_embeddings_need_rebuild = False
         self._backfill_chunk_embeddings()
         self._backfill_adapter_embeddings()
-        self._check_embedding_dim_mismatches(log=True)
+        self._check_embedding_mismatches(log=True)
         self._rebuild_ann()
 
     @classmethod
@@ -621,13 +629,18 @@ class SqliteIndexRepository:
 
     @property
     def capsule_embeddings_need_rebuild(self) -> bool:
-        """True when existing capsule vectors do not match the current text embedder dim."""
+        """True on dim/model mismatch or NULL model for existing capsule vectors."""
         return self._capsule_embeddings_need_rebuild
 
     @property
     def chunk_embeddings_need_rebuild(self) -> bool:
-        """True when existing chunk vectors do not match the current ``embedding_dim``."""
+        """True on dim/model mismatch or NULL model for existing chunk vectors."""
         return self._chunk_embeddings_need_rebuild
+
+    @property
+    def adapter_embeddings_need_rebuild(self) -> bool:
+        """True on dim/model mismatch or NULL model for existing adapter vectors."""
+        return self._adapter_embeddings_need_rebuild
 
     def close(self) -> None:
         """Close the SQLite connection."""
@@ -697,7 +710,9 @@ class SqliteIndexRepository:
                 continue
             with self._store.transaction():
                 for blob, chunk_id in updates:
-                    self._store.set_chunk_embedding(capsule_id, chunk_id, blob)
+                    self._store.set_chunk_embedding(
+                        capsule_id, chunk_id, blob, HASH_MODEL_NAME
+                    )
             backfilled += len(updates)
         remaining = self._store.count_chunks_without_embedding()
         if remaining:
@@ -723,9 +738,13 @@ class SqliteIndexRepository:
         the stored ``name`` + ``role`` (always available). Rows whose blob length does not
         match the current text embedder (``embed_backend`` changed) are recomputed from
         the same stored text, so the adapter ANN is always consistent with the embedder.
+        A same-dimension model-name mismatch is deliberately NOT auto-healed here: it
+        triggers ``adapter_embeddings_model_mismatch`` + ``adapter_embeddings_need_rebuild``
+        and the explicit ``embedding rebuild --adapters-only`` path.
         """
         dim = self._embedder.dim
         expected = dim * 4
+        model_name = self._embedder.model_name
         backfilled: list[AdapterRow] = []
         rebuilt: list[AdapterRow] = []
         for row in self._store.list_adapters():
@@ -740,7 +759,9 @@ class SqliteIndexRepository:
                 vector = self._embedder.embed(
                     adapter_embedding_text(row.name, row.role)
                 )
-                self._store.set_adapter_embedding(row.adapter_id, encode_embedding(vector))
+                self._store.set_adapter_embedding(
+                    row.adapter_id, encode_embedding(vector), model_name
+                )
         _log.warning(
             "adapter_embeddings_rebuilt",
             count=len(backfilled) + len(rebuilt),
@@ -750,65 +771,101 @@ class SqliteIndexRepository:
             adapter_ids=sorted(str(row.adapter_id) for row in (*backfilled, *rebuilt)),
         )
 
-    def _check_embedding_dim_mismatches(self, *, log: bool) -> None:
-        """Detect capsule/chunk vectors of a foreign dimension (warning + flags only).
+    def _check_embedding_mismatches(self, *, log: bool) -> None:
+        """Detect embeddings with foreign dim/model or unknown (NULL) model metadata.
 
-        TODO(Post-prototype): comparison is by BLOB length (dim) only; a backend/model
-        change with the same dimension is not detected (would need a stored model id).
+        Dim mismatches are compared against the space dimensions (capsules/adapters:
+        ``embedder.dim * 4``; chunks: ``embedding_dim * 4``). Model mismatches compare
+        ``embedding_model`` against the expected names (capsules/adapters:
+        ``embedder.model_name``; chunks: ``"hash"``) for rows with a non-NULL embedding.
+        Logs separate warnings per scope and sets the three ``need_rebuild`` flags.
         """
         text_dim = self._embedder.dim
         text_expected = text_dim * 4
-        capsule_mismatch = self._store.count_capsules_with_wrong_embedding_length(
-            text_expected
-        )
-        self._capsule_embeddings_need_rebuild = capsule_mismatch > 0
-        if log and capsule_mismatch:
+        text_model = self._embedder.model_name
+        chunk_expected = self._embedding_dim * 4
+
+        capsule_dim = self._store.count_capsules_with_wrong_embedding_length(text_expected)
+        capsule_model = self._store.count_capsules_with_wrong_embedding_model(text_model)
+        self._capsule_embeddings_need_rebuild = capsule_dim > 0 or capsule_model > 0
+        if log and capsule_dim:
             _log.warning(
                 "capsule_embeddings_dim_mismatch",
-                count=capsule_mismatch,
+                count=capsule_dim,
                 expected=text_dim,
                 expected_bytes=text_expected,
                 hint="run `capsule-memory embedding rebuild --capsules-only`",
             )
-        chunk_expected = self._embedding_dim * 4
-        chunk_mismatch = self._store.count_chunks_with_wrong_embedding_length(
-            chunk_expected
-        )
-        self._chunk_embeddings_need_rebuild = chunk_mismatch > 0
-        if log and chunk_mismatch:
+        if log and capsule_model:
+            _log.warning(
+                "capsule_embeddings_model_mismatch",
+                count=capsule_model,
+                expected=text_model,
+                hint="run `capsule-memory embedding rebuild --capsules-only`",
+            )
+
+        chunk_dim = self._store.count_chunks_with_wrong_embedding_length(chunk_expected)
+        chunk_model = self._store.count_chunks_with_wrong_embedding_model(HASH_MODEL_NAME)
+        self._chunk_embeddings_need_rebuild = chunk_dim > 0 or chunk_model > 0
+        if log and chunk_dim:
             _log.warning(
                 "chunk_embeddings_dim_mismatch",
-                count=chunk_mismatch,
+                count=chunk_dim,
                 expected=self._embedding_dim,
                 expected_bytes=chunk_expected,
                 hint="run `capsule-memory embedding rebuild --chunks-only`",
+            )
+        if log and chunk_model:
+            _log.warning(
+                "chunk_embeddings_model_mismatch",
+                count=chunk_model,
+                expected=HASH_MODEL_NAME,
+                hint="run `capsule-memory embedding rebuild --chunks-only`",
+            )
+
+        adapter_dim = self._store.count_adapters_with_wrong_embedding_length(text_expected)
+        adapter_missing = self._store.count_adapters_without_embedding()
+        adapter_model = self._store.count_adapters_with_wrong_embedding_model(text_model)
+        self._adapter_embeddings_need_rebuild = (
+            adapter_dim > 0 or adapter_missing > 0 or adapter_model > 0
+        )
+        if log and adapter_model:
+            _log.warning(
+                "adapter_embeddings_model_mismatch",
+                count=adapter_model,
+                expected=text_model,
+                hint="run `capsule-memory embedding rebuild --adapters-only`",
             )
 
     def rebuild_embeddings(
         self, *, capsules: bool = True, chunks: bool = True, adapters: bool = True
     ) -> EmbeddingRebuildReport:
-        """Rebuild vectors whose BLOB is NULL or of a wrong byte length (Phase 6).
+        """Rebuild vectors whose BLOB is NULL/wrong-size or whose model name mismatches.
 
-        * capsules — text space (``embedder.dim``): text = ``summary`` or, if empty,
-          ``payload.query`` read from the capsule file; missing file/query is skipped;
-        * chunks — hash space (``embedding_dim``): tokens read from the capsule file and
-          embedded with :func:`embed_tokens` (never the text embedder);
-        * adapters — text space (``embedder.dim``): ``adapter_embedding_text(name, role)``.
+        * capsules — text space (``embedder.dim`` + ``embedder.model_name``): text =
+          ``summary`` or, if empty, ``payload.query`` read from the capsule file; missing
+          file/query is skipped;
+        * chunks — hash space (``embedding_dim`` + ``"hash"``): tokens read from the capsule
+          file and embedded with :func:`embed_tokens` (never the text embedder);
+        * adapters — text space (``embedder.dim`` + ``embedder.model_name``):
+          ``adapter_embedding_text(name, role)``.
 
-        Rows already matching the expected dimension are untouched, so a second call is a
-        no-op (all counters 0). Updates are committed in one SQLite transaction; the
-        in-memory ANN indexes are rebuilt afterwards. Skipped rows are reported/logged.
-        Adapters are normally already healed on repository open by
-        ``_backfill_adapter_embeddings`` (Phase 5), so ``adapters_rebuilt`` is usually 0.
+        Rows already matching the expected dimension and model name are untouched, so a
+        second call is a no-op (all counters 0). Updates are committed in one SQLite
+        transaction; the in-memory ANN indexes are rebuilt afterwards. Skipped rows are
+        reported/logged. Adapters are normally already healed on repository open by
+        ``_backfill_adapter_embeddings`` for NULL/dim mismatch; a same-dimension model
+        mismatch is only fixed here (explicit rebuild), so ``adapters_rebuilt`` can be > 0.
         """
         text_dim = self._embedder.dim
         text_expected = text_dim * 4
+        text_model = self._embedder.model_name
         chunk_expected = self._embedding_dim * 4
         capsule_rows = (
             [
                 row
                 for row in self._store.list_capsules()
-                if len(row.embedding) != text_expected
+                if len(row.embedding) != text_expected or row.embedding_model != text_model
             ]
             if capsules
             else []
@@ -817,7 +874,9 @@ class SqliteIndexRepository:
             [
                 chunk
                 for chunk in self._store.list_all_chunks()
-                if chunk.embedding is None or len(chunk.embedding) != chunk_expected
+                if chunk.embedding is None
+                or len(chunk.embedding) != chunk_expected
+                or chunk.embedding_model != HASH_MODEL_NAME
             ]
             if chunks
             else []
@@ -826,7 +885,9 @@ class SqliteIndexRepository:
             [
                 row
                 for row in self._store.list_adapters()
-                if row.embedding is None or len(row.embedding) != text_expected
+                if row.embedding is None
+                or len(row.embedding) != text_expected
+                or row.embedding_model != text_model
             ]
             if adapters
             else []
@@ -941,16 +1002,18 @@ class SqliteIndexRepository:
         if capsule_updates or chunk_updates or adapter_updates:
             with self._store.transaction():
                 for capsule_id, blob in capsule_updates:
-                    self._store.set_capsule_embedding(capsule_id, blob)
+                    self._store.set_capsule_embedding(capsule_id, blob, text_model)
                 for capsule_id, chunk_id, blob in chunk_updates:
-                    self._store.set_chunk_embedding(capsule_id, chunk_id, blob)
+                    self._store.set_chunk_embedding(
+                        capsule_id, chunk_id, blob, HASH_MODEL_NAME
+                    )
                 for adapter_id, blob in adapter_updates:
-                    self._store.set_adapter_embedding(adapter_id, blob)
+                    self._store.set_adapter_embedding(adapter_id, blob, text_model)
             capsules_rebuilt = len(capsule_updates)
             chunks_rebuilt = len(chunk_updates)
             adapters_rebuilt = len(adapter_updates)
             self._rebuild_ann()
-        self._check_embedding_dim_mismatches(log=False)
+        self._check_embedding_mismatches(log=False)
         report = EmbeddingRebuildReport(
             capsules_rebuilt=capsules_rebuilt,
             chunks_rebuilt=chunks_rebuilt,
@@ -978,10 +1041,11 @@ class SqliteIndexRepository:
 
         text_dim = self._embedder.dim
         text_expected = text_dim * 4
+        text_model = self._embedder.model_name
         skipped_capsules: list[str] = []
         capsule_count = 0
         for row in self._store.list_capsules():
-            if len(row.embedding) != text_expected:
+            if len(row.embedding) != text_expected or row.embedding_model != text_model:
                 skipped_capsules.append(str(row.capsule_id))
                 continue
             self._ann.add(str(row.capsule_id), decode_embedding(row.embedding, text_dim))
@@ -990,9 +1054,13 @@ class SqliteIndexRepository:
         skipped_adapters: list[str] = []
         adapter_count = 0
         for adapter in self._store.list_adapters():
-            if adapter.embedding is None or len(adapter.embedding) != text_expected:
-                # NULL should have been backfilled; a wrong length is only possible if
-                # backfill could not run (defensive: adapters ANN stays consistent).
+            if (
+                adapter.embedding is None
+                or len(adapter.embedding) != text_expected
+                or adapter.embedding_model != text_model
+            ):
+                # NULL/dim mismatch is healed by backfill; a same-dim model mismatch is
+                # excluded from the ANN until an explicit embedding rebuild.
                 skipped_adapters.append(str(adapter.adapter_id))
                 continue
             self._adapter_ann.add_adapter(
@@ -1006,7 +1074,10 @@ class SqliteIndexRepository:
         for chunk in self._store.list_all_chunks():
             if chunk.embedding is None:
                 continue
-            if len(chunk.embedding) != chunk_expected:
+            if (
+                len(chunk.embedding) != chunk_expected
+                or chunk.embedding_model != HASH_MODEL_NAME
+            ):
                 skipped_chunks.append(ChunkAnnIndex.item_id(chunk.capsule_id, chunk.chunk_id))
                 continue
             self._add_chunk_vector(chunk)
@@ -1080,6 +1151,7 @@ class SqliteIndexRepository:
             file_path=file_path,
             token_count=capsule.token_count,
             embedding=encode_embedding(vector),
+            embedding_model=self._embedder.model_name,
             access_count=0,
             attention_ema=0.0,
             created_at=now,
@@ -1121,6 +1193,7 @@ class SqliteIndexRepository:
                         token_start=chunk.token_range.start,
                         token_end=chunk.token_range.end,
                         embedding=blob,
+                        embedding_model=HASH_MODEL_NAME,
                     )
                     for chunk, blob in chunk_blobs
                 ]
@@ -1200,6 +1273,7 @@ class SqliteIndexRepository:
                     token_start=chunk.token_range.start,
                     token_end=chunk.token_range.end,
                     embedding=blob,
+                    embedding_model=HASH_MODEL_NAME,
                 )
             )
 
@@ -1595,6 +1669,7 @@ class SqliteIndexRepository:
             last_accessed_at=adapter.created_at,
             access_count=0,
             embedding=encode_embedding(vector),
+            embedding_model=self._embedder.model_name,
         )
         with self._store.transaction():
             self._store.insert_adapter(row)

@@ -2,7 +2,7 @@
 
 **English** | [Русский](CONTRIBUTING.ru.md)
 
-Thanks for taking a look. Capsule Memory is a closed reference prototype (v0.7.0): the
+Thanks for taking a look. Capsule Memory is a closed reference prototype (v0.8.0): the
 architecture and the tested reference implementation are complete for what this repository
 set out to prove. Contributions are still welcome — especially bug reports, test coverage
 for edge cases, documentation fixes and well-scoped post-prototype additions listed below.

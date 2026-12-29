@@ -42,6 +42,9 @@ DEFAULT_NEGATIVE_KEYWORDS: tuple[str, ...] = (
     "fix",
 )
 
+# 0.8.0: semantic outcome requires the winning side to lead by at least this cosine margin.
+DEFAULT_OUTCOME_SEMANTIC_MIN_MARGIN: float = 0.05
+
 
 class Settings(BaseSettings):
     """Flat settings object for the whole prototype."""
@@ -127,9 +130,12 @@ class Settings(BaseSettings):
     outcome_positive_keywords: tuple[str, ...] = DEFAULT_POSITIVE_KEYWORDS
     outcome_negative_keywords: tuple[str, ...] = DEFAULT_NEGATIVE_KEYWORDS
     # Phase 6: semantic outcome detector anchors (YAML; missing file -> heuristic only)
-    # and the default min_score used when the YAML does not specify its own min_score.
+    # and the default min_score / min_margin used when the YAML does not specify them.
     outcome_anchors_path: Path = Path("config/outcome_anchors.yaml")
     outcome_semantic_min_score: float = Field(default=0.55, ge=-1.0, le=1.0)
+    outcome_semantic_min_margin: float = Field(
+        default=DEFAULT_OUTCOME_SEMANTIC_MIN_MARGIN, ge=0.0
+    )
 
     # --- prefetch + prefetch cache (Phase 4: real background pread/decompression) --------
     prefetch_enabled: bool = True

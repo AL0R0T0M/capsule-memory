@@ -19,3 +19,4 @@ negative:
   - "wrong"
   - "try again"
 min_score: 0.55
+min_margin: 0.05

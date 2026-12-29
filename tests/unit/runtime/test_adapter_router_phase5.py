@@ -44,14 +44,25 @@ DIM = 8
 class _FakeEmbedder:
     """Deterministic embedder with explicit vectors for the texts a test cares about."""
 
-    def __init__(self, dim: int = 2, vectors: dict[str, tuple[float, ...]] | None = None) -> None:
+    def __init__(
+        self,
+        dim: int = 2,
+        vectors: dict[str, tuple[float, ...]] | None = None,
+        *,
+        model_name: str = "fake",
+    ) -> None:
         self._dim = dim
         self._vectors = dict(vectors) if vectors is not None else {}
+        self._model_name = model_name
         self.calls: list[str] = []
 
     @property
     def dim(self) -> int:
         return self._dim
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
 
     def embed(self, text: str) -> tuple[float, ...]:
         self.calls.append(text)
@@ -75,6 +86,10 @@ class _RecordingHashEmbedder:
     @property
     def dim(self) -> int:
         return self._inner.dim
+
+    @property
+    def model_name(self) -> str:
+        return self._inner.model_name
 
     def embed(self, text: str) -> tuple[float, ...]:
         self.calls.append(text)

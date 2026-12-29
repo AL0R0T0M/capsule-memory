@@ -2,7 +2,7 @@
 
 **English** | [Русский](ARCHITECTURE.ru.md)
 
-**Prototype is closed (v0.7.0).** The final phase of the "capsule memory" prototype for
+**Prototype is closed (v0.8.0).** The final phase of the "capsule memory" prototype for
 LLMs: binary capsules on disk, SQLite + ANN graph index (capsules, adapters and chunks),
 a versioned NSI dictionary with a group and agent resolver, GC of `content_status` (capsules and
 adapters) with verifiable and cascading `delete_capsule`, provenance-dangling, slice-cache with
@@ -84,10 +84,11 @@ space `embedder.dim`, chunks — hash `embedding_dim` from the tokens of the `.c
 atomic transaction + ANN rebuild; a repeated run is a strict no-op), CLI
 `embedding rebuild [--capsules-only|--chunks-only|--adapters-only|--all]`;
 **semantic outcome detector** `runtime/outcome_detector.py` (`OutcomeAnchors`,
-`OutcomeDetector` with heuristic-first and anchor-based cosine fallback, `detect_with_source`,
-`SignalSource`/`outcome_signal_source="heuristic"|"semantic"|None`, negative on conflict)
+`OutcomeDetector` with heuristic-first, question/request guard and margin-based anchor cosine,
+`detect_with_source`, `SignalSource`/`outcome_signal_source="heuristic"|"semantic"|None`)
 + `config/outcome_anchors.yaml` + Settings `outcome_anchors_path`,
-`outcome_semantic_min_score`; integration into `OutcomeTracker(outcome_detector=...)` and
+`outcome_semantic_min_score`, `outcome_semantic_min_margin`; integration into
+`OutcomeTracker(outcome_detector=...)` and
 `TurnExecutor` (warning `outcome_anchors_unavailable` if the file is missing, `ValueError`
 fail-fast on malformed YAML; `turn_completed.outcome_signal_source`); Phase 6 demo blocks after
 the main summary (outcome detector, transitive `strict` on T0←T1←T2, `embedding rebuild`
@@ -97,6 +98,12 @@ Post-prototype 0.7.0: recommended multilingual fastembed model
 (`MULTILINGUAL_FASTEMBED_MODEL`; default stays `BAAI/bge-small-en-v1.5`), wrapped model-loading
 errors, slow real-model tests (`-m slow`) and `scripts/check_multilingual_fastembed.py`
 (issue #4), plus `kv delete-chunk` (PR #6). The prototype remains closed.
+
+Post-prototype 0.8.0 (follow-up to #4): `embedding_model` metadata on capsules/chunks/adapters
+detects same-dimension model switches (with migration and ANN exclusion until rebuild), and
+`OutcomeDetector` adds a question/request guard plus margin-based semantic decisions
+(near-ties return `None`; negative wins a tie only when `min_margin == 0`). The prototype
+remains closed.
 
 ## Layer diagram
 
@@ -374,6 +381,8 @@ Idempotent, within a transaction, in `SqliteIndex.__init__`; chain Phase 1 → 2
 * `ALTER TABLE adapters ADD COLUMN embedding BLOB` (Phase 4 → 5; the NULL default — old
   adapters have no embedding; on open, the repository backfills/recomputes it from the
   stored `name` + `role`, see below);
+* `ALTER TABLE capsules/chunks/adapters ADD COLUMN embedding_model TEXT` (0.7.0 → 0.8.0;
+  NULL default = model unknown for existing rows, see "Embedding metadata" below);
 * `ALTER TABLE nsi_entries_versioned ADD COLUMN entry_kind TEXT NOT NULL DEFAULT 'group'`
   (if the table exists and the column does not): all records of old snapshots are groups, and the history
   remains semantically correct without rewriting rows;
@@ -389,62 +398,75 @@ Idempotent, within a transaction, in `SqliteIndex.__init__`; chain Phase 1 → 2
 Chunk embedding backfill is performed by `SqliteIndexRepository._backfill_chunk_embeddings()`
 on open: for chunks with `embedding IS NULL`, tokens are read from the capsule files
 (`CapsuleReader.read_chunk_tokens`, dictionary from `zstd_dict_path`), and
-`embed_tokens(tokens)` is written to `chunks.embedding` — old chunks immediately enter the
-chunk ANN. If the capsule file/dictionary is unavailable, the chunk remains without an embedding with a warning
+`embed_tokens(tokens)` is written to `chunks.embedding` with
+`embedding_model = "hash"` (`HASH_MODEL_NAME`). If the capsule file/dictionary is
+unavailable, the chunk remains without an embedding with a warning
 (`chunk_embedding_backfill_skipped`, `chunk_embeddings_missing`). The old stub table
 `nsi_entries` is not created in new DBs; in old DBs it remains unused.
 
 Adapter embedding backfill/recomputation is performed by
 `SqliteIndexRepository._backfill_adapter_embeddings()` on open (Phase 5): rows with
 `embedding IS NULL` receive `embedder.embed(adapter_embedding_text(name, role))`; rows
-with a BLOB of the wrong length (the `embed_backend`/model changed) are **recomputed** from the same
-stored `name`/`role` — the adapter ANN is always consistent with the current embedder; the fact
-of backfill/recomputation is logged as warning `adapter_embeddings_rebuilt` (`count`, `backfilled`,
-`dim_mismatch`, `embedder_dim`, `adapter_ids`). Capsules and chunks, when the space changes,
-are **not recomputed**: vectors of mismatched length are skipped during ANN rebuild with
-warning `ann_vectors_skipped` (`capsule_vectors`, `chunk_vectors`, `adapter_vectors` and
-ids), and their BLOBs in SQLite remain as is. **Important limitation:** changing
-`embed_backend` on an existing DB means that old capsules/chunks are not searched in the new
-space (and new ones are not visible in the old one) until a rebuild/recreation of the DB; returning to the
-previous backend makes the old vectors available again.
+with a BLOB of the wrong length (the `embed_backend`/model changed) are **recomputed** from
+the same stored `name`/`role`; both paths write `embedding_model = embedder.model_name`.
+The fact of backfill/recomputation is logged as warning `adapter_embeddings_rebuilt`
+(`count`, `backfilled`, `dim_mismatch`, `embedder_dim`, `adapter_ids`). Capsules and chunks
+are **not recomputed on open**. A **same-dimension model-name mismatch** is also not
+auto-healed for adapters: it triggers `adapter_embeddings_model_mismatch` +
+`adapter_embeddings_need_rebuild=True` and is fixed only by
+`embedding rebuild --adapters-only`.
 
-**Phase 6 — `embedding rebuild` + startup warning.** The asymmetry is recorded explicitly:
-adapters — **automatic recomputation on open** (`_backfill_adapter_embeddings`, Phase 5);
-capsules and chunks — **only a warning + manual `embedding rebuild`** (Phase 6), without
-automatic recomputation. On open, the repository counts `capsules` with `length(embedding) !=
-embedder.dim * 4` and `chunks` with `embedding IS NOT NULL AND length(embedding) !=
-embedding_dim * 4`: if mismatches exist, warnings are logged:
-`capsule_embeddings_dim_mismatch` (`count`, `expected=embedder.dim`, `expected_bytes`,
-`hint="run \`capsule-memory embedding rebuild --capsules-only\`"`) and
-`chunk_embeddings_dim_mismatch` (`count`, `expected=embedding_dim`, `expected_bytes`,
-`hint="run \`capsule-memory embedding rebuild --chunks-only\`"`), and the properties
-`capsule_embeddings_need_rebuild` / `chunk_embeddings_need_rebuild` are set. **Important:**
-`embedding_dim` is `Settings.embedding_dim` (the hash space of `FakeEncoder.embed_tokens`
-and of chunks), whereas `embedder.dim` is the dimensionality of the text `Embedder`; in `rebuild_embeddings`
-the two are not confused: capsules and adapters are checked against `embedder.dim * 4`, chunks against
-`embedding_dim * 4`, and chunks are always computed as `embed_tokens(tokens, embedding_dim)` from the tokens
-of the `.capsule` file (not by the text embedder).
+**Embedding metadata (0.8.0): `embedding_model`.** `capsules`, `chunks` and `adapters` have
+`embedding_model TEXT` (nullable). `Embedder.model_name` is `"hash"` for `HashEmbedder` and
+the configured model id for `FastEmbedder`; `create_capsule` / `create_adapter` store
+`embedder.model_name` for capsules/adapters, chunks always store `"hash"` (the chunk/hash
+space is independent of `embed_backend`). Rows migrated from <= 0.7.0 have
+`embedding_model IS NULL` (model unknown). On open, the repository compares each non-NULL
+embedding against both its expected dimension and expected model name and logs, per scope,
+`capsule_embeddings_dim_mismatch` / `chunk_embeddings_dim_mismatch` (`count`,
+`expected=dim`, `expected_bytes`, `hint`) and `capsule_embeddings_model_mismatch` /
+`chunk_embeddings_model_mismatch` / `adapter_embeddings_model_mismatch` (`count`,
+`expected=model_name`, `hint="run \`capsule-memory embedding rebuild --<scope>-only\`"`).
+`capsule_embeddings_need_rebuild`, `chunk_embeddings_need_rebuild` and
+`adapter_embeddings_need_rebuild` are true when a dim mismatch, a model mismatch or a NULL
+model on a non-NULL embedding is present. Old/different-model vectors stay in SQLite but are
+**excluded from the in-memory ANN** (counted in `ann_vectors_skipped`: `capsule_vectors`,
+`chunk_vectors`, `adapter_vectors` and ids) until a rebuild; `find_similar*` returns nothing
+for them and they are never mixed with new-model queries. This is how same-dimension model
+switches (e.g. the 384-dim `BAAI/bge-small-en-v1.5` ↔ `paraphrase-multilingual-MiniLM-L12-v2`)
+are detected.
+
+**`embedding rebuild` + startup warnings (Phase 6, metadata 0.8.0).**
 `SqliteIndexRepository.rebuild_embeddings(*, capsules=True, chunks=True, adapters=True) ->
 EmbeddingRebuildReport(capsules_rebuilt, chunks_rebuilt, adapters_rebuilt,
 capsules_skipped=0, chunks_skipped=0, adapters_skipped=0)`:
-* capsules: `embedder.embed(summary)`, and if `summary` is empty — `payload.query` from the
-  `.capsule` file; no file/text → skip + warning
-  `capsule_embedding_rebuild_skipped`;
-* chunks: tokens from the `.capsule` file (`CapsuleReader.read_chunk_tokens`) →
+* capsules — text space: `embedder.embed(summary)` (or `payload.query` from the `.capsule`
+  file when `summary` is empty); no file/text → skip + warning
+  `capsule_embedding_rebuild_skipped`; stored with `embedding_model=embedder.model_name`;
+* chunks — hash space: tokens from the `.capsule` file (`CapsuleReader.read_chunk_tokens`) →
   `embed_tokens(tokens, embedding_dim)`; no file/read error → skip + warning
-  `chunk_embedding_rebuild_skipped`;
-* adapters: `embedder.embed(adapter_embedding_text(name, role))`; no skips;
-* only rows with a `NULL`/wrong-length BLOB are recomputed; written in a single SQLite
-  transaction, then `_rebuild_ann()` (all three ANN indexes); a repeat run is a strict no-op
-  (all counters `0`). Since adapters are already recomputed on open (Phase 5),
-  `adapters_rebuilt` is usually `0`; `embedding rebuild --adapters-only` fixes only
-  `NULL`/corrupted length (e.g., after manual intervention in the DB).
-* **Prototype limitation:** a backend change with a **matching** `dim` is not detected for
-  adapters or for capsules/chunks — the comparison is by BLOB length (`dim`), not by
-  content/model name. `TODO(Post-prototype)`.
-* Chunks without a `.capsule` file cannot be restored (the DB contains only `token_start/token_end` and the
-  BLOB); `chunk_embedding_backfill_skipped`/`chunk_embedding_rebuild_skipped` record
-  this in the logs.
+  `chunk_embedding_rebuild_skipped`; stored with `embedding_model="hash"` (never the text
+  embedder);
+* adapters — text space: `embedder.embed(adapter_embedding_text(name, role))`; stored with
+  `embedding_model=embedder.model_name`; no skips;
+* rows are selected when `embedding IS NULL` OR the BLOB length differs from the expected
+  space OR `embedding_model IS NULL` OR `embedding_model != expected` (`embedder.model_name`
+  for capsules/adapters, `"hash"` for chunks). Written in one SQLite transaction, then
+  `_rebuild_ann()` (all three ANN indexes) and the mismatch flags are recomputed; a repeat
+  run is a strict no-op (all counters `0`). Adapters auto-healed on open show
+  `adapters_rebuilt = 0`; a same-dimension model mismatch on adapters is rebuilt here.
+* **Important:** `embedding_dim` is `Settings.embedding_dim` (hash space of
+  `FakeEncoder.embed_tokens` and chunks), whereas `embedder.dim` is the text `Embedder`
+  dimension; rebuild checks capsules/adapters against `embedder.dim * 4` and
+  `embedder.model_name`, chunks against `embedding_dim * 4` and `"hash"`, and chunks are
+  always computed with `embed_tokens(tokens, embedding_dim)` from `.capsule` file tokens.
+* **Limitations:** metadata stores only the configured `model_name` string, not model
+  weights, revision or a hash; two different models sharing a name, a custom embedder with an
+  inaccurate name, or a remote model updated in place under the same name are not detected.
+  Legacy rows with `embedding_model IS NULL` stay excluded from the ANN (and keep triggering
+  the model-mismatch warning) until rebuilt; chunks without a `.capsule` file cannot be
+  rebuilt (the DB stores only `token_start/token_end` and the BLOB) and stay skipped with
+  `chunk_embedding_backfill_skipped` / `chunk_embedding_rebuild_skipped`.
 
 ### `SqliteIndex` and `SqliteIndexRepository`
 
@@ -830,10 +852,11 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
 
 ### Text embedder (`core/embedding.py`)
 
-* `Embedder` (Protocol, `@runtime_checkable`): `dim: int`, `embed(text) -> tuple[float, ...]`.
+* `Embedder` (Protocol, `@runtime_checkable`): `dim: int`, `model_name: str`,
+  `embed(text) -> tuple[float, ...]`.
   * `HashEmbedder(dim=64, vocab_size=32_000)` — Phase 1–4 behavior (token-bag feature
-    hashing via `embed_text`), dimension `embedding_dim`; used by default
-    (`embed_backend="hash"`).
+    hashing via `embed_text`), dimension `embedding_dim`, `model_name="hash"`;
+    used by default (`embed_backend="hash"`).
   * `FastEmbedder(model_name="BAAI/bge-small-en-v1.5")` — real semantic
     embeddings via the optional `fastembed` (ONNX, CPU; extra
     `uv sync --extra fastembed`). The import is lazy (in `__init__`); without the package —
@@ -851,11 +874,10 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
     prefixes); check names against `fastembed.TextEmbedding.list_supported_models()` for the
     installed fastembed version. The first run downloads the model into the fastembed cache;
     ONNX runs on CPU by default and this wrapper does not expose CUDA/provider settings.
-    Real-model outcome note: `config/outcome_anchors.yaml` uses short phrases; with the
-    multilingual MiniLM model at `min_score=0.55`, some unrelated short turns crossed the
-    threshold (e.g. «как сварить борщ» → failed, «как дела?» → confirmed); the default
-    English model shows the same effect on arbitrary text. Tune anchors / `min_score` per
-    domain; exact anchors and heuristic keywords behave as documented.
+    `FastEmbedder.model_name` is the configured model id; it is stored in `embedding_model`
+    next to the vectors. Same-dimension model switches are detected by the model-mismatch
+    warnings and excluded from the ANN until `embedding rebuild` (see "DB migration").
+    Outcome anchors are guarded and margin-calibrated in 0.8.0 (see "Outcome model").
 * `create_embedder(settings) -> Embedder`: `hash` → `HashEmbedder(embedding_dim,
   vocab_size)`, `fastembed` → `FastEmbedder(fastembed_model)`, anything else → `ValueError`.
 * `adapter_embedding_text(name, role) = f"{name} {role}"` — the canonical adapter text format
@@ -867,20 +889,16 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   * **chunk/hash** (`embedding_dim`): chunk embeddings
     `embed_tokens(chunk.tokens, embedding_dim)` and the slice selection query
     `embed_tokens(hash_tokens(text), embedding_dim)`; ANN: chunk-ANN. Chunks stay in
-    hash under any `embed_backend`: the capsule stores only hash tokens, there is no real
-    chunk text (fastembed on `"tok123 tok456"` is meaningless). `embedding_dim` is
-    the dimension of the chunk/hash space; `embedder.dim` is that of the text space (they are equal only under
-    `hash`). Changing `embed_backend` on an existing DB makes old capsules/chunks
-    invisible in the new space until a rebuild/re-creation of the DB (see "DB Migration").
-    The multilingual model therefore affects only the **text space** (capsule embeddings
-    and capsule ANN, adapter embeddings/routing, outcome detector); chunk embeddings, chunk
-    ANN and slice selection always stay in the hash space (`embedding_dim`). A model switch
-    with the same dimension (for example the default 384-dim `BAAI/bge-small-en-v1.5` and the
-    384-dim `paraphrase-multilingual-MiniLM-L12-v2`) is **not detected** by `embedding
-    rebuild` or startup warnings because only BLOB length is compared — use a fresh
-    `data_dir` or clear the text-space vectors manually (capsules + adapters).
-    `TODO(Post-prototype): store model_name in embedding metadata to detect same-dim model switches`.
-* `decode_tokens(tokens) -> str` — a deterministic chunk "text": `"tok12 tok345"`,
+    hash under any `embed_backend` (`embedding_model="hash"`): the capsule stores only hash
+    tokens, there is no real chunk text (fastembed on `"tok123 tok456"` is meaningless).
+    `embedding_dim` is the dimension of the chunk/hash space; `embedder.dim` is that of the
+    text space (equal only under `hash`). The multilingual model affects only the **text
+    space** (capsule embeddings and capsule ANN, adapter embeddings/routing, outcome
+    detector); chunk embeddings, chunk ANN and slice selection always stay in the hash space.
+    Vectors whose `embedding_model` (or dimension) differs from the current space are
+    excluded from the ANN with `ann_vectors_skipped` and remain in SQLite until
+    `embedding rebuild` rewrites them and fills `embedding_model` (see "DB migration" and
+    "Outcome model" for the 0.8.0 guard/margin changes).* `decode_tokens(tokens) -> str` — a deterministic chunk "text": `"tok12 tok345"`,
   an empty list → `""`.
 * `hash_tokens(text, vocab_size)` (== `FakeEncoder.encode`): if the entire text consists of words
   `tok<number>` with id `< vocab_size`, exactly those ids are returned (round-trip
@@ -1473,44 +1491,68 @@ Since Phase 4, prefetch does not filter by outcome by default (see "Prefetch"): 
 the main targets of speculative loading; `archived`/missing are excluded; since Phase 5,
 the target outcome filter is enabled by the `prefetch_skip_outcomes` setting (empty by default).
 
-**Phase 6 — `OutcomeDetector` (`runtime/outcome_detector.py`) + `config/outcome_anchors.yaml`:**
+**Phase 6 + 0.8.0 — `OutcomeDetector` (`runtime/outcome_detector.py`) + `config/outcome_anchors.yaml`:**
 * `OutcomeSignal = Literal["confirmed", "failed"]`, `SignalSource = Literal["heuristic",
   "semantic"] | None`; `OutcomeAnchors` (pydantic model: `positive: list[str]`,
-  `negative: list[str]`, `min_score: float ∈ [-1, 1]`, default 0.55; empty/whitespace-only
-  strings and extra keys are forbidden).
-* `load_outcome_anchors(path, *, default_min_score=0.55) -> OutcomeAnchors | None`: file
-  missing / `path=None` → `None` (the caller writes a warning); YAML `min_score` takes priority over
-  `Settings.outcome_semantic_min_score`, otherwise the Settings default; broken YAML,
-  non-mapping, unknown keys, wrong types/values → `ValueError` (fail fast, without
-  silent fallback).
+  `negative: list[str]`, `min_score: float ∈ [-1, 1]` default 0.55, `min_margin >= 0`
+  default 0.05; empty/whitespace-only strings and extra keys are forbidden).
+* `load_outcome_anchors(path, *, default_min_score=0.55, default_min_margin=0.05) ->
+  OutcomeAnchors | None`: file missing / `path=None` → `None` (the caller writes a warning);
+  YAML `min_score` / `min_margin` take priority over `Settings.outcome_semantic_min_score` /
+  `Settings.outcome_semantic_min_margin`, otherwise the Settings defaults apply; broken YAML,
+  non-mapping, unknown keys, wrong types/values → `ValueError` (fail fast, no silent fallback).
 * `OutcomeDetector(embedder, anchors, *, fallback_to_heuristic=True,
   positive_keywords=DEFAULT_POSITIVE_KEYWORDS, negative_keywords=DEFAULT_NEGATIVE_KEYWORDS)`:
   anchor embeddings are computed once in `__init__` (in memory); `detect(text) ->
   "confirmed"|"failed"|None` and `detect_with_source(text) -> (signal, source)`:
-  1. if `fallback_to_heuristic`: `detect_signal` (substring keyword detector,
-     case-insensitive, negative takes precedence) → `confirmed`/`failed` with `source="heuristic"`;
-     `Settings.outcome_positive_keywords`/`negative_keywords` are passed by
-     the executor (custom lists work as before);
-  2. otherwise, if `embedder is None`, the text is empty, or there are no anchors → `(None, None)`;
-  3. `query = embedder.embed(text)`, cosine with each positive/negative anchor
-     (vector lengths must match), the max for each side is taken; if
-     `max(pos, neg) < anchors.min_score` → `(None, None)`;
-  4. on conflict/tie (`neg >= pos`) → `"failed"`, otherwise → `"confirmed"`;
-     `source="semantic"`. Negative takes precedence over positive — consistent with the heuristic.
-  `last_source` — the source of the last call; on the hash, an exact match with an anchor phrase
-  gives cosine 1.0 (reproducible), irrelevant text — ~0 (threshold 0.55 at dim=64).
+  1. **heuristic first** (if `fallback_to_heuristic`): `detect_signal` (substring keyword
+     detector, case-insensitive, negative wins) → `confirmed`/`failed` with
+     `source="heuristic"`; `Settings.outcome_positive_keywords`/`negative_keywords` are passed
+     by the executor (custom lists work as before); heuristic keywords are unchanged;
+  2. otherwise, if `embedder is None`, the text is empty, or there are no anchors →
+     `(None, None)`;
+  3. **question/request guard** (`looks_like_question_or_request(text)`, constants
+     `QUESTION_START_WORDS` / `QUESTION_PREFIXES` in code): guarded if stripped text ends
+     with `?` / `？`, OR starts (case-insensitive, first word) with RU question words (`как`,
+     `что`, `почему`, `зачем`, `где`, `когда`, `кто`, `какой`, `какая`, `какое`, `какие`,
+     `сколько`), RU request imperatives (`расскажи`, `объясни`, `напиши`, `помоги`, `покажи`,
+     `сделай`, `найди`, `переведи`, `посчитай`, `сравни`), EN question words (`how`, `what`,
+     `why`, `where`, `when`, `who`, `which`, `can`, `could`, `is`, `are`, `do`, `does`, `did`,
+     `will`, `would`, `should`), EN request imperatives (`tell`, `explain`, `write`, `help`,
+     `show`, `make`, `find`, `translate`, `calculate`, `compare`), or the prefixes `можно ли`
+     / `есть ли`. Guarded text → `(None, None)`; the query is not embedded. The heuristic runs
+     before the guard, so «спасибо, всё верно?» stays `confirmed/heuristic` and
+     «переделай, как в прошлый раз» stays `failed/heuristic`. `TODO(Post-prototype)`: move
+     guard lists to YAML / calibrate them per model and domain;
+  4. `query = embedder.embed(text)`, cosine with every positive/negative anchor (vector
+     lengths must match), `max_pos` / `max_neg`; a missing side counts as `-1.0`;
+  5. **margin-based semantic decision**: `confirmed` iff `max_pos >= min_score` and
+     `max_pos - max_neg >= min_margin`; `failed` iff `max_neg >= min_score` and
+     `max_neg - max_pos >= min_margin`; otherwise `(None, None)`. `source="semantic"` only
+     when a signal is returned. Negative wins an exact tie only when `min_margin == 0`
+     (backward compatibility); with the default 0.05 near-ties are `None`.
+  `last_source` — source of the last call; on hash, an exact anchor phrase gives cosine 1.0
+  (reproducible), irrelevant text ≈ 0.
+* **Intentional behavior change (0.8.0):** semantic conflicts/near-ties now return `None`
+  instead of `failed`/`confirmed`, and questions/new requests bypass the semantic path after
+  the heuristic. Rationale: a false outcome is worse than a miss because outcomes drive
+  prefetch and capsule metadata. `min_score` default 0.55 and heuristic keywords are unchanged.
+  Known limitation: anchors/thresholds/guard lists are generic; real models can still yield
+  false positives on unusual non-question text. `TODO(Post-prototype)`: calibrate anchors,
+  `min_score`, `min_margin` and guard lists per model/domain (optionally configurable in YAML).
 * `OutcomeTracker.__init__(..., outcome_detector=None)`: `None` — the previous behavior
-  (only `detect_signal`); with the detector, `signal_for` calls `detect_with_source`,
-  maps `confirmed → Signal.POSITIVE`, `failed → Signal.NEGATIVE`; the property
-  `last_signal_source` (`"heuristic"`/`"semantic"`/`None`). `TurnExecutor` always creates the
-  detector (`OutcomeDetector(repository.embedder, anchors, fallback_to_heuristic=True,
+  (only `detect_signal`); with the detector, `signal_for` calls `detect_with_source`, maps
+  `confirmed → Signal.POSITIVE`, `failed → Signal.NEGATIVE`; property `last_signal_source`
+  (`"heuristic"`/`"semantic"`/`None`). `TurnExecutor` always creates the detector
+  (`OutcomeDetector(repository.embedder, anchors, fallback_to_heuristic=True,
   positive_keywords=..., negative_keywords=...)`) and passes it to the tracker;
   `turn_completed` logs `outcome_signal_source=self._tracker.last_signal_source`.
   `Missing anchors file` → warning `outcome_anchors_unavailable` (`path`, `min_score`,
-  `fallback="heuristic"`), empty anchors (semantics disabled), the heuristic works; with
-  `embedder=None` and empty anchors, `detect` → `None` (the window yields `inferred`/`unknown`).
+  `min_margin`, `fallback="heuristic"`), empty anchors (semantics disabled), the heuristic
+  works; with `embedder=None` and empty anchors, `detect` → `None` (window yields
+  `inferred`/`unknown`).
 * The Phase 6 demo shows `detect_with_source` on «спасибо, всё верно» (heuristic),
-  «хорошо»/«заново» (semantic on hash anchors), «как сварить борщ» (None).
+  «хорошо»/«заново» (semantic on hash anchors), «как сварить борщ» (None; guard).
 ## Configuration (`config.py`)
 
 `Settings(BaseSettings)`, prefix `CAPSULE_MEMORY_`, `.env`. Key parameters:
@@ -1542,8 +1584,11 @@ recommended RU + EN value for `fastembed_model` (the default above stays unchang
 `embedding_dim` is the dimension of the
 chunk/hash space; `embedder.dim` is that of the text space. Phase 6:
 `outcome_anchors_path = Path("config/
-outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]);
-no mandatory dependencies were added (PyYAML is already present).
+outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]),
+`outcome_semantic_min_margin: float = 0.05` (≥ 0); no mandatory dependencies were added
+(PyYAML is already present). 0.8.0 adds the embedding metadata columns `embedding_model`
+(capsules/chunks/adapters, nullable), `OutcomeAnchors.min_margin` and YAML
+`min_margin` (YAML priority over Settings).
 
 ## Closed phases (brief)
 
@@ -1577,7 +1622,8 @@ with the justifications below remain.
 | Cascading archival of transitive dependents | In Phase 6, transitive checking exists only for `strict`; `archive` (Phase 5) archives direct dependents, transitive ones remain as is — sufficient for a consistent dangling model | `gc/gc.py`, `index/repository.py` |
 | Real LoRA composition (`W + Σ (alpha_i/rank_i)·B_i·A_i`), real adapter training/weights | In the prototype, the ADPT structure/bank/routing/GC are validated on fake matrices; real weights and composition require a real model and trainer | `core/adapter.py`, `runtime/executor.py::_apply_adapters` |
 | Real LLM tokenizer/encoder for the chunk/hash space | Chunks store hash tokens and feature hashing; the text space can already use `fastembed`; a real tokenizer/encoder is a separate step | `core/embedding.py`, `index/ann.py` |
-| Changing `embed_backend` or `fastembed_model` with a matching `dim` | `embedding rebuild` and startup warnings compare only the BLOB length (`dim`); the model name is not stored, so e.g. switching `BAAI/bge-small-en-v1.5` ↔ `paraphrase-multilingual-MiniLM-L12-v2` (both 384 dims) is not detected and a rebuild is a no-op. `TODO(Post-prototype): store model_name in embedding metadata to detect same-dim model switches` | `index/repository.py` |
+| Model weights/revision not tracked in embedding metadata | 0.8.0 stores only the configured `model_name` string; a changed model under the same name, a custom embedder with an inaccurate name, or a model updated in place is not detected | `index/sqlite_store.py`, `core/embedding.py` |
+| Per-model/domain calibration of outcome anchors and thresholds | 0.8.0 adds the question/request guard and margin-based semantics, but `min_score=0.55`, `min_margin=0.05`, anchors and guard lists are generic; real models still need tuning per model/domain (guard lists could move to YAML) | `runtime/outcome_detector.py`, `config/outcome_anchors.yaml` |
 | Chunks without a `.capsule` file | The DB stores only `token_start/token_end` and the BLOB, tokens are in `.capsule`; without the file the chunk cannot be recomputed (skip + warning) | `index/repository.py` (`rebuild_embeddings`) |
 | Smarter prefetch planning (priorities/aging, predictive triggers) | Triggered SEQ_NEXT + SEMANTIC_KNN top-k with `prefetch_skip_outcomes` is sufficient to validate background prefetch/PrefetchCache | `runtime/prefetch.py` |
 | Additional adapter and KV `dtype`s (`float16`/`bfloat16`) | The prototype fixes `float32` so that formats and fake generation are deterministic | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*` |
@@ -1662,6 +1708,9 @@ Postgres/Redis/Celery/Kafka, encryption, JWT passports, additional `dtype`s.
     cleanup, Phase 3 → 4 DB migration and the Phase 1 → 4 chain); `test_index_phase5.py` (Phase 5:
     migration 4→5, adapter backfill/rebuild, adapter ANN, skipping incompatible vectors,
     dangling/archive/strict cascades, updated for Phase 6 strict);
+    `test_embedding_metadata.py` (0.8.0: `embedding_model` schema/migration from 0.7.0,
+    NULL-model warnings, same-dim model switch A/B + hash→fastembed, ANN exclusion, rebuild
+    fills metadata, chunks always `"hash"`, store validation),
     `test_index_phase6.py` (Phase 6: `provenance_dependents(recursive=True)` /
     `provenance_dependents_transitive` — chain, branching, cycle, empty result; strict
     transitively blocks active/stale and passes archived-only; dangling/archive are
@@ -1720,13 +1769,15 @@ Postgres/Redis/Celery/Kafka, encryption, JWT passports, additional `dtype`s.
     `ANN_CHUNK`/`FALLBACK` in the hash space; `routing_source` for semantic/explicit/
     agent/none + capsule meta; `prefetch_skip_outcomes` filters targets before `top_k`, the anchor is not
     filtered, `skipped_by_outcome` in the log, empty list = Phase 4 behavior); Phase 6:
-    `test_outcome_detector.py` (heuristic-first, semantic positive/negative/none, conflict →
-    failed, threshold/min_score and boundaries, one-sided/empty anchors, `fallback_to_heuristic=False`,
-    `embedder=None` → heuristic-only, hash exact anchor reproducible, fastembed
-    via `importorskip`, `detect_with_source`/`last_source`, `OutcomeAnchors` validation,
-    YAML loader: `min_score` priority, Settings default, missing file → None, broken
-    YAML/wrong types/unknown keys → `ValueError`; tracker with/without detector,
-    signal mapping, `last_signal_source`), `test_executor_phase6.py` (executor creates the
+    `test_outcome_detector.py` (heuristic-first, question/request guard RU+EN with helper and
+    heuristic priority, margin-based positive/negative/none, conflict → None with margin 0.05
+    and negative-wins at min_margin=0, threshold/min_score/margin boundaries, one-sided/empty
+    anchors, `fallback_to_heuristic=False`, `embedder=None` → heuristic-only, hash exact anchor
+    reproducible, fastembed via `importorskip`, `detect_with_source`/`last_source`,
+    `OutcomeAnchors` validation, YAML loader: `min_score`/`min_margin` priority, Settings
+    defaults, missing file → None, broken YAML/wrong types/unknown keys → `ValueError`;
+    tracker with/without detector, signal mapping, `last_signal_source`),
+    `test_executor_phase6.py` (executor creates the
     detector from anchors YAML, semantic confirms the draft on «хорошо», negative
     «заново» → failed, heuristic «спасибо» → confirmed, `turn_completed.outcome_signal_source`;
     missing file → warning `outcome_anchors_unavailable` and
