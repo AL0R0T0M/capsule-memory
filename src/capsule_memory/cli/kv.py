@@ -31,7 +31,7 @@ from capsule_memory.runtime.kv_checkpoint_bank import (
 
 kv_app = typer.Typer(
     add_completion=False,
-    help="KV checkpoints (.kvpt): create / show / delete per (capsule, chunk).",
+    help="KV checkpoints (.kvpt): create / show / delete / delete-chunk per (capsule, chunk).",
     no_args_is_help=True,
 )
 
@@ -159,6 +159,31 @@ def delete(
         typer.echo(f"deleted {removed} kv checkpoint(s) for capsule {resolved}")
     else:
         typer.echo(f"no kv checkpoints for capsule {resolved} (nothing to delete)")
+
+
+@kv_app.command("delete-chunk")
+def delete_chunk(
+    capsule_id: str = typer.Argument(..., help="Capsule UUID or a unique prefix of it"),
+    chunk_id: int = typer.Argument(..., help="Chunk id inside the capsule"),
+    data_dir: Path | None = data_dir_option(),
+) -> None:
+    """Delete ONE chunk's KV checkpoint (index link + .kvpt file), leaving others."""
+    settings = settings_for(data_dir)
+    configure_logging(level=settings.log_level, json=settings.log_json)
+    with SqliteIndexRepository.from_settings(settings) as repository:
+        resolved = resolve_capsule_id(repository, capsule_id)
+        if repository.get_capsule(resolved) is None:
+            fail(f"capsule not found: {capsule_id}")
+        bank = KvCheckpointBank.from_settings(repository, settings)
+        # bank.delete never reads the .kvpt file, so a missing or corrupt
+        # artifact is cleaned up the same way as a healthy one.
+        removed = bank.delete(resolved, chunk_id)
+    if removed:
+        typer.echo(f"deleted kv checkpoint for capsule {resolved} chunk {chunk_id}")
+    else:
+        typer.echo(
+            f"no kv checkpoint for capsule {resolved} chunk {chunk_id} (nothing to delete)"
+        )
 
 
 if __name__ == "__main__":

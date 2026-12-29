@@ -184,8 +184,58 @@ def test_kv_show_reports_missing_and_corrupt_files(
 def test_kv_help() -> None:
     helper = _run("kv", "--help")
     assert helper.exit_code == 0, _out(helper)
-    for command in ("create", "show", "delete"):
+    for command in ("create", "show", "delete", "delete-chunk"):
         assert command in _out(helper)
     create_help = _out(_run("kv", "create", "--help"))
     assert "chunk" in create_help.lower() and "--data-dir" in create_help
     assert "capsule" in create_help.lower()
+
+
+def test_kv_delete_chunk_removes_only_that_chunk(
+    prepared: tuple[Path, Capsule],
+) -> None:
+    data_dir, capsule = prepared
+    cid = capsule.capsule_id
+    data_arg = str(data_dir)
+    for chunk in ("0", "1"):
+        assert _run("kv", "create", str(cid), chunk, "--data-dir", data_arg).exit_code == 0
+    path0 = data_dir / "kv" / f"{cid}.0.kvpt"
+    path1 = data_dir / "kv" / f"{cid}.1.kvpt"
+
+    deleted = _run("kv", "delete-chunk", str(cid), "0", "--data-dir", data_arg)
+    assert deleted.exit_code == 0, _out(deleted)
+    assert f"deleted kv checkpoint for capsule {cid} chunk 0" in _out(deleted)
+    assert not path0.exists()
+    assert path1.exists()
+    gone = _run("kv", "show", str(cid), "0", "--data-dir", data_arg)
+    assert gone.exit_code == 1 and "no kv checkpoint" in _out(gone)
+    assert _run("kv", "show", str(cid), "1", "--data-dir", data_arg).exit_code == 0
+
+    # Deleting again (or an unknown chunk/capsule) is clean, no traceback.
+    again = _run("kv", "delete-chunk", str(cid), "0", "--data-dir", data_arg)
+    assert again.exit_code == 0 and "nothing to delete" in _out(again)
+    unknown = _run("kv", "delete-chunk", str(cid), "9", "--data-dir", data_arg)
+    assert unknown.exit_code == 0 and "nothing to delete" in _out(unknown)
+    missing = _run("kv", "delete-chunk", "ffffffff", "0", "--data-dir", data_arg)
+    assert missing.exit_code == 1 and "capsule not found" in _out(missing)
+    assert "Traceback" not in _out(missing)
+
+
+def test_kv_delete_chunk_handles_missing_and_corrupt_files(
+    prepared: tuple[Path, Capsule],
+) -> None:
+    data_dir, capsule = prepared
+    cid = capsule.capsule_id
+    data_arg = str(data_dir)
+    for chunk in ("0", "1"):
+        assert _run("kv", "create", str(cid), chunk, "--data-dir", data_arg).exit_code == 0
+    (data_dir / "kv" / f"{cid}.0.kvpt").unlink()  # missing file, live index link
+    (data_dir / "kv" / f"{cid}.1.kvpt").write_bytes(b"not a kvpt artifact" * 4)
+
+    for chunk in ("0", "1"):
+        result = _run("kv", "delete-chunk", str(cid), chunk, "--data-dir", data_arg)
+        assert result.exit_code == 0, _out(result)
+        assert "Traceback" not in _out(result)
+        shown = _run("kv", "show", str(cid), chunk, "--data-dir", data_arg)
+        assert shown.exit_code == 1 and "no kv checkpoint" in _out(shown)
+    assert not (data_dir / "kv" / f"{cid}.1.kvpt").exists()
