@@ -10,6 +10,16 @@ Release dates: `2026-12-28` for 0.6.0 (initial public release); earlier phases a
 `TBD` because their historical dates were not preserved. See [CHANGELOG.ru.md](CHANGELOG.ru.md)
 for the Russian version.
 
+## [Unreleased]
+
+### Added
+
+- CLI `kv delete-chunk <capsule_id|prefix> <chunk_id>`: removes one chunk's KV checkpoint
+  (index link + `.kvpt` file) while leaving the capsule's other checkpoints untouched
+  ([#6](https://github.com/AL0R0T0M/capsule-memory/pull/6)). The `TODO(Post-prototype)` row
+  for this command was removed from `docs/ARCHITECTURE.md` and `docs/ARCHITECTURE.ru.md`;
+  module docstring/help wording polished in the same release cycle.
+
 ## [0.6.0] - 2026-12-28
 
 Final prototype release (Phase 6). Prototype closed.

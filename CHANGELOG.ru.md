@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Даты релизов: `2026-12-28` для 0.6.0 (первый публичный релиз); более ранние фазы помечены
 `TBD`, так как исторические даты не сохранились.
 
+## [Unreleased]
+
+### Added
+
+- CLI `kv delete-chunk <capsule_id|prefix> <chunk_id>`: удаляет KV-чекпоинт одного чанка
+  (ссылку в индексе + `.kvpt`-файл), не затрагивая остальные чекпоинты капсулы
+  ([#6](https://github.com/AL0R0T0M/capsule-memory/pull/6)). Строка `TODO(Post-prototype)`
+  для этой команды удалена из `docs/ARCHITECTURE.md` и `docs/ARCHITECTURE.ru.md`;
+  формулировки docstring/help модуля уточнены в том же релизном цикле.
+
 ## [0.6.0] - 2026-12-28
 
 Финальный релиз прототипа (Фаза 6). Прототип закрыт.

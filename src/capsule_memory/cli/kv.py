@@ -1,4 +1,4 @@
-"""CLI for KV checkpoints: create, show, delete.
+"""CLI for KV checkpoints: create, show, delete-chunk, delete.
 
 Run as ``python -m capsule_memory.cli.kv ...`` or via the root CLI:
 ``python -m capsule_memory.cli kv ...``. One ``.kvpt`` file per (capsule, chunk):
@@ -31,7 +31,10 @@ from capsule_memory.runtime.kv_checkpoint_bank import (
 
 kv_app = typer.Typer(
     add_completion=False,
-    help="KV checkpoints (.kvpt): create / show / delete / delete-chunk per (capsule, chunk).",
+    help=(
+        "KV checkpoints (.kvpt): create / show / delete-chunk per (capsule, chunk); "
+        "delete per capsule."
+    ),
     no_args_is_help=True,
 )
 

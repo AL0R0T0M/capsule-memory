@@ -50,7 +50,6 @@ uv run python examples/quickstart.py
 | Задача | Область / где | Размер | Критерий готовности |
 |---|---|---|---|
 | Матрица тестов с реальной embedding-моделью | `core/embedding.py`, `tests/unit/embedding/` | Small–Medium | параметризованные тесты второй `fastembed_model`, документировано через `Settings.fastembed_model`; новых обязательных зависимостей нет |
-| Удаление одного chunk KV-чекпоинта из CLI | `cli/kv.py`, `runtime/kv_checkpoint_bank.py` | Small | команда вызывает существующий `KvCheckpointBank.delete`; тесты для отсутствующих/битых файлов и очистки индекса |
 | Поддержка adapter `dtype` `float16` | `core/adapter.py`, `format/adapter.py` | Medium | round-trip и валидация формата; детерминированные fake-значения; документация обновлена |
 | Пример мультиязычной `fastembed_model` | `config.py`, `docs/`, `examples/` | Medium | документирована не-английская модель, тест/пример поведения текстового пространства; chunk/hash-пространство не меняется |
 | Фоновая команда/сервис GC | `gc/gc.py`, `cli/gc.py` | Medium | опциональный запуск по расписанию с инъектируемыми часами, семантика явного `gc run` не меняется |

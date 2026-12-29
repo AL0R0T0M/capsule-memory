@@ -49,7 +49,6 @@ claim one before starting a large PR.
 | Issue | Area / where | Size | What success looks like |
 |---|---|---|---|
 | Real embedding model test matrix | `core/embedding.py`, `tests/unit/embedding/` | Small–Medium | parametrized tests for a second `fastembed_model`, documented via `Settings.fastembed_model`; no new mandatory dependency |
-| Deleting a single chunk KV checkpoint from CLI | `cli/kv.py`, `runtime/kv_checkpoint_bank.py` | Small | command calling existing `KvCheckpointBank.delete`; tests for missing/corrupt files and index cleanup |
 | Adapter `dtype` `float16` support | `core/adapter.py`, `format/adapter.py` | Medium | format round-trip and validation tests; deterministic fake values; docs updated |
 | Multilingual `fastembed_model` example | `config.py`, `docs/`, `examples/` | Medium | documented non-English model, a test or example showing text-space behavior; chunk/hash space unchanged |
 | Background GC command/service | `gc/gc.py`, `cli/gc.py` | Medium | optional scheduled run with injectable clock, no change to explicit `gc run` semantics |

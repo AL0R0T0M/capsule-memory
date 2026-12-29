@@ -1,4 +1,4 @@
-"""CLI tests for the ``kv`` subcommand (create / show / delete)."""
+"""CLI tests for the ``kv`` subcommand (create / show / delete-chunk / delete)."""
 
 from __future__ import annotations
 
@@ -197,12 +197,14 @@ def test_kv_delete_chunk_removes_only_that_chunk(
     data_dir, capsule = prepared
     cid = capsule.capsule_id
     data_arg = str(data_dir)
+    prefix = _unique_prefix(cid)
     for chunk in ("0", "1"):
         assert _run("kv", "create", str(cid), chunk, "--data-dir", data_arg).exit_code == 0
     path0 = data_dir / "kv" / f"{cid}.0.kvpt"
     path1 = data_dir / "kv" / f"{cid}.1.kvpt"
 
-    deleted = _run("kv", "delete-chunk", str(cid), "0", "--data-dir", data_arg)
+    # Capsule id prefix resolution works for delete-chunk too.
+    deleted = _run("kv", "delete-chunk", prefix, "0", "--data-dir", data_arg)
     assert deleted.exit_code == 0, _out(deleted)
     assert f"deleted kv checkpoint for capsule {cid} chunk 0" in _out(deleted)
     assert not path0.exists()
