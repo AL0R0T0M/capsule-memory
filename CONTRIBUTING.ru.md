@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md) | **Русский**
 
-Спасибо, что заглянули. Capsule Memory — закрытый референсный прототип (v0.6.0): архитектура
+Спасибо, что заглянули. Capsule Memory — закрытый референсный прототип (v0.7.0): архитектура
 и протестированная референсная реализация завершены в объёме, который ставил себе этот
 репозиторий. Вклад всё равно приветствуется — особенно баг-репорты, тесты краевых случаев,
 исправления документации и небольшие пост-прототипные задачи из списка ниже.
@@ -38,8 +38,16 @@ uv run python -m capsule_memory.cli.demo
 uv run python examples/quickstart.py
 ```
 
-Базовый CI работает без опциональных extras; тесты `fastembed`/`hnswlib` пропускаются, если
-этих extras нет (`955 passed, 4 skipped` на момент публикации).
+Опциональные real-model тесты помечены `slow` и не запускаются базовым CI:
+
+```bash
+uv sync --extra fastembed
+uv run pytest -m slow
+uv run python scripts/check_multilingual_fastembed.py
+```
+
+Базовый CI работает без опциональных extras и исключает медленные тесты моделей
+(`pytest -m "not slow"`); тесты `fastembed`/`hnswlib` пропускаются, если этих extras нет.
 
 ## Good first issues
 
@@ -51,7 +59,6 @@ uv run python examples/quickstart.py
 |---|---|---|---|
 | Матрица тестов с реальной embedding-моделью | `core/embedding.py`, `tests/unit/embedding/` | Small–Medium | параметризованные тесты второй `fastembed_model`, документировано через `Settings.fastembed_model`; новых обязательных зависимостей нет |
 | Поддержка adapter `dtype` `float16` | `core/adapter.py`, `format/adapter.py` | Medium | round-trip и валидация формата; детерминированные fake-значения; документация обновлена |
-| Пример мультиязычной `fastembed_model` | `config.py`, `docs/`, `examples/` | Medium | документирована не-английская модель, тест/пример поведения текстового пространства; chunk/hash-пространство не меняется |
 | Фоновая команда/сервис GC | `gc/gc.py`, `cli/gc.py` | Medium | опциональный запуск по расписанию с инъектируемыми часами, семантика явного `gc run` не меняется |
 | Транзитивный каскад `archive` | `gc/gc.py`, `index/repository.py` | Medium | новый явный режим каскада; `dangling`/`archive` остаются прямыми; тесты для циклов и смешанных статусов |
 | `kv_checkpoint_ref` в формате капсулы v2 | `format/`, `core/kv_checkpoint.py` | Medium | новая версия формата с обратно совместимым чтением v1; связь через индекс не меняется |

@@ -2,12 +2,12 @@
 
 **English** | [Русский](README.ru.md)
 
-Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.6.0 (final prototype, closed).
+Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.7.0 (prototype closed).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.66%](https://img.shields.io/badge/coverage-96.66%25-brightgreen.svg)](#status-prototype-closed)
+[![Coverage: 96.64%](https://img.shields.io/badge/coverage-96.64%25-brightgreen.svg)](#status-prototype-closed)
 
 > Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
 > a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
@@ -127,6 +127,63 @@ through the chunk ANN or fallback window, serves/stores slices in `SliceCache`, 
 mock encoder, rotates the sliding buffer into a draft `.capsule` file, updates access
 statistics and asks the prefetcher to warm `PrefetchCache` for the next turn.
 
+## Multilingual embeddings (RU + EN)
+
+`embed_backend="hash"` remains the default (deterministic feature hashing, no model or
+network). For real semantics install the optional extra (`uv sync --extra fastembed`) and
+set `embed_backend="fastembed"`. The default fastembed model,
+`BAAI/bge-small-en-v1.5`, stays unchanged and is English-only.
+
+For Russian + English use the recommended model
+**`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`**
+(`MULTILINGUAL_FASTEMBED_MODEL` in `core/embedding.py`). Verified against fastembed 0.10.0
+(the version locked in `uv.lock`): 384 dims, ~0.22 GB ONNX, ~50 languages, 128-token
+truncation, Apache-2.0, no query/document prefixes.
+
+```bash
+uv sync --extra fastembed
+export CAPSULE_MEMORY_EMBED_BACKEND=fastembed
+export CAPSULE_MEMORY_FASTEMBED_MODEL=sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+uv run python scripts/check_multilingual_fastembed.py
+```
+
+In PowerShell set the same variables with `$env:CAPSULE_MEMORY_EMBED_BACKEND = "fastembed"`
+and `$env:CAPSULE_MEMORY_FASTEMBED_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"`,
+or construct `Settings(embed_backend="fastembed", fastembed_model=...)` directly.
+
+The multilingual model is used only for the **text space**: capsule embeddings / capsule
+ANN, adapter embeddings / semantic adapter routing and the semantic outcome detector.
+Chunk embeddings, chunk ANN and slice selection are always in the **hash space**
+(`embedding_dim`) even with `fastembed` (capsules store hash tokens, not chunk text); the
+two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+* First use downloads the ONNX model into the fastembed cache (network needed once).
+  `FastEmbedder` uses ONNX on CPU by default and does not expose CUDA/provider settings.
+* A missing package, unsupported model name or failed download raises
+  `EmbedderUnavailableError` with the model name, cause and hints (`uv sync --extra
+  fastembed`, cache/network, `fastembed.TextEmbedding.list_supported_models()`).
+* After changing `embed_backend` / `embedding_dim`, run `uv run python -m capsule_memory.cli
+  embedding rebuild --all` (or `--capsules-only`, `--chunks-only`, `--adapters-only`).
+  Capsules/adapters rebuild in the text space; chunks rebuild in the hash space from
+  `.capsule` tokens.
+* **Same-dimension switch is not detected.** The default `BAAI/bge-small-en-v1.5` and the
+  multilingual `paraphrase-multilingual-MiniLM-L12-v2` both have `dim=384`; `embedding
+  rebuild` and startup warnings compare BLOB length only, so switching between them keeps
+  the old vectors (rebuild reports nothing to do). Use a fresh `data_dir` or clear the
+  text-space vectors manually (capsules + adapters). Storing the model name in embedding
+  metadata is a `TODO(Post-prototype)`.
+* Outcome anchors are short phrases: with real fastembed models some unrelated short turns
+  can score above the default `min_score=0.55` (in the MiniLM-L12-v2 smoke run
+  `как сварить борщ` was tagged failed and `как дела?` confirmed). Validate and tune
+  `config/outcome_anchors.yaml` / `outcome_semantic_min_score` for your domain; exact anchor
+  phrases and the heuristic keyword path work as documented.
+* Slow real-model tests: `uv sync --extra fastembed` then `uv run pytest -m slow` (or
+  `make test-slow`); baseline CI runs `pytest -m "not slow"` and never downloads models.
+  In fastembed 0.10.0, `intfloat/multilingual-e5-small` is not supported; verified
+  alternatives include `sentence-transformers/paraphrase-multilingual-mpnet-base-v2`
+  (768 dims, ~1 GB) and `intfloat/multilingual-e5-large` (1024 dims, ~2.24 GB, prefixes
+  required).
+
 ## What's interesting (vs RAG / KV-swap / tiered cache)
 
 * **A capsule is one successful attempt, not a text chunk.** It carries query, trace,
@@ -172,18 +229,19 @@ statistics and asks the prefetcher to warm `PrefetchCache` for the next turn.
 
 ## Status: prototype closed
 
-Capsule Memory is a **closed reference prototype** (v0.6.0), not a production deployment.
+Capsule Memory is a **closed reference prototype** (v0.7.0), not a production deployment.
 
 * **6 phases** — capsule format/index/cache, NSI/GC/provenance, LoRA bank/agents, KV
   checkpoints/prefetch, semantic adapter routing/cascades, transitive strict/rebuild/outcome
   detector.
-* **955 tests passed, 4 skipped** (optional `fastembed` and `hnswlib` extras not installed
-  in the CI baseline).
-* **96.66% coverage** (branch coverage; gate is 80%).
+* **960 tests passed, 1 skipped, 6 slow tests deselected** in the CI baseline (optional
+  `fastembed` and `hnswlib` extras are not installed; slow real-model tests run with
+  `uv run pytest -m slow` after `uv sync --extra fastembed`).
+* **96.64% coverage** (branch coverage; gate is 80%).
 * **57 source files under `mypy --strict`**, plus `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
-* **Version 0.6.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
+* **Version 0.7.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's NOT done (honest)
 
@@ -201,8 +259,6 @@ This is a prototype; the following are intentionally outside its scope and marke
 * transitive cascade archive (Phase 6 adds transitive **check** for `strict` only);
 * `kv_checkpoint_ref` inside `CHUNK_TABLE` (format v2); the link lives in the index and
   works unchanged;
-* multilingual embedding model support (default `BAAI/bge-small-en-v1.5` is English; any
-  fastembed model can be selected via `fastembed_model`);
 * detecting a backend/model change with the same embedding dimension (rebuild compares BLOB
   length only).
 
@@ -216,7 +272,7 @@ Full design, formats, invariants, diagrams and the `TODO(Post-prototype)` table:
   formats; preserved from the earlier root README);
 * [docs/PHASES.md](docs/PHASES.md) — how the design evolved through Phases 1–6,
   breaking changes, rejected ideas;
-* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.6.0`.
+* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.7.0`.
 
 Main sections of the architecture document:
 
@@ -238,7 +294,8 @@ config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
 docs/                    ARCHITECTURE.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
                          PUBLISHING.md
 examples/                quickstart.py, README.md / README.ru.md
-scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py
+scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py,
+                         check_multilingual_fastembed.py
 src/capsule_memory/
   config.py, logging.py
   core/                  capsule, chunk, status, embedding (Embedder, Hash/FastEmbedder),
@@ -289,9 +346,10 @@ attempts with an outcome, a content status, provenance and optional adapters. A 
 can use both.
 
 **Can I use a real embedding model?** Yes, for the **text** space: install the optional
-extra (`uv sync --extra fastembed`), set `embed_backend="fastembed"` and optionally
-`fastembed_model`. Chunk embeddings and slice selection stay in the hash space by design;
-see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+extra (`uv sync --extra fastembed`), set `embed_backend="fastembed"` and choose
+`fastembed_model` (the default `BAAI/bge-small-en-v1.5` is English-only; for RU + EN see
+[Multilingual embeddings](#multilingual-embeddings-ru--en)). Chunk embeddings and slice
+selection stay in the hash space by design; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 **Why is `FakeEncoder` still there?** The prototype validates formats, lifecycle, routing,
 caching and GC without requiring a GPU or a model download. Real inference, real prefill and
@@ -300,8 +358,10 @@ real attention are explicit `TODO(Post-prototype)` items.
 **What happens if I change `embed_backend` on an existing DB?** Old capsule/chunk vectors
 are not searchable in the new space until you run
 `uv run python -m capsule_memory.cli embedding rebuild --all` (capsules/adapters in text
-space, chunks in hash space from `.capsule` tokens). Same-dimension backend changes are not
-detected because rebuild compares BLOB length only.
+space, chunks in hash space from `.capsule` tokens). Same-dimension backend/model changes
+are not detected because rebuild compares BLOB length only: for example the default
+384-dim English model and the 384-dim multilingual model require a fresh `data_dir` or
+manual clearing of text-space vectors when switching.
 
 **Where are the exact numbers for early phases?** Only Phase 5 (895 tests / 96.78%) and
 Phase 6 (955 tests / 96.66%) have confirmed metrics preserved; earlier phase outcomes are

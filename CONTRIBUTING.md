@@ -2,7 +2,7 @@
 
 **English** | [Русский](CONTRIBUTING.ru.md)
 
-Thanks for taking a look. Capsule Memory is a closed reference prototype (v0.6.0): the
+Thanks for taking a look. Capsule Memory is a closed reference prototype (v0.7.0): the
 architecture and the tested reference implementation are complete for what this repository
 set out to prove. Contributions are still welcome — especially bug reports, test coverage
 for edge cases, documentation fixes and well-scoped post-prototype additions listed below.
@@ -37,8 +37,17 @@ uv run python -m capsule_memory.cli.demo
 uv run python examples/quickstart.py
 ```
 
-Baseline CI runs without the optional extras; tests for `fastembed`/`hnswlib` are skipped
-when those extras are missing (`955 passed, 4 skipped` on the publication baseline).
+Optional real-model tests are marked `slow` and are not run by baseline CI:
+
+```bash
+uv sync --extra fastembed
+uv run pytest -m slow
+uv run python scripts/check_multilingual_fastembed.py
+```
+
+Baseline CI works without optional extras and excludes slow model tests
+(`pytest -m "not slow"`); `fastembed`/`hnswlib` tests are skipped when those extras are
+missing.
 
 ## Good first issues
 
@@ -50,7 +59,6 @@ claim one before starting a large PR.
 |---|---|---|---|
 | Real embedding model test matrix | `core/embedding.py`, `tests/unit/embedding/` | Small–Medium | parametrized tests for a second `fastembed_model`, documented via `Settings.fastembed_model`; no new mandatory dependency |
 | Adapter `dtype` `float16` support | `core/adapter.py`, `format/adapter.py` | Medium | format round-trip and validation tests; deterministic fake values; docs updated |
-| Multilingual `fastembed_model` example | `config.py`, `docs/`, `examples/` | Medium | documented non-English model, a test or example showing text-space behavior; chunk/hash space unchanged |
 | Background GC command/service | `gc/gc.py`, `cli/gc.py` | Medium | optional scheduled run with injectable clock, no change to explicit `gc run` semantics |
 | Transitive `archive` cascade | `gc/gc.py`, `index/repository.py` | Medium | new explicit cascade option; `dangling`/`archive` stay direct; tests for cycles and mixed statuses |
 | `kv_checkpoint_ref` in capsule format v2 | `format/`, `core/kv_checkpoint.py` | Medium | new format version with backward-compatible v1 reader; index link unchanged |
