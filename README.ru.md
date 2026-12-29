@@ -4,12 +4,12 @@
 
 Капсульная память для контекста LLM: индексируемые артефакты с provenance, графовый
 индекс, НСИ, GC, банк LoRA-адаптеров, KV-чекпоинты, prefetch. Референсный прототип,
-v0.7.0 (прототип закрыт).
+v0.8.0 (прототип закрыт).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.64%](https://img.shields.io/badge/coverage-96.64%25-brightgreen.svg)](#статус-прототип-закрыт)
+[![Coverage: 96.70%](https://img.shields.io/badge/coverage-96.70%25-brightgreen.svg)](#статус-прототип-закрыт)
 
 > Референсный прототип капсульной памяти для LLM: бинарные капсулы на диске, графовый
 > индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
@@ -107,9 +107,10 @@ KV-чекпоинты, prefetch, GC, каскадное удаление и из
 8. **Prefetch** — после хода цели `SEQ_NEXT` и `SEMANTIC_KNN` читаются в `PrefetchCache`
    фоновым потоком (или синхронно в тестах); outcome целей можно фильтровать до набора
    top-k.
-9. **Семантический outcome** — сначала эвристические ключевые слова, затем cosine
-   текстового эмбеддинга с позитивными/негативными якорями из
-   `config/outcome_anchors.yaml`; `outcome_signal_source` сообщает, какой путь сработал.
+9. **Семантический outcome** — сначала эвристические ключевые слова, затем guard
+   вопросов/запросов, затем margin-based cosine текстового эмбеддинга с позитивными/
+   негативными якорями из `config/outcome_anchors.yaml`; `outcome_signal_source`
+   сообщает, какой путь сработал.
 
 У каждого раздела есть подробный аналог в [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
 
@@ -166,21 +167,23 @@ uv run python scripts/check_multilingual_fastembed.py
 * Отсутствующий пакет, неподдерживаемое имя модели или ошибка скачивания поднимают
   `EmbedderUnavailableError` с именем модели, причиной и подсказками (`uv sync --extra
   fastembed`, сеть/кэш, `fastembed.TextEmbedding.list_supported_models()`).
-* После смены `embed_backend` / `embedding_dim` выполните `uv run python -m capsule_memory.cli
-  embedding rebuild --all` (или `--capsules-only`, `--chunks-only`, `--adapters-only`).
-  Капсулы/адаптеры пересобираются в текстовом пространстве, чанки — в hash-пространстве из
-  токенов `.capsule`-файлов.
-* **Смена модели с той же размерностью не детектится.** У дефолтной `BAAI/bge-small-en-v1.5`
-  и мультиязычной `paraphrase-multilingual-MiniLM-L12-v2` обе `dim=384`; `embedding rebuild`
-  и стартовые warning'и сравнивают только длину BLOB, поэтому при переключении между ними
-  остаются старые векторы (rebuild сообщает, что пересобирать нечего). Используйте чистый
-  `data_dir` или вручную очистите текстовые векторы (капсулы + адаптеры). Хранение имени
-  модели в метаданных эмбеддингов — `TODO(Post-prototype)`.
-* Якоря outcome — короткие фразы: с реальными моделями fastembed некоторые нерелевантные
-  короткие реплики могут превышать дефолтный `min_score=0.55` (в smoke-прогоне на
-  MiniLM-L12-v2 фраза «как сварить борщ» получила failed, а «как дела?» — confirmed).
-  Проверяйте и настраивайте `config/outcome_anchors.yaml` / `outcome_semantic_min_score` под
-  свой домен; точные фразы-якоря и heuristic-путь работают как задокументировано.
+* `capsules`, `chunks` и `adapters` хранят метаданные `embedding_model`: имя текстовой
+  embedding-модели для капсул/адаптеров и всегда `"hash"` для чанков. При старте
+  dim/model mismatch или legacy `NULL`-модель логируют warning'и `*_embeddings_model_mismatch`,
+  выставляют `*_embeddings_need_rebuild` и исключают векторы из ANN до `embedding rebuild`
+  (`uv run python -m capsule_memory.cli embedding rebuild --all` или `--capsules-only`,
+  `--chunks-only`, `--adapters-only`). Капсулы/адаптеры пересобираются в текстовом
+  пространстве, чанки — в hash-пространстве из токенов `.capsule`. Смена модели с той же
+  размерностью (384-мерная английская ↔ 384-мерная мультиязычная) теперь детектится; строки
+  после миграции с <= 0.7.0 имеют `embedding_model = NULL` и требуют rebuild.
+* Guard + margin для outcome: перед семантикой вопросы/запросы (заканчиваются на `?`/`？`
+  или начинаются с RU/EN вопросительных слов / императивов вроде `как`, `что`, `расскажи`,
+  `помоги`, `how`, `what`, `tell`, `help`, ...) возвращают `None`; heuristic-ключи
+  по-прежнему срабатывают первыми. Семантическое решение требует перевеса победившей
+  стороны минимум на `min_margin=0.05` (`outcome_semantic_min_margin` / YAML `min_margin`),
+  поэтому близкие конфликты дают `None` вместо ложного outcome. Настраивайте якоря/
+  `min_score`/`min_margin` под домен; точные фразы-якоря и heuristic-путь работают как
+  задокументировано.
 * Медленные real-model тесты: `uv sync --extra fastembed`, затем `uv run pytest -m slow` (или
   `make test-slow`); базовый CI запускает `pytest -m "not slow"` и модели не скачивает.
   В fastembed 0.10.0 `intfloat/multilingual-e5-small` не поддерживается; проверенные
@@ -233,19 +236,19 @@ uv run python scripts/check_multilingual_fastembed.py
 
 ## Статус: прототип закрыт
 
-Capsule Memory — **закрытый референсный прототип** (v0.7.0), а не production-развёртывание.
+Capsule Memory — **закрытый референсный прототип** (v0.8.0), а не production-развёртывание.
 
 * **6 фаз** — формат капсул/индекс/кэш, НСИ/GC/provenance, банк LoRA/агенты,
   KV-чекпоинты/prefetch, семантический роутинг адаптеров/каскады, транзитивный
   strict/rebuild/outcome-детектор.
-* **960 тестов passed, 1 skipped, 6 slow-тестов deselected** в базовом CI (опциональные
+* **1028 тестов passed, 1 skipped, 7 slow-тестов deselected** в базовом CI (опциональные
   extras `fastembed` и `hnswlib` не установлены; медленные real-model тесты запускаются через
   `uv run pytest -m slow` после `uv sync --extra fastembed`).
-* **Покрытие 96.64%** (branch coverage; порог — 80%).
+* **Покрытие 96.70%** (branch coverage; порог — 80%).
 * **57 исходных файлов под `mypy --strict`**, плюс `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
-* **Версия 0.7.0**; история семантического версионирования — в
+* **Версия 0.8.0**; история семантического версионирования — в
   [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
 ## Что НЕ сделано (честно)
@@ -264,9 +267,7 @@ Capsule Memory — **закрытый референсный прототип** 
 * транзитивная каскадная архивация (в Фазе 6 добавлена только транзитивная **проверка**
   для `strict`);
 * `kv_checkpoint_ref` в `CHUNK_TABLE` (формат v2); связь через индекс работает без
-  изменений;
-* детект смены backend/модели с той же размерностью эмбеддинга (rebuild сравнивает только
-  длину BLOB).
+  изменений.
 
 ## Архитектура
 
@@ -279,7 +280,7 @@ Capsule Memory — **закрытый референсный прототип** 
   заметки по фазам, форматы; сохранён из прежнего корневого README, EN);
 * [docs/PHASES.ru.md](docs/PHASES.ru.md) — как дизайн эволюционировал в Фазах 1–6,
   breaking changes, отвергнутые идеи;
-* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.7.0`.
+* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.8.0`.
 
 Основные разделы документа архитектуры:
 
@@ -366,10 +367,11 @@ provenance и правилами жизненного цикла. RAG индек
 **Что будет, если сменить `embed_backend` на существующей БД?** Старые векторы
 капсул/чанков не ищутся в новом пространстве, пока вы не выполните
 `uv run python -m capsule_memory.cli embedding rebuild --all` (капсулы/адаптеры — в
-текстовом пространстве, чанки — в hash из токенов `.capsule`). Смена backend/модели с той
-же размерностью не детектится, потому что rebuild сравнивает только длину BLOB: например,
-дефолтная англоязычная модель (384) и мультиязычная (384) при переключении требуют чистого
-`data_dir` или ручной очистки текстовых векторов.
+текстовом пространстве, чанки — в hash из токенов `.capsule`). Смена модели с той же
+размерностью (например, 384-мерная английская и 384-мерная мультиязычная) детектится по
+сохранённому `embedding_model`: при старте логируется `*_embeddings_model_mismatch`, векторы
+исключаются из ANN до `embedding rebuild`, который заполняет имя новой модели. Строки после
+миграции с <= 0.7.0 имеют `embedding_model = NULL` и тоже требуют rebuild.
 
 **Где точные цифры ранних фаз?** Подтверждённые метрики сохранены только для Фаз 5
 (895 tests / 96.78%) и 6 (955 tests / 96.66%); итоги ранних фаз описаны качественно в

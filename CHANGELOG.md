@@ -10,6 +10,74 @@ Release dates: `2026-12-28` for 0.6.0 (initial public release); earlier phases a
 `TBD` because their historical dates were not preserved. See [CHANGELOG.ru.md](CHANGELOG.ru.md)
 for the Russian version.
 
+## [0.8.0] - 2026-XX-XX
+
+Follow-up release for issues found on the real multilingual model in #4: embedding model
+metadata (same-dimension model switches) and outcome detector calibration.
+
+### Added
+
+- Embedding metadata `embedding_model TEXT` (nullable) on `capsules`, `chunks` and
+  `adapters`; idempotent SQLite migration from 0.7.0 adds the columns (existing rows get
+  `NULL` = model unknown). `Embedder.model_name` is `"hash"` for `HashEmbedder` and the
+  configured model id for `FastEmbedder`; capsules/adapters store `embedder.model_name`,
+  chunks always store `"hash"` even with `embed_backend="fastembed"`.
+- Startup warnings `capsule_embeddings_model_mismatch`, `chunk_embeddings_model_mismatch`,
+  `adapter_embeddings_model_mismatch` (`count`, `expected`, `hint`) and the
+  `adapter_embeddings_need_rebuild` flag; `capsule_embeddings_need_rebuild` /
+  `chunk_embeddings_need_rebuild` now cover dim mismatch, model mismatch and a NULL model on
+  a non-NULL embedding. Old/different-model vectors are excluded from the in-memory ANN
+  (`ann_vectors_skipped`) until rebuild.
+- `rebuild_embeddings` selects rows with `embedding IS NULL`, wrong dim,
+  `embedding_model IS NULL` or `embedding_model != expected`, and fills `embedding_model`
+  for every rebuilt capsule/chunk/adapter. Adapters keep the Phase 5 auto-heal for NULL/dim
+  mismatch; a same-dimension model mismatch is warned and fixed only by
+  `embedding rebuild --adapters-only`.
+- Outcome detector guard `looks_like_question_or_request`: `?`/`？` or RU/EN question words
+  and request imperatives (`QUESTION_START_WORDS`, plus `можно ли` / `есть ли` prefixes) run
+  after the heuristic and before semantic scoring; guarded text returns `(None, None)`
+  without embedding the query.
+- Margin-based semantic decision: `OutcomeAnchors.min_margin` (default 0.05, validated
+  `>= 0`), `Settings.outcome_semantic_min_margin`, YAML `min_margin` (YAML priority over
+  Settings) and `load_outcome_anchors(..., default_min_margin=...)`; the winning side must
+  reach `min_score` and lead the other side by `min_margin`, otherwise `None`.
+- Tests: `test_embedding_metadata.py` (0.7.0 migration, NULL-model warnings, same-dim fake
+  model switch A/B, hash→fastembed, chunks stay `"hash"`, ANN exclusion/rebuild, store
+  validation); CLI rebuild test asserts `embedding_model`; guard/margin/YAML tests for the
+  outcome detector; slow test for two real 384-dim fastembed models; updated slow
+  multilingual outcome test and smoke checks (11).
+
+### Changed
+
+- **Breaking (semantic behavior):** `OutcomeDetector` no longer treats near-ties/conflicts
+  as `failed`/`confirmed` — with default `min_margin=0.05` they return `None`; negative wins
+  an exact tie only when `min_margin == 0`. Questions/requests are no longer scored
+  semantically (heuristic still runs first and is unchanged). Rationale: a false outcome
+  signal is worse than a miss because outcomes drive prefetch and capsule metadata;
+  `min_score` default 0.55 and heuristic keyword lists are unchanged.
+- **Behavior change for migrated/old-model DBs:** legacy rows (`embedding_model IS NULL`)
+  and vectors from a different model are excluded from the ANN until `embedding rebuild`
+  fills metadata/vectors; previously same-dimension vectors stayed searchable immediately.
+  The Phase 4 → 5 migration test and the Phase 1 missing-file migration test now verify
+  warnings/exclusion before rebuild and search after rebuild.
+- Package version bumped to `0.8.0` (`pyproject.toml`, `capsule_memory.__version__`,
+  `uv.lock`); README status metrics updated to the actual run (1028 non-slow passed,
+  1 skipped, 7 slow deselected, 96.70% coverage).
+- Docs EN + RU: README (embedding metadata/same-dim detection, guard/margin, status),
+  ARCHITECTURE (migration/metadata, ANN exclusion, outcome detector heuristic → guard →
+  margin, TODO table, testing), CONTRIBUTING version; smoke script updated to 11 checks.
+
+### Fixed
+
+- Same-dimension model switch (e.g. 384-dim `BAAI/bge-small-en-v1.5` ↔
+  `paraphrase-multilingual-MiniLM-L12-v2`) is detected via `embedding_model` metadata and
+  receives warnings/need_rebuild instead of silently keeping old vectors.
+- Real-model outcome false positives on questions/short requests (`как сварить борщ`,
+  `как дела?`, `расскажи о погоде`, etc.) are suppressed by the guard; near-tie semantic
+  signals no longer produce false outcomes.
+- `FastEmbedder` typing under an installed `fastembed` extra no longer reports an unused
+  `type: ignore` (`import-not-found, unused-ignore`).
+
 ## [0.7.0] - 2026-XX-XX
 
 Minor post-prototype release: multilingual fastembed support (issue #4) and single-chunk KV
