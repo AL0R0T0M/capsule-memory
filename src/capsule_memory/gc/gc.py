@@ -19,9 +19,9 @@ resurrects ``archived``. Archiving an adapter is not cascaded either: the router
 archived adapters in agent routing and rejects explicit requests with
 ``AdapterArchivedError``.
 
-:meth:`delete_capsule` (Phase 4 + Phase 5) removes a capsule together with the DB
+:meth:`delete_capsule` (Phase 4 + Phase 5 + 0.9.0) removes a capsule together with the DB
 row/chunks/touching edges (one transaction), the ``.capsule`` file, all ``.kvpt`` files of
-the capsule and its ``PrefetchCache`` entry. Direct PROVENANCE dependents are handled by
+the capsule and its ``PrefetchCache`` entry. PROVENANCE dependents are handled by
 ``cascade``:
 
 * ``dangling`` (default, Phase 4): deletes only when no live (``active``/``stale``) capsule
@@ -31,12 +31,18 @@ the capsule and its ``PrefetchCache`` entry. Direct PROVENANCE dependents are ha
   repository transaction (``updated_at = now``), then the target is deleted; the GC logs
   ``gc_cascade_archive`` (archived ids, count) and invalidates ``PrefetchCache`` entries of
   the target and of the archived dependents;
+* ``archive_transitive`` (0.9.0, opt-in): every reachable ``active``/``stale`` PROVENANCE
+  dependent at any depth is archived in the same repository transaction (``updated_at =
+  now``) and then the target is deleted. The traversal continues through already
+  ``archived`` nodes without modifying them; cycles are broken by the visited set. This
+  mode never blocks with ``GcTransitionError``; it logs ``gc_cascade_archive`` with the
+  full archived list and invalidates ``PrefetchCache`` entries of the target and of every
+  reachable dependent;
 * ``strict`` (Phase 6): transitive check over all reachable PROVENANCE dependents at any
   depth; any reachable ``active``/``stale`` capsule blocks the delete with
   ``GcTransitionError`` listing all of them. ``archived`` reachable dependents are not
   blockers (breaking change vs Phase 5, where any direct dependent including archived
-  blocked). The delete itself still archives nothing; transitive dependents are not
-  archived by any cascade.
+  blocked). The delete itself still archives nothing.
 
 TODO(Post-prototype): background GC runs (scheduling/threading).
 """
@@ -378,7 +384,7 @@ class GarbageCollector:
         cascade: CascadeMode = "dangling",
         keep_provenance_sources: Sequence[str] = (),
     ) -> tuple[UUID, ...]:
-        """Delete a capsule with the requested PROVENANCE cascade mode (Phase 5).
+        """Delete a capsule with the requested PROVENANCE cascade mode (Phase 5 + 0.9.0).
 
         ``cascade="dangling"`` (default, Phase 4 Q8): delete only if no live (active/stale)
         capsule references the target via PROVENANCE; archived dependents keep their
@@ -386,7 +392,13 @@ class GarbageCollector:
         ``cascade="archive"``: direct active/stale PROVENANCE dependents only are archived
         in the same repository transaction (``updated_at = now``) and then the capsule is
         deleted; the GC logs ``gc_cascade_archive`` (archived ids, count) and invalidates
-        ``PrefetchCache`` entries of the target and of the archived dependents.
+        ``PrefetchCache`` entries of the target and of the direct dependents.
+        ``cascade="archive_transitive"`` (0.9.0, opt-in): every reachable active/stale
+        PROVENANCE dependent at any depth is archived in the same repository transaction
+        and then the capsule is deleted; already archived nodes on the path are left
+        untouched but traversed through. Never blocks with :class:`GcTransitionError`;
+        logs ``gc_cascade_archive`` with all archived ids and invalidates
+        ``PrefetchCache`` entries of the target and of every reachable dependent.
         ``cascade="strict"`` (Phase 6): checks all PROVENANCE dependents reachable at any
         depth; any reachable ``active``/``stale`` capsule blocks the delete with
         :class:`GcTransitionError` listing all of them and logging
@@ -398,8 +410,8 @@ class GarbageCollector:
         unlink of the ``.capsule`` file and all ``.kvpt`` files of the capsule, then
         ``PrefetchCache.invalidate``. Raises :class:`GcTransitionError` when the cascade
         does not allow the deletion and :class:`CapsuleNotFoundError` for an unknown
-        capsule. Returns the ids of direct dependents archived by ``cascade="archive"``
-        (empty tuple otherwise), sorted by id.
+        capsule. Returns the ids of dependents archived by ``cascade="archive"`` or
+        ``cascade="archive_transitive"`` (empty tuple otherwise), sorted by id.
         """
         if cascade not in CASCADE_MODES:
             raise ValueError(
@@ -407,11 +419,13 @@ class GarbageCollector:
             )
         row = self._require(capsule_id)
         dependents = self._repository.provenance_dependents(capsule_id)
+        reachable: list[CapsuleRow] = []
         to_archive: list[CapsuleRow]
         if cascade == "strict":
+            reachable = self._repository.provenance_dependents_transitive(capsule_id)
             reachable_live = [
                 dep
-                for dep in self._repository.provenance_dependents_transitive(capsule_id)
+                for dep in reachable
                 if dep.content_status is not ContentStatus.ARCHIVED
             ]
             if reachable_live:
@@ -428,6 +442,13 @@ class GarbageCollector:
                     f"referenced by PROVENANCE from capsule(s): {', '.join(ids)}"
                 )
             to_archive = []
+        elif cascade == "archive_transitive":
+            reachable = self._repository.provenance_dependents_transitive(capsule_id)
+            to_archive = [
+                dep
+                for dep in reachable
+                if dep.content_status is not ContentStatus.ARCHIVED
+            ]
         elif cascade == "dangling":
             live = [
                 dep
@@ -489,6 +510,10 @@ class GarbageCollector:
             if cascade == "archive":
                 # every direct dependent is archived after the cascade: drop stale entries
                 for dep in dependents:
+                    self._prefetch_cache.invalidate(dep.capsule_id)
+            elif cascade == "archive_transitive":
+                # every reachable dependent (archived on the path included) may be cached
+                for dep in reachable:
                     self._prefetch_cache.invalidate(dep.capsule_id)
         if archived_ids:
             _log.info(

@@ -32,7 +32,8 @@ from capsule_memory.logging import configure_logging
 gc_app = typer.Typer(
     add_completion=False,
     help="Content-status GC: capsules and adapters (TTL active->stale, explicit "
-    "archive/restore) and checked delete-capsule (dangling/archive/strict cascade).",
+    "archive/restore) and checked delete-capsule "
+    "(dangling/archive/archive_transitive/strict cascade).",
     no_args_is_help=True,
 )
 
@@ -42,6 +43,7 @@ class CascadeChoice(StrEnum):
 
     DANGLING = "dangling"
     ARCHIVE = "archive"
+    ARCHIVE_TRANSITIVE = "archive_transitive"
     STRICT = "strict"
 
 
@@ -161,11 +163,13 @@ def delete_capsule(
         CascadeChoice.DANGLING,
         "--cascade",
         help="PROVENANCE cascade: dangling (block on live dependents), archive "
-        "(archive active/stale dependents, then delete), strict (block on any dependent).",
+        "(archive direct active/stale dependents, then delete), archive_transitive "
+        "(archive all reachable active/stale dependents, then delete), strict "
+        "(block on any live reachable dependent).",
     ),
     data_dir: Path | None = data_dir_option(),
 ) -> None:
-    """Delete a capsule; --cascade controls what happens to direct PROVENANCE dependents."""
+    """Delete a capsule; --cascade controls what happens to PROVENANCE dependents."""
     settings = settings_for(data_dir)
     configure_logging(level=settings.log_level, json=settings.log_json)
     with SqliteIndexRepository.from_settings(settings) as repository:
@@ -187,6 +191,14 @@ def delete_capsule(
             )
         else:
             typer.echo("cascade archive: no direct dependents archived")
+    elif cascade is CascadeChoice.ARCHIVE_TRANSITIVE:
+        if archived:
+            typer.echo(
+                f"cascade archive_transitive: archived {len(archived)} transitive "
+                f"dependent(s): {', '.join(str(item) for item in archived)}"
+            )
+        else:
+            typer.echo("cascade archive_transitive: no transitive dependents archived")
 
 
 # --- adapters (Phase 4) --------------------------------------------------------------------
