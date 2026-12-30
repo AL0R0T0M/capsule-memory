@@ -2,12 +2,12 @@
 
 **English** | [Русский](README.ru.md)
 
-Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.9.0 (prototype closed).
+Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.10.0 (prototype closed).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.73%](https://img.shields.io/badge/coverage-96.73%25-brightgreen.svg)](#status-prototype-closed)
+[![Coverage: 96.76%](https://img.shields.io/badge/coverage-96.76%25-brightgreen.svg)](#status-prototype-closed)
 
 > Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
 > a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
@@ -110,6 +110,16 @@ routing, KV checkpoints, prefetch, GC, cascading delete and isolated Phase 6 blo
    from `config/outcome_anchors.yaml`; `outcome_signal_source` reports which path fired.
 
 Every section has a detailed counterpart in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Compact artifacts (float16)
+
+ADPT and KVPT artifacts default to `float32`; set `adapter_dtype="float16"` /
+`kv_dtype="float16"` in `Settings` (or pass `--dtype float16` to `adapter create` /
+`kv create`) to store matrices as IEEE 754 binary16 — about 2× smaller uncompressed
+payloads at the cost of precision. Fake SHAKE values are quantized to the target dtype;
+`content_hash` covers raw packed bytes; format versions stay 1, `float32` remains the
+default and existing float32 artifacts stay readable; `bfloat16` is not supported yet
+(`TODO(Post-prototype)`).
 
 ### Example: what one turn does
 
@@ -231,21 +241,23 @@ two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
 
 ## Status: prototype closed
 
-Capsule Memory is a **closed reference prototype** (v0.9.0), not a production deployment.
+Capsule Memory is a **closed reference prototype** (v0.10.0), not a production deployment.
 
 * **6 phases** — capsule format/index/cache, NSI/GC/provenance, LoRA bank/agents, KV
   checkpoints/prefetch, semantic adapter routing/cascades, transitive strict/rebuild/outcome
   detector.
 * **Post-prototype 0.9.0** — opt-in `delete_capsule(cascade="archive_transitive")` for
   transitive archiving of reachable `active`/`stale` dependents (issue #3).
-* **1047 tests passed, 1 skipped, 7 slow tests deselected** in the CI baseline (optional
+* **Post-prototype 0.10.0** — optional `float16` dtype for ADPT/KVPT artifacts
+  (`adapter_dtype`/`kv_dtype`, CLI `--dtype`; issue #2).
+* **1081 tests passed, 1 skipped, 7 slow tests deselected** in the CI baseline (optional
   `fastembed` and `hnswlib` extras are not installed; slow real-model tests run with
   `uv run pytest -m slow` after `uv sync --extra fastembed`).
-* **96.73% coverage** (branch coverage; gate is 80%).
+* **96.76% coverage** (branch coverage; gate is 80%).
 * **57 source files under `mypy --strict`**, plus `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
-* **Version 0.9.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
+* **Version 0.10.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's NOT done (honest)
 
@@ -273,7 +285,7 @@ Full design, formats, invariants, diagrams and the `TODO(Post-prototype)` table:
   formats; preserved from the earlier root README);
 * [docs/PHASES.md](docs/PHASES.md) — how the design evolved through Phases 1–6,
   breaking changes, rejected ideas;
-* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.9.0`.
+* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.10.0`.
 
 Main sections of the architecture document:
 

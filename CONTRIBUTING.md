@@ -2,7 +2,7 @@
 
 **English** | [Русский](CONTRIBUTING.ru.md)
 
-Thanks for taking a look. Capsule Memory is a closed reference prototype (v0.9.0): the
+Thanks for taking a look. Capsule Memory is a closed reference prototype (v0.10.0): the
 architecture and the tested reference implementation are complete for what this repository
 set out to prove. Contributions are still welcome — especially bug reports, test coverage
 for edge cases, documentation fixes and well-scoped post-prototype additions listed below.
@@ -58,7 +58,6 @@ claim one before starting a large PR.
 | Issue | Area / where | Size | What success looks like |
 |---|---|---|---|
 | Real embedding model test matrix | `core/embedding.py`, `tests/unit/embedding/` | Small–Medium | parametrized tests for a second `fastembed_model`, documented via `Settings.fastembed_model`; no new mandatory dependency |
-| Adapter `dtype` `float16` support | `core/adapter.py`, `format/adapter.py` | Medium | format round-trip and validation tests; deterministic fake values; docs updated |
 | Background GC command/service | `gc/gc.py`, `cli/gc.py` | Medium | optional scheduled run with injectable clock, no change to explicit `gc run` semantics |
 | `kv_checkpoint_ref` in capsule format v2 | `format/`, `core/kv_checkpoint.py` | Medium | new format version with backward-compatible v1 reader; index link unchanged |
 | HTTP API around `TurnExecutor` | new module | Medium | thin optional layer using public APIs, no change to core prototype defaults |

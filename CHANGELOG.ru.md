@@ -9,6 +9,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Даты релизов: `2026-12-28` для 0.6.0 (первый публичный релиз); более ранние фазы помечены
 `TBD`, так как исторические даты не сохранились.
 
+## [0.10.0] - 2026-XX-XX
+
+Closes #2: опциональный `float16` для артефактов адаптеров (ADPT) и KV-чекпоинтов (KVPT).
+
+### Added
+
+- `AdapterDtype.FLOAT16` и `KvCheckpointDtype.FLOAT16` (`"float16"`; IEEE 754 binary16,
+  little-endian через `struct` `'e'`, упаковка/распаковка блоками по 2048 элементов).
+  Дефолт остаётся `float32`; неподдерживаемые значения (`bfloat16`, `int8`, `float64`, пустая
+  строка, ...) дают `ValueError` (декодирование меты оборачивает в `CorruptDataError`).
+  `bfloat16` — `TODO(Post-prototype)`.
+- Генерация fake-значений квантует в целевой dtype: `generate_lora_matrices` и
+  `generate_fake_kv_layer` (новый keyword `dtype`) дают binary16-точные значения для
+  float16; явные матрицы/слои коэрцируются в dtype модели; конечные значения вне диапазона
+  float16 дают `ValueError` (без clamp). Seed SHAKE для KV не включает `dtype`, поэтому
+  float32-значения байт-в-байт прежние.
+- Версия формата ADPT/KVPT остаётся 1: `dtype` хранится в META; `uncompressed_len` в
+  `CHUNK_TABLE` — `elements * 4` (float32) или `elements * 2` (float16); CRC32 по-прежнему
+  покрывает сжатый фрейм. Частичное чтение `read_chunk`/`read_layer` возвращает/распаковывает
+  целевой dtype (ширина сырых байт соответствует dtype).
+- JSON `content_hash` уже включал `dtype`; теперь хешируются сырые упакованные байты в
+  целевом dtype. `read_all()` сверяет `content_hash` с сырыми распакованными байтами
+  чанков/слоёв **до** распаковки в матрицы (расхождение/повреждение сырых байт →
+  `CorruptDataError`; частичное чтение других фреймов работает). Float32-артефакты и
+  content_hash не изменились.
+- `Settings.adapter_dtype` / `Settings.kv_dtype` принимают `"float32"` / `"float16"`
+  (дефолты остаются `float32`; env override `CAPSULE_MEMORY_ADAPTER_DTYPE` /
+  `CAPSULE_MEMORY_KV_DTYPE` работает; Pydantic отклоняет неподдерживаемые значения).
+- `AdapterBank.create(..., dtype=None)` / `KvCheckpointBank.create(..., dtype=None)`:
+  `None` использует дефолт из Settings, явные `float32`/`float16` переопределяют; валидация
+  до записи (невалидный dtype не оставляет артефакт/строку/ссылку). `AdapterBank` проверяет
+  `default_dtype` в конструкторе; `adapters.dtype` хранит `"float32"`/`"float16"`
+  (защитная валидация в `SqliteStore.insert_adapter`; миграции нет; dtype KV только в мете
+  `.kvpt`).
+- CLI: опциональный `--dtype float32|float16` у `adapter create` и `kv create` (дефолт из
+  Settings; неверное значение отклоняется Typer-enum с кодом 2); вывод `adapter create`
+  заканчивается `dtype=...`; `adapter show` и `kv show`/`kv create` печатают `dtype`
+  (существующие дефолты не меняются).
+- `cache.prefetch_cache.estimate_prefetched_size` учитывает dtype для KV-чекпоинтов
+  (2 B/элемент для float16, 4 B для float32 + 256 B метаданных); float32/demo-числа не
+  изменились.
+- Тесты: float16-генерация/коэрцирование/переполнение/хеш/pack-unpack и hardcoded
+  float32-регрессии content_hash в `test_adapter_core.py`/`test_kv_core.py`;
+  round-trip writer/reader, ширины `uncompressed_len`, частичное чтение, CRC и raw-hash до
+  распаковки в `test_adapter_format.py`/`test_kv_format.py`; Hypothesis-стратегии рисуют оба
+  dtype; банки/индекс (round-trip/валидация float16), CLI (`--dtype float16`, show,
+  невалидный enum → exit 2, env-дефолт), размер `PrefetchCache` и валидация/override
+  Settings.
+- Документация EN + RU: раздел README «Компактные артефакты (float16)»; ARCHITECTURE
+  (ADPT/KVPT, домен, банки, CLI, PrefetchCache, Settings, тесты); строка
+  `TODO(Post-prototype)` теперь только для `bfloat16`; из CONTRIBUTING удалена задача про
+  float16.
+
+### Changed
+
+- Версия пакета поднята до `0.10.0` (`pyproject.toml`, `capsule_memory.__version__`,
+  `uv.lock`); статус-метрики README обновлены по фактическому прогону (1081 non-slow passed,
+  1 skipped, 7 slow deselected, покрытие 96.76%).
+- Breaking-изменений нет: дефолт `float32`, версии форматов ADPT/KVPT остаются 1, старые
+  float32-артефакты читаются и байт-в-байт совместимы; demo-числа не изменились.
+
 ## [0.9.0] - 2026-XX-XX
 
 Closes #3: opt-in транзитивный каскад архивации для `delete_capsule`.

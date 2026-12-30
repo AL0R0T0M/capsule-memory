@@ -10,6 +10,64 @@ Release dates: `2026-12-28` for 0.6.0 (initial public release); earlier phases a
 `TBD` because their historical dates were not preserved. See [CHANGELOG.ru.md](CHANGELOG.ru.md)
 for the Russian version.
 
+## [0.10.0] - 2026-XX-XX
+
+Closes #2: optional `float16` dtype for adapter (ADPT) and KV checkpoint (KVPT) artifacts.
+
+### Added
+
+- `AdapterDtype.FLOAT16` and `KvCheckpointDtype.FLOAT16` (`"float16"`; IEEE 754 binary16,
+  little-endian via `struct` `'e'`, packed/unpacked in bounded blocks of 2048 elements).
+  `float32` remains the default; unsupported values (`bfloat16`, `int8`, `float64`, empty
+  string, ...) raise `ValueError` (meta decoding wraps them in `CorruptDataError`).
+  `bfloat16` is a `TODO(Post-prototype)`.
+- Fake-value generation quantizes to the target dtype: `generate_lora_matrices` and
+  `generate_fake_kv_layer` (new keyword `dtype`) produce binary16-exact values for float16;
+  explicit matrices/layers are coerced to the model dtype; finite values outside the float16
+  range raise `ValueError` (no clamping). The KV SHAKE seed does not include `dtype`, so
+  float32 values are byte-for-byte unchanged.
+- ADPT/KVPT format version stays 1: `dtype` is stored in META; `uncompressed_len` in
+  `CHUNK_TABLE` is `elements * 4` (float32) or `elements * 2` (float16); CRC32 still covers
+  the compressed frame. `read_chunk`/`read_layer` partial reads return/unpack the target
+  dtype (raw bytes width matches dtype).
+- `content_hash` JSON already included `dtype`; it now hashes the raw packed bytes in the
+  target dtype. `read_all()` verifies `content_hash` against the raw decompressed chunk/layer
+  bytes **before** unpacking into matrices (mismatch/raw corruption → `CorruptDataError`;
+  partial reads of other frames still work). Float32 artifacts/content hashes are unchanged.
+- `Settings.adapter_dtype` / `Settings.kv_dtype` accept `"float32"` / `"float16"` (defaults
+  stay `float32`; env overrides `CAPSULE_MEMORY_ADAPTER_DTYPE` / `CAPSULE_MEMORY_KV_DTYPE`
+  work; Pydantic rejects unsupported values).
+- `AdapterBank.create(..., dtype=None)` / `KvCheckpointBank.create(..., dtype=None)`:
+  `None` uses the Settings default, explicit `float32`/`float16` overrides; validation runs
+  before writing (invalid dtype leaves no artifact/row/index link). `AdapterBank` validates
+  `default_dtype` in its constructor; adapters index `dtype` stores `"float32"`/`"float16"`
+  (defensive validation in `SqliteStore.insert_adapter`; no schema migration; KV dtype stays
+  in `.kvpt` meta only).
+- CLI: optional `--dtype float32|float16` for `adapter create` and `kv create` (default from
+  Settings; invalid values are rejected by the Typer enum with exit code 2);
+  `adapter create` output ends with `dtype=...`; `adapter show` and `kv show`/`kv create`
+  print `dtype` (existing defaults unchanged).
+- `cache.prefetch_cache.estimate_prefetched_size` is dtype-aware for KV checkpoints
+  (2 B/element for float16, 4 B for float32 + 256 B metadata); float32/demo numbers unchanged.
+- Tests: float16 core generation/coercion/overflow/hash/pack-unpack and hardcoded float32
+  content-hash regressions in `test_adapter_core.py`/`test_kv_core.py`; float16
+  writer/reader round-trip, `uncompressed_len` widths, partial reads, CRC and
+  raw-hash-before-unpack in `test_adapter_format.py`/`test_kv_format.py`; Hypothesis
+  strategies draw both dtypes; banks/index (float16 round-trip/validation), CLI (`--dtype
+  float16`, show, invalid enum exit 2, env default), `PrefetchCache` size and Settings
+  validation/env override.
+- Docs EN + RU: README "Compact artifacts (float16)" section; ARCHITECTURE ADPT/KVPT,
+  domain, banks, CLI, PrefetchCache, Settings and test sections; `TODO(Post-prototype)` row
+  now only for `bfloat16`; CONTRIBUTING good-first-issue for float16 removed.
+
+### Changed
+
+- Package version bumped to `0.10.0` (`pyproject.toml`, `capsule_memory.__version__`,
+  `uv.lock`); README status metrics updated to the actual run (1081 non-slow passed,
+  1 skipped, 7 slow deselected, 96.76% coverage).
+- No breaking changes: float32 stays the default, ADPT/KVPT format versions stay 1, existing
+  float32 artifacts remain readable and byte-for-byte compatible; demo numbers are unchanged.
+
 ## [0.9.0] - 2026-XX-XX
 
 Closes #3: opt-in transitive archive cascade for `delete_capsule`.
