@@ -6,8 +6,13 @@ survives into a phase with a real model. Only the *values* are fake: they are ge
 deterministically from a hash of the adapter specification (same spec -> same matrices and
 content hash; ``adapter_id`` and ``created_at`` are not part of the seed).
 
-TODO(Post-prototype): real training / real LoRA weights and real matrix composition; extra
-dtypes (float16/bfloat16) besides float32.
+``dtype`` is ``float32`` (LE, default) or ``float16`` (IEEE 754 binary16, LE via ``struct``
+``'e'``); values are quantized to the target dtype at generation/coercion time so in-memory
+matrices match the on-disk bytes exactly. Float32 artifacts remain byte-for-byte compatible
+with earlier versions (format version stays 1; the dtype is stored in the META).
+
+TODO(Post-prototype): real training / real LoRA weights and real matrix composition;
+``bfloat16`` dtype besides float32/float16.
 """
 
 from __future__ import annotations
@@ -29,15 +34,26 @@ Matrix = tuple[tuple[float, ...], ...]
 _HASH_LEN = 64
 _HEX_LOWER = frozenset("0123456789abcdef")
 _F32 = struct.Struct("<f")
+_F16 = struct.Struct("<e")
+# Pack/unpack binary16 in bounded blocks so huge matrices never build a giant format string.
+_F16_BLOCK_ELEMENTS = 2048
 
 
 class AdapterDtype(StrEnum):
     """Element type of adapter matrices stored in the ADPT file."""
 
     FLOAT32 = "float32"
+    FLOAT16 = "float16"
 
 
-_DTYPE_ITEM_SIZE: dict[AdapterDtype, int] = {AdapterDtype.FLOAT32: 4}
+_DTYPE_ITEM_SIZE: dict[AdapterDtype, int] = {
+    AdapterDtype.FLOAT32: 4,
+    AdapterDtype.FLOAT16: 2,
+}
+_DTYPE_STRUCT: dict[AdapterDtype, struct.Struct] = {
+    AdapterDtype.FLOAT32: _F32,
+    AdapterDtype.FLOAT16: _F16,
+}
 
 
 # --- validation helpers ------------------------------------------------------------------
@@ -112,14 +128,54 @@ def _require_uuid7(value: object, field: str) -> UUID:
     return value
 
 
-def _to_f32(value: float) -> float:
-    """Round a Python float to the nearest float32 value (exact binary round-trip)."""
-    return float(_F32.unpack(_F32.pack(value))[0])
+def _to_dtype(value: float, dtype: AdapterDtype) -> float:
+    """Round a Python float to the nearest value of ``dtype`` (exact binary round-trip)."""
+    packer = _DTYPE_STRUCT[dtype]
+    try:
+        return float(packer.unpack(packer.pack(value))[0])
+    except (OverflowError, struct.error) as exc:
+        raise ValueError(
+            f"value {value!r} is not representable in {dtype.value}"
+        ) from exc
+
+
+def _pack_values(values: list[float], dtype: AdapterDtype) -> bytes:
+    """Pack flat values as little-endian ``dtype`` bytes (float16 in bounded blocks)."""
+    count = len(values)
+    if dtype is AdapterDtype.FLOAT32:
+        return struct.pack(f"<{count}f", *values)
+    parts: list[bytes] = []
+    for start in range(0, count, _F16_BLOCK_ELEMENTS):
+        block = values[start : start + _F16_BLOCK_ELEMENTS]
+        try:
+            parts.append(struct.pack(f"<{len(block)}e", *block))
+        except (OverflowError, struct.error) as exc:
+            raise ValueError(
+                "matrix values are not representable in float16"
+            ) from exc
+    return b"".join(parts)
+
+
+def _unpack_values(raw: bytes, count: int, dtype: AdapterDtype) -> list[float]:
+    """Unpack little-endian ``dtype`` bytes into flat floats (float16 in bounded blocks)."""
+    if dtype is AdapterDtype.FLOAT32:
+        return list(struct.unpack(f"<{count}f", raw))
+    values: list[float] = []
+    block_bytes = _F16_BLOCK_ELEMENTS * _DTYPE_ITEM_SIZE[AdapterDtype.FLOAT16]
+    for start in range(0, len(raw), block_bytes):
+        block = raw[start : start + block_bytes]
+        values.extend(struct.unpack(f"<{len(block) // 2}e", block))
+    return values
 
 
 def _coerce_matrix(
-    value: object, rows: int, cols: int, field: str
+    value: object,
+    rows: int,
+    cols: int,
+    field: str,
+    dtype: AdapterDtype = AdapterDtype.FLOAT32,
 ) -> Matrix:
+    dtype = _require_dtype(dtype)
     if not isinstance(value, list | tuple) or len(value) != rows:
         raise ValueError(f"{field} must have exactly {rows} rows")
     coerced: list[tuple[float, ...]] = []
@@ -133,7 +189,12 @@ def _coerce_matrix(
             number = float(cell)
             if not math.isfinite(number):
                 raise ValueError(f"{field} cells must be finite")
-            cells.append(_to_f32(number))
+            try:
+                cells.append(_to_dtype(number, dtype))
+            except ValueError as exc:
+                raise ValueError(
+                    f"{field} cells must be representable in {dtype.value}"
+                ) from exc
         coerced.append(tuple(cells))
     return tuple(coerced)
 
@@ -205,30 +266,27 @@ def _spec_document(
 
 
 def pack_matrix(matrix: Matrix, dtype: AdapterDtype = AdapterDtype.FLOAT32) -> bytes:
-    """Pack a matrix row-major as little-endian float32 bytes (``dtype`` must be float32)."""
+    """Pack a matrix row-major as little-endian float32/float16 bytes."""
     dtype = _require_dtype(dtype)
-    if dtype is not AdapterDtype.FLOAT32:  # pragma: no cover - only float32 exists for now
-        raise ValueError(f"unsupported adapter dtype: {dtype}")
     flat = [value for row in matrix for value in row]
-    return struct.pack(f"<{len(flat)}f", *flat)
+    return _pack_values(flat, dtype)
 
 
 def unpack_matrix(
     raw: bytes, rows: int, cols: int, dtype: AdapterDtype = AdapterDtype.FLOAT32
 ) -> Matrix:
-    """Unpack ``rows x cols`` little-endian float32 values into a matrix."""
+    """Unpack ``rows x cols`` little-endian float32/float16 values into a matrix."""
     dtype = _require_dtype(dtype)
     expected = rows * cols * _DTYPE_ITEM_SIZE[dtype]
     if len(raw) != expected:
         raise ValueError(f"matrix blob has {len(raw)} bytes, expected {expected}")
-    values = struct.unpack(f"<{rows * cols}f", raw)
+    values = _unpack_values(raw, rows * cols, dtype)
     return tuple(
-        tuple(float(value) for value in values[row * cols : (row + 1) * cols])
-        for row in range(rows)
+        tuple(values[row * cols : (row + 1) * cols]) for row in range(rows)
     )
 
 
-def compute_adapter_content_hash(
+def compute_adapter_content_hash_from_raw(
     *,
     name: str,
     role: str,
@@ -237,15 +295,15 @@ def compute_adapter_content_hash(
     d_model: int,
     target_modules: tuple[str, ...],
     dtype: AdapterDtype,
-    matrix_a: Matrix,
-    matrix_b: Matrix,
+    raw_a: bytes,
+    raw_b: bytes,
 ) -> str:
-    """SHA-256 over the hyperparameters + packed matrices.
+    """SHA-256 over the hyperparameters + already packed raw matrix bytes.
 
-    ``name`` is part of the hash: renaming an adapter changes its content hash (name is part
-    of the artifact identity). ``adapter_id``, ``created_at``, ``agent_ids`` and
-    ``nsi_version`` are not content and are excluded.
+    Used by the reader to verify ``content_hash`` against raw decompressed frames **before**
+    unpacking them into matrices.
     """
+    dtype = _require_dtype(dtype)
     digest = hashlib.sha256()
     digest.update(b"capsule-memory/adapter/v1\0")
     digest.update(
@@ -260,18 +318,52 @@ def compute_adapter_content_hash(
         )
     )
     digest.update(b"\0")
-    digest.update(pack_matrix(matrix_a, dtype))
-    digest.update(pack_matrix(matrix_b, dtype))
+    digest.update(raw_a)
+    digest.update(raw_b)
     return digest.hexdigest()
+
+
+def compute_adapter_content_hash(
+    *,
+    name: str,
+    role: str,
+    rank: int,
+    alpha: float,
+    d_model: int,
+    target_modules: tuple[str, ...],
+    dtype: AdapterDtype,
+    matrix_a: Matrix,
+    matrix_b: Matrix,
+) -> str:
+    """SHA-256 over the hyperparameters + matrices packed in ``dtype``.
+
+    ``name`` is part of the hash: renaming an adapter changes its content hash (name is part
+    of the artifact identity). ``adapter_id``, ``created_at``, ``agent_ids`` and
+    ``nsi_version`` are not content and are excluded.
+    """
+    dtype = _require_dtype(dtype)
+    return compute_adapter_content_hash_from_raw(
+        name=name,
+        role=role,
+        rank=rank,
+        alpha=alpha,
+        d_model=d_model,
+        target_modules=target_modules,
+        dtype=dtype,
+        raw_a=pack_matrix(matrix_a, dtype),
+        raw_b=pack_matrix(matrix_b, dtype),
+    )
 
 
 # --- fake LoRA values --------------------------------------------------------------------
 
 
-def _hash_floats(seed: bytes, count: int, scale: float) -> list[float]:
+def _hash_floats(
+    seed: bytes, count: int, scale: float, dtype: AdapterDtype
+) -> list[float]:
     raw = hashlib.shake_256(seed).digest(count * 4)
     return [
-        _to_f32(((value / 0xFFFFFFFF) * 2.0 - 1.0) * scale)
+        _to_dtype(((value / 0xFFFFFFFF) * 2.0 - 1.0) * scale, dtype)
         for (value,) in struct.iter_unpack("<I", raw)
     ]
 
@@ -288,9 +380,11 @@ def generate_lora_matrices(
 ) -> tuple[Matrix, Matrix]:
     """Deterministic fake LoRA matrices: A (d_model x rank), B (rank x d_model).
 
-    Values are SHAKE-256 derived uniform floats in ``[-scale, +scale]`` quantized to float32
-    (``scale = 1/sqrt(d_model)`` for A and ``1/sqrt(rank)`` for B). Same specification ->
-    same matrices. TODO(Post-prototype): real weights instead of hash values.
+    Values are SHAKE-256 derived uniform floats in ``[-scale, +scale]`` quantized to
+    ``dtype`` (``scale = 1/sqrt(d_model)`` for A and ``1/sqrt(rank)`` for B). Same
+    specification -> same matrices; the spec JSON includes ``dtype``, so float32 and float16
+    artifacts also differ in the generated stream. TODO(Post-prototype): real weights
+    instead of hash values.
     """
     _require_text(name, "name")
     _require_text(role, "role")
@@ -309,10 +403,16 @@ def generate_lora_matrices(
         dtype=dtype,
     )
     a_values = _hash_floats(
-        b"capsule-memory/adapter/v1\0matrices:A\0" + spec, d_model * rank, 1.0 / math.sqrt(d_model)
+        b"capsule-memory/adapter/v1\0matrices:A\0" + spec,
+        d_model * rank,
+        1.0 / math.sqrt(d_model),
+        dtype,
     )
     b_values = _hash_floats(
-        b"capsule-memory/adapter/v1\0matrices:B\0" + spec, rank * d_model, 1.0 / math.sqrt(rank)
+        b"capsule-memory/adapter/v1\0matrices:B\0" + spec,
+        rank * d_model,
+        1.0 / math.sqrt(rank),
+        dtype,
     )
     matrix_a = tuple(
         tuple(a_values[row * rank : (row + 1) * rank]) for row in range(d_model)
@@ -363,12 +463,12 @@ class Adapter:
         objects(
             self,
             "matrix_a",
-            _coerce_matrix(self.matrix_a, self.d_model, self.rank, "matrix_a"),
+            _coerce_matrix(self.matrix_a, self.d_model, self.rank, "matrix_a", self.dtype),
         )
         objects(
             self,
             "matrix_b",
-            _coerce_matrix(self.matrix_b, self.rank, self.d_model, "matrix_b"),
+            _coerce_matrix(self.matrix_b, self.rank, self.d_model, "matrix_b", self.dtype),
         )
 
     @property

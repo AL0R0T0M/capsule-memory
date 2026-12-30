@@ -79,6 +79,14 @@ class AdapterBank:
         modules = tuple(default_target_modules)
         if not modules or any(not item.strip() for item in modules):
             raise ValueError("default_target_modules must be non-empty module names")
+        try:
+            validated_dtype = (
+                default_dtype
+                if isinstance(default_dtype, AdapterDtype)
+                else AdapterDtype(default_dtype)
+            )
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"unsupported adapter dtype: {default_dtype!r}") from exc
         self._repository = repository
         self._adapters_dir = adapters_dir
         self._writer = writer
@@ -89,7 +97,7 @@ class AdapterBank:
         self._default_alpha = float(default_alpha)
         self._default_d_model = default_d_model
         self._default_target_modules = modules
-        self._default_dtype = default_dtype
+        self._default_dtype = validated_dtype
 
     @classmethod
     def from_settings(

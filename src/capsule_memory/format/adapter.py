@@ -10,8 +10,13 @@ Layout (little-endian)::
     CHUNK_TABLE   count:u32 + count × 24 B entry ``"<IQIII"``:
                   chunk_id u32 (0 = A, 1 = B) · data_offset u64 (absolute) ·
                   comp_len u32 · uncomp_len u32 · checksum u32 (CRC32 of the chunk frame)
-    A_FRAME       zstd(A: d_model × rank, float32 LE row-major), separate frame
-    B_FRAME       zstd(B: rank × d_model, float32 LE row-major), separate frame
+    A_FRAME       zstd(A: d_model × rank, float32/float16 LE row-major), separate frame
+    B_FRAME       zstd(B: rank × d_model, float32/float16 LE row-major), separate frame
+
+The element width comes from ``AdapterMeta.dtype`` (stored in META, version stays 1):
+``uncompressed_len`` is ``elements * 4`` for float32 and ``elements * 2`` for float16.
+Integrity is per section (CRC32 of each compressed frame); ``read_all`` additionally
+verifies ``content_hash`` against the raw decompressed frame bytes before unpacking.
 
 The chunk table precedes the data (as in the capsule format), so ``read_chunk(path,
 chunk_id)`` needs the header, the table and exactly one chunk frame — the other frame and
@@ -39,6 +44,7 @@ from capsule_memory.core.adapter import (
     Adapter,
     AdapterDtype,
     AdapterMeta,
+    compute_adapter_content_hash_from_raw,
     pack_matrix,
     unpack_matrix,
 )
@@ -494,10 +500,12 @@ class AdapterReader:
             return self._read_table_fd(fd, header)
 
     def read_chunk(self, path: Path, chunk_id: int) -> bytes:
-        """Read one chunk: returns its *uncompressed* raw matrix bytes (float32 LE).
+        """Read one chunk: returns its *uncompressed* raw matrix bytes in META's dtype.
 
-        Only the header, the chunk table and the requested chunk frame are read; META
-        and the other chunk frame are never read or decompressed.
+        Float32 LE or float16 LE row-major, depending on ``AdapterMeta.dtype`` (the chunk
+        table's ``uncompressed_len`` reflects the width). Only the header, the chunk table
+        and the requested chunk frame are read; META and the other chunk frame are never
+        read or decompressed.
         """
         with open_fd(path) as fd:
             header = self._read_header_fd(fd)
@@ -508,7 +516,11 @@ class AdapterReader:
         raise ChunkNotFoundError(f"chunk {chunk_id} not found in {path.name}")
 
     def read_all(self, path: Path) -> Adapter:
-        """Read the whole adapter and verify ``content_hash`` against the matrices."""
+        """Read the whole adapter and verify ``content_hash`` against the raw frames.
+
+        The hash is checked on the raw decompressed bytes (exact bytes on disk, in
+        ``meta.dtype``) before unpacking them into matrices.
+        """
         with open_fd(path) as fd:
             header = self._read_header_fd(fd)
             meta = self._read_meta_fd(fd, header)
@@ -520,10 +532,23 @@ class AdapterReader:
                 )
             raw_a = self._read_chunk_fd(fd, header, entries[ADAPTER_CHUNK_A])
             raw_b = self._read_chunk_fd(fd, header, entries[ADAPTER_CHUNK_B])
+        expected_hash = compute_adapter_content_hash_from_raw(
+            name=meta.name,
+            role=meta.role,
+            rank=meta.rank,
+            alpha=meta.alpha,
+            d_model=meta.d_model,
+            target_modules=meta.target_modules,
+            dtype=meta.dtype,
+            raw_a=raw_a,
+            raw_b=raw_b,
+        )
+        if expected_hash != meta.content_hash:
+            raise CorruptDataError("content_hash mismatch between META and adapter matrices")
         try:
             matrix_a = unpack_matrix(raw_a, meta.d_model, meta.rank, meta.dtype)
             matrix_b = unpack_matrix(raw_b, meta.rank, meta.d_model, meta.dtype)
-            adapter = Adapter(
+            return Adapter(
                 adapter_id=meta.adapter_id,
                 name=meta.name,
                 role=meta.role,
@@ -540,7 +565,4 @@ class AdapterReader:
             )
         except ValueError as exc:
             raise CorruptDataError(f"invalid adapter content: {exc}") from exc
-        if adapter.content_hash != meta.content_hash:
-            raise CorruptDataError("content_hash mismatch between META and adapter matrices")
-        return adapter
 

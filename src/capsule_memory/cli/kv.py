@@ -19,6 +19,7 @@ from capsule_memory.cli.common import (
     resolve_capsule_id,
     settings_for,
 )
+from capsule_memory.core.kv_checkpoint import KvCheckpointDtype
 from capsule_memory.format.header import FormatError
 from capsule_memory.format.kv_checkpoint import KvCheckpointReader
 from capsule_memory.format.reader import CapsuleReader
@@ -43,6 +44,11 @@ kv_app = typer.Typer(
 def create(
     capsule_id: str = typer.Argument(..., help="Capsule UUID or a unique prefix of it"),
     chunk_id: int = typer.Argument(..., help="Chunk id inside the capsule"),
+    dtype: KvCheckpointDtype | None = typer.Option(
+        None,
+        "--dtype",
+        help="Element type of layer matrices: float32 or float16 (default from settings).",
+    ),
     data_dir: Path | None = data_dir_option(),
 ) -> None:
     """Create a fake KV checkpoint for one chunk (writes .kvpt + links the chunk)."""
@@ -73,7 +79,9 @@ def create(
             fail(f"chunk {chunk_id} not found in capsule {resolved} (chunks: {available})")
         assert entry is not None
         try:
-            checkpoint = bank.create(resolved, chunk_id, entry.token_range)
+            checkpoint = bank.create(
+                resolved, chunk_id, entry.token_range, dtype=dtype
+            )
         except (KvCheckpointBankError, FormatError, OSError, ValueError) as exc:
             fail(str(exc))
         path = bank.path_for(resolved, chunk_id)

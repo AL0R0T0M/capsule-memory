@@ -18,6 +18,7 @@ from capsule_memory.cli.common import (
     resolve_adapter_id,
     settings_for,
 )
+from capsule_memory.core.adapter import AdapterDtype
 from capsule_memory.format.adapter import AdapterReader
 from capsule_memory.format.header import FormatError
 from capsule_memory.index.repository import SqliteIndexRepository
@@ -62,6 +63,11 @@ def create(
     target_module: list[str] = typer.Option(
         [], "--target-module", help="Target module (repeatable; default from settings)"
     ),
+    dtype: AdapterDtype | None = typer.Option(
+        None,
+        "--dtype",
+        help="Element type of adapter matrices: float32 or float16 (default from settings).",
+    ),
     data_dir: Path | None = data_dir_option(),
 ) -> None:
     """Create an adapter artifact + index row (+ AGENT_USES edges for --agent)."""
@@ -78,6 +84,7 @@ def create(
                 alpha=alpha,
                 d_model=d_model,
                 target_modules=tuple(target_module) if target_module else None,
+                dtype=dtype,
                 now=datetime.now(UTC),
             )
         except (AdapterBankError, NsiError, ValueError) as exc:
@@ -88,7 +95,8 @@ def create(
         f"created adapter {adapter.adapter_id}: name={adapter.name} role={adapter.role} "
         f"rank={adapter.rank} alpha={adapter.alpha:g} d_model={adapter.d_model} "
         f"target_modules={','.join(adapter.target_modules)} "
-        f"agents={','.join(agents) or '—'} nsi_version={adapter.nsi_version}"
+        f"agents={','.join(agents) or '—'} nsi_version={adapter.nsi_version} "
+        f"dtype={adapter.dtype.value}"
     )
     typer.echo(f"file: {path} ({path.stat().st_size} B)")
 
