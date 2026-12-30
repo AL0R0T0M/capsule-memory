@@ -55,23 +55,19 @@ uv run pytest -m slow
 
 ## Good first issues
 
-Полное обоснование каждого отложенного пункта — в таблице `TODO(Post-prototype)` в
-[docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md). Это удобные точки входа; откройте issue
-и заявите о задаче до начала большого PR.
+Полное обоснование каждого отложенного пункта и полный список issues — в таблице
+`TODO(Post-prototype)` в [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md). Откройте или
+заявите issue до начала большого PR.
 
-| Задача | Область / где | Размер | Критерий готовности |
-|---|---|---|---|
-| Матрица тестов с реальной embedding-моделью | `core/embedding.py`, `tests/unit/embedding/` | Small–Medium | параметризованные тесты второй `fastembed_model`, документировано через `Settings.fastembed_model`; новых обязательных зависимостей нет |
-| Фоновая команда/сервис GC | `gc/gc.py`, `cli/gc.py` | Medium | опциональный запуск по расписанию с инъектируемыми часами, семантика явного `gc run` не меняется |
-| `kv_checkpoint_ref` в формате капсулы v2 | `format/`, `core/kv_checkpoint.py` | Medium | новая версия формата с обратно совместимым чтением v1; связь через индекс не меняется |
-| HTTP API вокруг `TurnExecutor` | новый модуль | Medium | тонкий опциональный слой на публичных API, дефолты ядра не меняются |
-| Реальный сигнал внимания для `attention_ema` | `cache/eviction.py`, `runtime/executor.py` | Hard | инъектируемый провайдер внимания; детерминированный fallback сохранён; тесты кэша |
-| Семантический детектор границ капсулы | `buffer/sliding.py`, `runtime/executor.py` | Hard | opt-in политика границ с детерминированными тестами; порог токенов остаётся дефолтом |
-| Ассистент автокластеризации НСИ | `nsi/`, `scripts/` | Hard | проверяемые предложения, проходящие через обычные merge/redirects `NsiStore`; НСИ остаётся append-only |
+| Issue | Метки | Область / где | Размер | Критерий готовности |
+|---|---|---|---|---|
+| [#19](https://github.com/AL0R0T0M/capsule-memory/issues/19) — добавить `bfloat16` для ADPT/KVPT | `enhancement`, `good first issue` | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*`, `cli/*` | Small–Medium | `bfloat16` работает end-to-end для обоих форматов; байты float32/float16 не меняются; тесты + доки |
+| [#20](https://github.com/AL0R0T0M/capsule-memory/issues/20) — опциональный `llama_cpp` LLM-бэкенд | `enhancement`, `help wanted` | `core/llm.py`, `runtime/llm*.py`, `config.py`, опциональный extra | Medium–Hard | opt-in бэкенд за опциональным extra; интеграция с `LLMBackend`/`TurnExecutor`; fake-дефолт не меняется; mock + slow-тесты |
+| [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — выделить standalone core-библиотеку | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | core-пакет с минимальными зависимостями и документированным API, обратно совместимые импорты `capsule_memory`, тесты границ импорта |
+| [#22](https://github.com/AL0R0T0M/capsule-memory/issues/22) — бенчмарк A/B/C | `research`, `benchmark`, `help wanted` | `benchmarks/`, `docs/BENCHMARK*.md` | Medium–Hard | воспроизводимый harness на 20+ задач, честные методология/результаты, mock-тесты в CI, без необоснованных заявлений |
 
-Не планируется в этом репозитории: шифрование, JWT-паспорта, MoE, распределённое
-развёртывание (Postgres/Redis/Celery/Kafka), реальные KV/LoRA-веса — см. отвергнутые идеи в
-[docs/PHASES.ru.md](docs/PHASES.ru.md).
+Research/hard-пункты (#13–#18) перечислены в таблице `TODO(Post-prototype)` и не являются
+good first issues.
 
 ## Процесс работы
 
