@@ -4,19 +4,21 @@
 
 Капсульная память для контекста LLM: индексируемые артефакты с provenance, графовый
 индекс, НСИ, GC, банк LoRA-адаптеров, KV-чекпоинты, prefetch. Референсный прототип,
-v0.10.0 (прототип закрыт).
+v0.11.0 (прототип закрыт).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.76%](https://img.shields.io/badge/coverage-96.76%25-brightgreen.svg)](#статус-прототип-закрыт)
+[![Coverage: 96.77%](https://img.shields.io/badge/coverage-96.77%25-brightgreen.svg)](#статус-прототип-закрыт)
 
 > Референсный прототип капсульной памяти для LLM: бинарные капсулы на диске, графовый
 > индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
 > LoRA-адаптеров, KV-чекпоинты, фоновый prefetch, семантический роутинг адаптеров и
-> семантический outcome-детектор. Реального инференса LLM в этом репозитории нет
-> (`FakeEncoder` детерминирован); вклад проекта — архитектура, форматы файлов, правила
-> жизненного цикла и протестированная референсная реализация.
+> семантический outcome-детектор. Генератор ответов по умолчанию — детерминированный
+> `FakeLLMBackend` (модель не нужна); в 0.11.0 поддерживается opt-in реальная локальная
+> LLM через Ollama (`llm_backend="ollama"`). Hash-токены/эмбеддинги, KV-чекпоинты и
+> LoRA-адаптеры остаются детерминированными mock-слоями; вклад проекта — архитектура,
+> форматы файлов, правила жизненного цикла и протестированная референсная реализация.
 
 ## Проблема
 
@@ -200,6 +202,38 @@ uv run python scripts/check_multilingual_fastembed.py
   альтернативы: `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` (768
   размерностей, ~1 ГБ) и `intfloat/multilingual-e5-large` (1024, ~2.24 ГБ, нужны префиксы).
 
+## Реальная локальная LLM (Ollama)
+
+`llm_backend="fake"` остаётся дефолтом: детерминированный `FakeLLMBackend` не требует модели
+и сети, демо и тесты не меняются. Для реальных локальных ответов установите
+[Ollama](https://ollama.com/), скачайте модель и выберите HTTP-бэкенд (stdlib `urllib`, без
+новых Python-зависимостей):
+
+```bash
+ollama pull qwen2.5:1.5b-instruct
+export CAPSULE_MEMORY_LLM_BACKEND=ollama
+export CAPSULE_MEMORY_LLM_MODEL=qwen2.5:1.5b-instruct
+uv run python -m capsule_memory.cli llm status
+uv run python -m capsule_memory.cli llm generate "Объясни capsule memory одним предложением."
+```
+
+В PowerShell используйте `$env:CAPSULE_MEMORY_LLM_BACKEND = "ollama"` и т.д. или
+`Settings(llm_backend="ollama", llm_model=...)`. Настройки: `llm_backend` (`fake` | `ollama`),
+`llm_model` (`qwen2.5:1.5b-instruct` по умолчанию), `llm_base_url`
+(`http://localhost:11434`), `llm_n_ctx` (4096), `llm_max_tokens` (512), `llm_temperature`
+(0.0, диапазон 0–2), `llm_timeout_seconds` (60). Для 8 ГБ VRAM: модели 1.5B–3B комфортны,
+7B Q4 впритык (держите `llm_n_ctx=4096`). `TurnExecutor` передаёт бэкенду человекочитаемую
+историю и ответы найденных капсул; токены в капсулах/чанках остаются **hash**-токенами
+(`FakeEncoder`), поэтому chunk ANN и срезы не затронуты. Имя реальной модели пишется как
+опциональный `llm_model` в META `.capsule`, trace `llm_generated` и логи (для fake
+опускается: fake-капсулы/trace не меняются). Недоступный сервер/модель поднимает
+`LLMUnavailableError` с подсказкой `ollama serve` / `ollama pull <model>` — тихого fallback
+на fake нет. По-прежнему fake/неизменно: KV-чекпоинты (`.kvpt`), прокси `attention_ema`
+(реальное внимание — TODO), веса/композиция LoRA; `llama.cpp`/`transformers` не входят
+(`LLMBackend` расширяемый). Медленные тесты: `uv run pytest -m slow` — Ollama-тесты
+пропускаются с понятной причиной, если сервер/модель недоступны; базовый CI их не запускает
+и не требует установки Ollama.
+
 ## Что интересного (vs RAG / KV-swap / tiered cache)
 
 * **Капсула — одна успешная попытка, а не текстовый чанк.** Она несёт запрос, trace,
@@ -220,9 +254,10 @@ uv run python scripts/check_multilingual_fastembed.py
   эмбеддинги капсул, адаптеров, семантический роутинг и outcome-якоря; hash-пространство
   (`embedding_dim`) — эмбеддинги чанков и выбор срезов, даже при включённом `fastembed`.
   Это обеспечивается репозиторием и проверяется тестами.
-* **Прототип честен о своих границах.** `FakeEncoder` не запускает LLM, адаптеры
-  применяются fake-образом, KV-слои хеш-генерируются, и у каждой отложенной функции есть
-  письменное обоснование в [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
+* **Прототип честен о своих границах.** Дефолтный `FakeLLMBackend` не запускает LLM;
+  opt-in Ollama-бэкенд генерирует реальные ответы, но адаптеры применяются fake-образом,
+  KV-слои хеш-генерируются, и у каждой отложенной функции есть письменное обоснование в
+  [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
 
 ### Инварианты дизайна
 
@@ -246,7 +281,7 @@ uv run python scripts/check_multilingual_fastembed.py
 
 ## Статус: прототип закрыт
 
-Capsule Memory — **закрытый референсный прототип** (v0.10.0), а не production-развёртывание.
+Capsule Memory — **закрытый референсный прототип** (v0.11.0), а не production-развёртывание.
 
 * **6 фаз** — формат капсул/индекс/кэш, НСИ/GC/provenance, банк LoRA/агенты,
   KV-чекпоинты/prefetch, семантический роутинг адаптеров/каскады, транзитивный
@@ -255,14 +290,17 @@ Capsule Memory — **закрытый референсный прототип** 
   транзитивной архивации достижимых `active`/`stale`-зависимых (issue #3).
 * **Пост-прототип 0.10.0** — опциональный `float16` для артефактов ADPT/KVPT
   (`adapter_dtype`/`kv_dtype`, CLI `--dtype`; issue #2).
-* **1081 тестов passed, 1 skipped, 7 slow-тестов deselected** в базовом CI (опциональные
-  extras `fastembed` и `hnswlib` не установлены; медленные real-model тесты запускаются через
-  `uv run pytest -m slow` после `uv sync --extra fastembed`).
-* **Покрытие 96.76%** (branch coverage; порог — 80%).
+* **Пост-прототип 0.11.0** — opt-in генерация ответов реальной локальной LLM через
+  Ollama (`LLMBackend`, `llm_backend="ollama"`, CLI `llm status`/`generate`; дефолт —
+  детерминированный `FakeLLMBackend`; issue #5).
+* **1142 тестов passed, 1 skipped, 9 slow-тестов deselected** в базовом CI (опциональные
+  extras и модели Ollama не требуются; медленные real-model тесты запускаются через
+  `uv run pytest -m slow`; Ollama-тесты пропускаются, если сервер/модель недоступны).
+* **Покрытие 96.77%** (branch coverage; порог — 80%).
 * **57 исходных файлов под `mypy --strict`**, плюс `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
-* **Версия 0.10.0**; история семантического версионирования — в
+* **Версия 0.11.0**; история семантического версионирования — в
   [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
 ## Что НЕ сделано (честно)
@@ -270,8 +308,9 @@ Capsule Memory — **закрытый референсный прототип** 
 Это прототип; следующие пункты осознанно вне его скоупа и помечены `TODO(Post-prototype)`
 (обоснования — в таблице архитектуры):
 
-* реальный инференс LLM (`FakeEncoder` остаётся; нет реального токенизатора/модели/prefill);
-* реальные веса внимания для `attention_ema`; реальные KV-значения (fake-слои SHAKE-256);
+* другие real-LLM бэкенды (`llama.cpp`/`transformers`) и реальный prefill; реальные
+  KV-значения (fake-слои SHAKE-256) и реальное внимание для `attention_ema`; реальный
+  токенизатор для чанков/токенов ANN (hash-токены остаются);
 * реальное обучение/веса LoRA и реальная композиция матриц (только fake-применение);
 * MoE;
 * HTTP/API, Docker, Kubernetes, распределённость, Postgres/Redis/Celery/Kafka;
@@ -292,7 +331,7 @@ Capsule Memory — **закрытый референсный прототип** 
   заметки по фазам, форматы; сохранён из прежнего корневого README, EN);
 * [docs/PHASES.ru.md](docs/PHASES.ru.md) — как дизайн эволюционировал в Фазах 1–6,
   breaking changes, отвергнутые идеи;
-* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.10.0`.
+* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.11.0`.
 
 Основные разделы документа архитектуры:
 
@@ -372,9 +411,11 @@ provenance и правилами жизненного цикла. RAG индек
 ниже). Эмбеддинги чанков и выбор срезов остаются в hash-пространстве by design; см.
 [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
 
-**Почему `FakeEncoder` всё ещё здесь?** Прототип проверяет форматы, жизненный цикл,
-маршрутизацию, кэши и GC без GPU и скачивания модели. Реальный инференс, prefill и
-внимание — явные пункты `TODO(Post-prototype)`.
+**Почему `FakeEncoder` всё ещё здесь?** `FakeEncoder` владеет hash-токенами и
+эмбеддингами чанков/ANN и дефолтной детерминированной моделью (`FakeLLMBackend`), поэтому
+CI, демо и форматам не нужны GPU и скачивание модели. Реальная генерация ответов — opt-in
+через Ollama (`llm_backend="ollama"`, см. «Реальная локальная LLM»); реальные KV
+prefill/внимание и обучение LoRA — явные `TODO(Post-prototype)`.
 
 **Что будет, если сменить `embed_backend` на существующей БД?** Старые векторы
 капсул/чанков не ищутся в новом пространстве, пока вы не выполните

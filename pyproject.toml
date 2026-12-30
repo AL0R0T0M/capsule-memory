@@ -1,6 +1,6 @@
 [project]
 name = "capsule-memory"
-version = "0.10.0"
+version = "0.11.0"
 description = "Final prototype (Phases 1-6) of capsule memory for LLM: binary capsules, SQLite+ANN index, NSI dictionary (groups and agents), GC (capsules, adapters, checked/cascading delete with transitive strict), slice cache, LoRA adapter bank, KV checkpoints, background prefetch, semantic adapter routing (hash or optional fastembed), semantic outcome detector, embedding rebuild CLI, runtime pipeline."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -46,7 +46,7 @@ testpaths = ["tests"]
 addopts = "-ra"
 filterwarnings = ["error"]
 markers = [
-    "slow: optional real fastembed model tests (download ONNX weights; run with `uv run pytest -m slow`)",
+    "slow: optional real-model tests (fastembed ONNX weights and Ollama local LLM; run with `uv run pytest -m slow`)",
 ]
 
 [tool.coverage.run]

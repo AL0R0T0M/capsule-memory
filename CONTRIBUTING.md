@@ -2,7 +2,7 @@
 
 **English** | [Русский](CONTRIBUTING.ru.md)
 
-Thanks for taking a look. Capsule Memory is a closed reference prototype (v0.10.0): the
+Thanks for taking a look. Capsule Memory is a closed reference prototype (v0.11.0): the
 architecture and the tested reference implementation are complete for what this repository
 set out to prove. Contributions are still welcome — especially bug reports, test coverage
 for edge cases, documentation fixes and well-scoped post-prototype additions listed below.
@@ -43,11 +43,14 @@ Optional real-model tests are marked `slow` and are not run by baseline CI:
 uv sync --extra fastembed
 uv run pytest -m slow
 uv run python scripts/check_multilingual_fastembed.py
+# real local LLM slow tests (Ollama; skipped when server/model unavailable)
+ollama pull qwen2.5:1.5b-instruct
+uv run pytest -m slow
 ```
 
-Baseline CI works without optional extras and excludes slow model tests
+Baseline CI works without optional extras/Ollama and excludes slow model tests
 (`pytest -m "not slow"`); `fastembed`/`hnswlib` tests are skipped when those extras are
-missing.
+missing, and Ollama slow tests skip when the server/model is unavailable.
 
 ## Good first issues
 
@@ -64,7 +67,6 @@ claim one before starting a large PR.
 | Real attention signal for `attention_ema` | `cache/eviction.py`, `runtime/executor.py` | Hard | injectable attention provider; deterministic fallback preserved; cache tests |
 | Semantic capsule boundary detector | `buffer/sliding.py`, `runtime/executor.py` | Hard | opt-in boundary policy with deterministic tests; token threshold remains the default |
 | NSI auto-clustering assistant | `nsi/`, `scripts/` | Hard | reviewed suggestions that go through normal `NsiStore` merges/redirects; NSI stays append-only |
-| Real model adapter (`FakeEncoder` replacement) | new package | Hard | keeps `TurnExecutor` public API; deterministic `FakeEncoder` remains the test default |
 
 Not planned for this repository: encryption, JWT passports, MoE, distributed deployment
 (Postgres/Redis/Celery/Kafka), real KV/LoRA weights — see the rejected ideas in

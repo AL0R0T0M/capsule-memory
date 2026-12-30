@@ -9,6 +9,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Даты релизов: `2026-12-28` для 0.6.0 (первый публичный релиз); более ранние фазы помечены
 `TBD`, так как исторические даты не сохранились.
 
+## [0.11.0] - 2026-XX-XX
+
+Closes #5: opt-in генерация ответов реальной локальной LLM через Ollama, дефолт остаётся детерминированным fake.
+
+### Added
+
+- `LLMBackend` Protocol, `LLMUnavailableError` и `FakeLLMBackend` в `core/llm.py`
+  (`backend_name`, `model_name`, `is_available()`, `check_available()`, `generate(query, *,
+  context=(), context_tokens=())`). `FakeEncoder.generate` теперь делегирует в общий
+  `fake_generate`; дефолтные ответы, demo-числа и байты META капсул не изменились.
+- `OllamaBackend` (`runtime/llm_ollama.py`, только stdlib `urllib.request`, без новых
+  обязательных зависимостей): non-streaming `POST /api/generate` с `model`, prompt из истории
+  и текста найденных капсул, `stream: false`, options `temperature`/`num_predict`/`num_ctx`;
+  проверка доступности `GET /api/tags` (сервер доступен и модель есть; поддерживается
+  неявный `:latest`). Ошибки connection/timeout/HTTP/битый JSON/пустой ответ/нет модели
+  поднимают `LLMUnavailableError` с моделью/URL и подсказками `ollama serve` /
+  `ollama pull <model>`; тихого fallback на fake нет. Фабрика
+  `runtime/llm.py::create_llm_backend(settings)`.
+- Настройки (opt-in; существующие дефолты не меняются): `llm_backend` (дефолт `"fake"` |
+  `"ollama"`), `llm_model="qwen2.5:1.5b-instruct"`, `llm_base_url="http://localhost:11434"`,
+  `llm_n_ctx=4096`, `llm_max_tokens=512`, `llm_temperature=0.0` (0–2),
+  `llm_timeout_seconds=60.0`; валидация и env-override через `CAPSULE_MEMORY_*`.
+- Интеграция `TurnExecutor(..., llm_backend=None)`: дефолт `FakeLLMBackend`; real-бэкенды
+  проходят fail-fast `check_available()` в конструкторе (repository закрывается при ошибке),
+  ошибки `generate` пробрасываются без fake-fallback. Real-бэкенд получает человекочитаемый
+  контекст (история + `payload.answer`/`query`/summary найденных капсул) и hash
+  `context_tokens`; `answer_tokens = FakeEncoder.encode(answer)` остаются hash; токены
+  капсул/чанков, chunk ANN и срезы не меняются. Опциональный `Capsule/CapsuleMeta.llm_model`
+  (ключ msgpack пишется только при non-None; старые капсулы декодируют `None`; SQLite-миграции
+  нет), `TraceEvent(kind="llm_generated")` только для real-backend,
+  `TurnOutput.llm_backend` (дефолт `"fake"`) / `TurnOutput.llm_model` (дефолт `None`) и поля
+  `llm_backend`/`llm_model` в логах `turn_completed` / `capsule_created`.
+- CLI `llm status [--data-dir DIR]` (доступность backend/model/base_url; недоступно →
+  `error:` с подсказкой и exit 1, без traceback) и `llm generate TEXT [--data-dir DIR]`
+  (прямой smoke backend'а, работает и с fake).
+- Тесты: `test_llm.py` (Protocol/FakeLLMBackend == FakeEncoder.generate, prompt builder,
+  фабрика), `test_llm_ollama.py` (запрос/options, `/api/tags`, ошибки connection/timeout/
+  HTTP/битый JSON/пустой ответ и подсказки, дефолтный urllib transport, валидация
+  конструктора), `test_llm_meta.py` (`llm_model` round-trip/старые meta/неверные типы и
+  hardcoded байт-в-байт регрессия fake-капсулы), `test_executor_llm.py` (fake-регрессия/
+  trace/мета, mock real backend: ответ/trace/мета/hash-токены/контекст, fail-fast +
+  закрытие repository, без fallback), `test_llm_cli.py` (`llm status`/`llm generate`, env,
+  ошибки, help), тесты валидации/env Settings, slow Ollama-тесты в
+  `tests/integration/test_llm_slow.py` (skip с понятной причиной, если Ollama/модель
+  недоступны); описание маркера `slow` обновлено.
+- Документация EN + RU: раздел README «Реальная локальная LLM (Ollama)» (установка,
+  `ollama pull`, настройки, рекомендации для 8 ГБ VRAM, что остаётся fake, slow-тесты),
+  раздел ARCHITECTURE `LLMBackend`/`OllamaBackend`, обновления pipeline/конструктора/
+  настроек/CLI/тестов и TODO-таблицы (остающиеся real KV, attention, обучение LoRA, другие
+  бэкенды, tokenizer для чанков), удалена строка good-first-issue из CONTRIBUTING и
+  обновлены инструкции slow-тестов.
+
+### Changed
+
+- Версия пакета поднята до `0.11.0` (`pyproject.toml`, `capsule_memory.__version__`,
+  `uv.lock`); статус-метрики README обновлены по фактическому прогону (1142 non-slow passed,
+  1 skipped, 9 slow deselected, покрытие 96.77%).
+- Breaking-изменений нет: `llm_backend="fake"` остаётся дефолтом, существующие настройки/
+  demo-числа/байты fake-капсул/trace не изменились; KVPT, `attention_ema`, веса LoRA и hash
+  токены чанков не затронуты. Бэкенды `llama_cpp`/`transformers` не включены.
+
 ## [0.10.0] - 2026-XX-XX
 
 Closes #2: опциональный `float16` для артефактов адаптеров (ADPT) и KV-чекпоинтов (KVPT).
