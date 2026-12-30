@@ -20,7 +20,7 @@ from capsule_memory.cache.prefetch_cache import (
 )
 from capsule_memory.core.capsule import Capsule, uuid7
 from capsule_memory.core.chunk import TokenRange
-from capsule_memory.core.kv_checkpoint import make_kv_checkpoint
+from capsule_memory.core.kv_checkpoint import KvCheckpointDtype, make_kv_checkpoint
 
 T0 = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
 
@@ -222,6 +222,20 @@ def test_entry_validation_and_size_estimate(
     assert estimate_prefetched_size() == 0
     assert estimate_prefetched_size(capsule=capsule) > 0
     assert estimate_prefetched_size(kv_checkpoints=(checkpoint,)) == 2 * 3 * 4 * 4 + 256
+    checkpoint16 = make_kv_checkpoint(
+        capsule_id=capsule_id,
+        chunk_id=0,
+        token_range=TokenRange(0, 3),
+        created_at=T0,
+        n_layers=2,
+        d_kv=4,
+        dtype=KvCheckpointDtype.FLOAT16,
+    )
+    size32 = estimate_prefetched_size(kv_checkpoints=(checkpoint,))
+    size16 = estimate_prefetched_size(kv_checkpoints=(checkpoint16,))
+    assert size16 == 2 * 3 * 4 * 2 + 256
+    # float16 saves exactly n_layers * n_tokens * d_kv * 2 bytes vs float32
+    assert size32 - size16 == 2 * 3 * 4 * 2
     bigger = make_kv_checkpoint(
         capsule_id=capsule_id,
         chunk_id=0,

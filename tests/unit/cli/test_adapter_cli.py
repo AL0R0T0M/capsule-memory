@@ -84,6 +84,7 @@ def test_adapter_create_list_show_delete_flow(seeded_dir: Path) -> None:
         f"created adapter {adapter_id}: name=code-helper role=code-assistant rank=2 alpha=4 "
         "d_model=4 target_modules=q_proj,v_proj agents=code-agent nsi_version=1"
     ) in created_out
+    assert "dtype=float32" in created_out
     artifact = seeded_dir / "adapters" / f"{adapter_id}.adpt"
     assert artifact.exists()
     assert f"file: {artifact}" in created_out
@@ -175,6 +176,45 @@ def _unique_prefix(adapter_id: UUID, *others: UUID) -> str:
     return text[:length]
 
 
+def test_adapter_create_dtype_flag_float16_and_invalid(
+    seeded_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = str(seeded_dir)
+    created = _create(
+        seeded_dir, "--dtype", "float16", name="float16-helper", role="compact"
+    )
+    assert created.exit_code == 0, _out(created)
+    created_out = _out(created)
+    assert "dtype=float16" in created_out
+    adapter_id = _id_from_created(created_out)
+    artifact = seeded_dir / "adapters" / f"{adapter_id}.adpt"
+    assert artifact.exists()
+    shown = _run("adapter", "show", adapter_id, "--data-dir", data_dir)
+    assert shown.exit_code == 0, _out(shown)
+    shown_out = _out(shown)
+    assert "dtype=float16" in shown_out
+    # float16 halves the uncompressed matrix bytes: d_model=64, rank=8 -> 1024 B per matrix
+    assert shown_out.count("uncomp_len=1024") == 2
+
+    # invalid dtype is rejected by the Typer enum with the standard exit code 2
+    invalid = _create(seeded_dir, "--dtype", "bfloat16", name="bad-dtype-helper")
+    assert invalid.exit_code == 2
+    invalid_out = _out(invalid)
+    assert "bfloat16" in invalid_out or "invalid value" in invalid_out.lower()
+    listing = _run("adapter", "list", "--data-dir", data_dir)
+    assert "bad-dtype-helper" not in _out(listing)
+
+    # Settings default (env CAPSULE_MEMORY_ADAPTER_DTYPE=float16) is used without --dtype
+    monkeypatch.setenv("CAPSULE_MEMORY_ADAPTER_DTYPE", "float16")
+    from_env = _create(seeded_dir, name="env-float16-helper", role="env")
+    assert from_env.exit_code == 0, _out(from_env)
+    assert "dtype=float16" in _out(from_env)
+    env_id = _id_from_created(_out(from_env))
+    env_shown = _run("adapter", "show", env_id, "--data-dir", data_dir)
+    assert env_shown.exit_code == 0, _out(env_shown)
+    assert "dtype=float16" in _out(env_shown)
+
+
 def test_adapter_create_errors(seeded_dir: Path, tmp_path: Path) -> None:
     data_dir = str(seeded_dir)
     assert _create(seeded_dir).exit_code == 0
@@ -261,3 +301,5 @@ def test_adapter_help() -> None:
         assert command in out
     create_help = _out(_run("adapter", "create", "--help"))
     assert "--agent" in create_help and "--rank" in create_help
+    assert "--dtype" in create_help
+    assert "float16" in create_help and "float32" in create_help

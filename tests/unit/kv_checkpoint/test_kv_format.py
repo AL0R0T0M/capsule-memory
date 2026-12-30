@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import msgpack
 import pytest
@@ -23,6 +23,7 @@ from capsule_memory.core.kv_checkpoint import (
     KvCheckpointMeta,
     generate_fake_kv_layer,
     make_kv_checkpoint,
+    pack_layer,
 )
 from capsule_memory.format import kv_checkpoint as kv_format
 from capsule_memory.format.header import (
@@ -98,6 +99,7 @@ def checkpoints(draw: st.DrawFn) -> KvCheckpoint:
         n_layers=draw(st.integers(min_value=1, max_value=3)),
         n_heads=draw(st.integers(min_value=1, max_value=8)),
         d_kv=draw(st.integers(min_value=1, max_value=6)),
+        dtype=draw(st.sampled_from(list(KvCheckpointDtype))),
         checkpoint_id=draw(_UUID7),
     )
 
@@ -752,7 +754,8 @@ def test_meta_codec_rejects_malformed_documents() -> None:
         mutate("n_heads", False),
         mutate("d_kv", 0),
         mutate("d_kv", "8"),
-        mutate("dtype", "float16"),
+        mutate("dtype", "bfloat16"),
+        mutate("dtype", "int8"),
         mutate("dtype", 1),
         mutate("content_hash", "short"),
         mutate("content_hash", "A" * 64),
@@ -803,3 +806,120 @@ def test_reader_and_generator_agree_on_layers(tmp_path: Path) -> None:
         assert reader.read_layer(path, layer_idx) == expected
         assert checkpoint.layers[layer_idx] == expected
     assert isinstance(KvCheckpointMeta.__dataclass_fields__, dict)
+
+
+# --- float16 (0.10.0) --------------------------------------------------------------------
+
+
+def test_float16_roundtrip_widths_and_partial_read(tmp_path: Path) -> None:
+    checkpoint = _sample_checkpoint(dtype=KvCheckpointDtype.FLOAT16, n_layers=2, d_kv=3)
+    path = tmp_path / "f16.kvpt"
+    KvCheckpointWriter(None).write(checkpoint, path)
+    reader = KvCheckpointReader(None)
+    header = reader.read_header(path)
+    assert header.version == 1
+    meta = reader.read_meta(path)
+    assert meta.dtype is KvCheckpointDtype.FLOAT16
+    table = reader.read_chunk_table(path)
+    elements = checkpoint.token_range.length * checkpoint.meta.d_kv
+    assert [entry.uncompressed_len for entry in table] == [elements * 2, elements * 2]
+    for layer_idx, layer in enumerate(checkpoint.layers):
+        assert reader.read_layer(path, layer_idx) == layer
+    loaded = reader.read_all(path)
+    assert loaded == checkpoint
+    # binary16 values are exact on disk: re-packing the unpacked layers is stable
+    for layer_idx, layer in enumerate(loaded.layers):
+        assert pack_layer(layer, loaded.meta.dtype) == pack_layer(
+            checkpoint.layers[layer_idx], checkpoint.meta.dtype
+        )
+
+
+def test_float16_partial_read_ignores_corrupted_other_layer(tmp_path: Path) -> None:
+    checkpoint = _sample_checkpoint(dtype=KvCheckpointDtype.FLOAT16, n_layers=2, d_kv=3)
+    path = tmp_path / "f16-partial.kvpt"
+    KvCheckpointWriter(None).write(checkpoint, path)
+    reader = KvCheckpointReader(None)
+    good = path.read_bytes()
+    info = _layout(good, reader.read_header(path))
+    layer0 = info["entries"][0]
+    layer1 = info["entries"][1]
+
+    # corrupt only layer 1: layer 0 remains readable, read_all fails on layer 1
+    raw = bytearray(good)
+    raw[layer1[1] + 1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    assert reader.read_layer(path, 0) == checkpoint.layers[0]
+    with pytest.raises(ChecksumMismatchError, match="chunk 1"):
+        reader.read_layer(path, 1)
+    with pytest.raises(ChecksumMismatchError):
+        reader.read_all(path)
+
+    # corrupt only layer 0: layer 1 remains readable
+    raw = bytearray(good)
+    raw[layer0[1] + 1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    assert reader.read_layer(path, 1) == checkpoint.layers[1]
+    with pytest.raises(ChecksumMismatchError, match="chunk 0"):
+        reader.read_layer(path, 0)
+    with pytest.raises(ChecksumMismatchError):
+        reader.read_all(path)
+
+
+def test_float16_raw_bytes_mismatch_detected_before_unpack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = _sample_checkpoint(dtype=KvCheckpointDtype.FLOAT16, n_layers=2, d_kv=3)
+    changed_value = 0.5 if original.layers[0][0][0] != 0.5 else 0.75
+    modified0 = tuple(
+        (changed_value, *row[1:]) for row in original.layers[0]
+    )
+    assert modified0 != original.layers[0]
+    modified = KvCheckpoint(
+        meta=original.meta, layers=(modified0, original.layers[1])
+    )
+    path = tmp_path / "raw-mismatch.kvpt"
+    KvCheckpointWriter(None).write(modified, path)
+    reader = KvCheckpointReader(None)
+    assert reader.read_meta(path) == original.meta
+    # partial reads still work: layer 1 is intact, layer 0 raw bytes are valid binary16
+    assert reader.read_layer(path, 1) == original.layers[1]
+    assert reader.read_layer(path, 0) == modified0
+
+    def _must_not_unpack(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("read_all unpacked layers before verifying content_hash")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(kv_format, "unpack_layer", _must_not_unpack)
+        with pytest.raises(CorruptDataError, match="content_hash mismatch"):
+            reader.read_all(path)
+
+
+def test_float32_legacy_content_hash_roundtrip(tmp_path: Path) -> None:
+    # Hardcoded pre-float16 content hash + reading a float32 artifact written by the
+    # unchanged v1 format code path.
+    fixed_capsule_id = UUID("0195b7a0-0000-7000-8000-000000000001")
+    checkpoint = make_kv_checkpoint(
+        capsule_id=fixed_capsule_id,
+        chunk_id=1,
+        token_range=TokenRange(4, 9),
+        created_at=T0,
+        n_layers=2,
+        n_heads=4,
+        d_kv=3,
+    )
+    assert checkpoint.meta.dtype is KvCheckpointDtype.FLOAT32
+    assert checkpoint.content_hash == (
+        "8ae19540d544225b0d8cb2c3e1d09c53d0229f1d201c40a968bda315c07f2b9c"
+    )
+    path = tmp_path / "legacy32.kvpt"
+    KvCheckpointWriter(None).write(checkpoint, path)
+    reader = KvCheckpointReader(None)
+    assert [e.uncompressed_len for e in reader.read_chunk_table(path)] == [
+        5 * 3 * 4,
+        5 * 3 * 4,
+    ]
+    loaded = reader.read_all(path)
+    assert loaded == checkpoint
+    assert reader.read_meta(path).content_hash == (
+        "8ae19540d544225b0d8cb2c3e1d09c53d0229f1d201c40a968bda315c07f2b9c"
+    )

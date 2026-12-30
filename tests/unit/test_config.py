@@ -92,11 +92,15 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
         ({"adapter_target_modules": ()}, "adapter_target_modules"),
         ({"adapter_target_modules": ("q_proj", "q_proj")}, "duplicates"),
         ({"adapter_target_modules": (" ",)}, "adapter_target_modules"),
-        ({"adapter_dtype": "float16"}, "Input should be 'float32'"),
+        ({"adapter_dtype": "bfloat16"}, "Input should be 'float32' or 'float16'"),
+        ({"adapter_dtype": "int8"}, "Input should be 'float32' or 'float16'"),
+        ({"adapter_dtype": ""}, "Input should be 'float32' or 'float16'"),
         ({"kv_d_kv": 0}, "greater than or equal to 1"),
         ({"kv_n_layers": 0}, "greater than or equal to 1"),
         ({"kv_n_heads": 0}, "greater than or equal to 1"),
-        ({"kv_dtype": "float16"}, "Input should be 'float32'"),
+        ({"kv_dtype": "bfloat16"}, "Input should be 'float32' or 'float16'"),
+        ({"kv_dtype": "int8"}, "Input should be 'float32' or 'float16'"),
+        ({"kv_dtype": ""}, "Input should be 'float32' or 'float16'"),
         ({"prefetch_queue_size": 0}, "greater than or equal to 1"),
         ({"prefetch_min_score": 1.5}, "less than or equal to 1"),
         ({"prefetch_min_score": -1.5}, "greater than or equal to -1"),
@@ -117,6 +121,27 @@ def test_validation_rejects_bad_settings(
 ) -> None:
     with pytest.raises(ValidationError, match=message):
         Settings(_env_file=None, data_dir=tmp_path, **overrides)
+
+
+def test_dtype_settings_accept_float16_and_env_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path,
+        adapter_dtype="float16",
+        kv_dtype="float16",
+    )
+    assert settings.adapter_dtype is AdapterDtype.FLOAT16
+    assert settings.kv_dtype is KvCheckpointDtype.FLOAT16
+    defaults = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert defaults.adapter_dtype is AdapterDtype.FLOAT32
+    assert defaults.kv_dtype is KvCheckpointDtype.FLOAT32
+    monkeypatch.setenv("CAPSULE_MEMORY_ADAPTER_DTYPE", "float16")
+    monkeypatch.setenv("CAPSULE_MEMORY_KV_DTYPE", "float32")
+    env_settings = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert env_settings.adapter_dtype is AdapterDtype.FLOAT16
+    assert env_settings.kv_dtype is KvCheckpointDtype.FLOAT32
 
 
 def test_prefetch_skip_outcomes_dedupes_and_keeps_order(tmp_path: Path) -> None:
