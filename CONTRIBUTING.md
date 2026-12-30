@@ -54,23 +54,19 @@ missing, and Ollama slow tests skip when the server/model is unavailable.
 
 ## Good first issues
 
-The full rationale for every deferred item is in the `TODO(Post-prototype)` table in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). These are good entry points; open an issue to
-claim one before starting a large PR.
+The full rationale for every deferred item and the complete issue list are in the
+`TODO(Post-prototype)` table in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Open or claim an
+issue before starting a large PR.
 
-| Issue | Area / where | Size | What success looks like |
-|---|---|---|---|
-| Real embedding model test matrix | `core/embedding.py`, `tests/unit/embedding/` | Small–Medium | parametrized tests for a second `fastembed_model`, documented via `Settings.fastembed_model`; no new mandatory dependency |
-| Background GC command/service | `gc/gc.py`, `cli/gc.py` | Medium | optional scheduled run with injectable clock, no change to explicit `gc run` semantics |
-| `kv_checkpoint_ref` in capsule format v2 | `format/`, `core/kv_checkpoint.py` | Medium | new format version with backward-compatible v1 reader; index link unchanged |
-| HTTP API around `TurnExecutor` | new module | Medium | thin optional layer using public APIs, no change to core prototype defaults |
-| Real attention signal for `attention_ema` | `cache/eviction.py`, `runtime/executor.py` | Hard | injectable attention provider; deterministic fallback preserved; cache tests |
-| Semantic capsule boundary detector | `buffer/sliding.py`, `runtime/executor.py` | Hard | opt-in boundary policy with deterministic tests; token threshold remains the default |
-| NSI auto-clustering assistant | `nsi/`, `scripts/` | Hard | reviewed suggestions that go through normal `NsiStore` merges/redirects; NSI stays append-only |
+| Issue | Labels | Area / where | Size | What success looks like |
+|---|---|---|---|---|
+| [#19](https://github.com/AL0R0T0M/capsule-memory/issues/19) — add `bfloat16` support for ADPT/KVPT | `enhancement`, `good first issue` | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*`, `cli/*` | Small–Medium | `bfloat16` works end-to-end for both formats; float32/float16 bytes stay unchanged; tests + docs updated |
+| [#20](https://github.com/AL0R0T0M/capsule-memory/issues/20) — optional `llama_cpp` LLM backend | `enhancement`, `help wanted` | `core/llm.py`, `runtime/llm*.py`, `config.py`, optional extra | Medium–Hard | opt-in backend behind an optional extra; `LLMBackend`/`TurnExecutor` integration; fake default unchanged; mock + slow tests |
+| [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — extract standalone core library | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | minimal-dependency core package with documented API, backward-compatible `capsule_memory` imports and import-boundary tests |
+| [#22](https://github.com/AL0R0T0M/capsule-memory/issues/22) — benchmark A/B/C | `research`, `benchmark`, `help wanted` | `benchmarks/`, `docs/BENCHMARK*.md` | Medium–Hard | reproducible 20+ task harness, honest methodology/results, mock CI tests, no unsupported claims |
 
-Not planned for this repository: encryption, JWT passports, MoE, distributed deployment
-(Postgres/Redis/Celery/Kafka), real KV/LoRA weights — see the rejected ideas in
-[docs/PHASES.md](docs/PHASES.md).
+Research/hard items (#13–#18) are tracked in the `TODO(Post-prototype)` table and are not
+good first issues.
 
 ## Workflow
 
