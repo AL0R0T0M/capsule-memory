@@ -35,7 +35,6 @@ Pipeline of one turn:
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -71,6 +70,7 @@ from capsule_memory.core.embedding import (
     hash_tokens,
 )
 from capsule_memory.core.kv_checkpoint import KvCheckpoint
+from capsule_memory.core.llm import LLMBackend, fake_generate
 from capsule_memory.core.status import ContentStatus, Outcome
 from capsule_memory.format.header import CorruptDataError, FormatError
 from capsule_memory.format.reader import CapsuleReader, ChunkEntry
@@ -85,6 +85,7 @@ from capsule_memory.runtime.kv_checkpoint_bank import (
     KvCheckpointBankError,
     KvCheckpointLoader,
 )
+from capsule_memory.runtime.llm import create_llm_backend
 from capsule_memory.runtime.outcome import OutcomeTracker, OutcomeTransition
 from capsule_memory.runtime.outcome_detector import (
     OutcomeAnchors,
@@ -182,21 +183,12 @@ class FakeEncoder:
         return embed_tokens(tokens, self._embedding_dim)
 
     def generate(self, query: str, context: Sequence[int]) -> str:
-        """Deterministic mock answer that depends on the query and the context tokens."""
-        digest = hashlib.sha256()
-        digest.update(b"capsule-memory/answer/v1\0")
-        digest.update(query.encode("utf-8"))
-        digest.update(b"\0")
-        digest.update(f"{len(context)}:".encode())
-        digest.update(",".join(str(token) for token in context).encode())
-        signature = digest.hexdigest()[:8]
-        short = " ".join(query.split())
-        if len(short) > 48:
-            short = short[:48] + "…"
-        return (
-            f"Мок-ответ на «{short}»: учтено {len(context)} ток. контекста, "
-            f"сигнатура {signature}."
-        )
+        """Deterministic mock answer that depends on the query and the context tokens.
+
+        Delegates to :func:`capsule_memory.core.llm.fake_generate` (shared with
+        :class:`FakeLLMBackend`, the default generation backend).
+        """
+        return fake_generate(query, context)
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,6 +271,9 @@ class TurnOutput:
     prefetch_hit: bool = False  # >=1 routed capsule consumed from the PrefetchCache
     # Phase 5: adapter routing source ("explicit" | "agent" | "semantic" | "none")
     routing_source: str = "none"
+    # 0.11.0: answer-generation backend ("fake" by default; "ollama" opt-in) and model.
+    llm_backend: str = "fake"
+    llm_model: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,6 +321,7 @@ class TurnExecutor:
         prefetcher: Prefetcher | None = None,
         prefetch_cache: PrefetchCache | None = None,
         kv_checkpoint_bank: KvCheckpointLoader | None = None,
+        llm_backend: LLMBackend | None = None,
     ) -> None:
         self._settings = settings
         self._clock = clock
@@ -382,6 +378,19 @@ class TurnExecutor:
             embedding_dim=settings.embedding_dim,
             embedder=self._repository.embedder,
         )
+        try:
+            self._llm_backend: LLMBackend = (
+                llm_backend
+                if llm_backend is not None
+                else create_llm_backend(settings)
+            )
+            # Fail fast for real backends (Ollama): no silent fallback to fake; the
+            # repository is closed if availability/config validation fails.
+            if self._llm_backend.backend_name != "fake":
+                self._llm_backend.check_available()
+        except BaseException:
+            self._repository.close()
+            raise
         self._adapter_cache = AdapterCache(settings.adapter_cache_max_adapters)
         self._adapter_bank = AdapterBank.from_settings(
             self._repository, settings, cache=self._adapter_cache, clock=clock
@@ -467,8 +476,13 @@ class TurnExecutor:
 
     @property
     def encoder(self) -> FakeEncoder:
-        """Mock encoder/model."""
+        """Hash-token encoder/embedder and default mock model."""
         return self._encoder
+
+    @property
+    def llm_backend(self) -> LLMBackend:
+        """Answer-generation backend (FakeLLMBackend by default; Ollama opt-in)."""
+        return self._llm_backend
 
     @property
     def turn_index(self) -> int:
@@ -565,6 +579,8 @@ class TurnExecutor:
             raise RuntimeError("executor is closed")
         now = self._clock()
         text = turn.text
+        real_llm = self._llm_backend.backend_name != "fake"
+        llm_model_for_meta = self._llm_backend.model_name if real_llm else None
 
         # An explicit group must resolve to an active NSI group entry before any changes.
         group_entry_id: str | None = None
@@ -582,6 +598,12 @@ class TurnExecutor:
         # --- Outcome (observation part): expire old windows, observe this user turn ------
         finalized = self._apply_transitions(self._tracker.observe(text, now=now))
 
+        # Human-readable history for real LLM backends (user/assistant text); fake ignores it.
+        llm_context: list[str] = [
+            segment.text.strip()
+            for segment in self._buffer.segments
+            if segment.kind is not SegmentKind.SLICE and segment.text.strip()
+        ]
         # The user input becomes an original buffer segment.
         user_tokens = tuple(self._encoder.encode(text))
         user_event = TraceEvent(kind="user", content=text)
@@ -610,6 +632,24 @@ class TurnExecutor:
                 if prefetched is not None
                 else {}
             )
+            if real_llm:
+                capsule_payload = (
+                    prefetched_capsule.payload
+                    if prefetched_capsule is not None
+                    else None
+                )
+                if capsule_payload is None and record.file_path is not None:
+                    try:
+                        capsule_payload = self._reader.read_payload(record.file_path)
+                    except (FormatError, OSError):
+                        capsule_payload = None
+                snippet = ""
+                if capsule_payload is not None:
+                    snippet = (capsule_payload.answer or capsule_payload.query).strip()
+                if not snippet:
+                    snippet = record.summary.strip()
+                if snippet and snippet not in llm_context:
+                    llm_context.append(snippet)
             # Phase 4: KV checkpoints for every chunk whose tokens are actually read:
             # prefetched RAM -> index + pread -> fake prefill + create. The capsule file's
             # chunk table is read once per demand load and shared with _load_slice.
@@ -683,9 +723,12 @@ class TurnExecutor:
                 )
             telemetry.touched.append(record)
 
-        # --- 6. Inference step (mock) ------------------------------------------------------
+        # --- 6. Inference step (FakeLLMBackend by default; Ollama opt-in) -----------------
         context_tokens = [token for segment in self._buffer.segments for token in segment.tokens]
-        answer = self._encoder.generate(text, context_tokens)
+        answer = self._llm_backend.generate(
+            text, context=tuple(llm_context), context_tokens=context_tokens
+        )
+        # Capsule/chunk tokens always stay hash tokens (FakeEncoder), even for real LLMs.
         answer_tokens = tuple(self._encoder.encode(answer))
         self._buffer.append(Segment(kind=SegmentKind.ANSWER, tokens=answer_tokens, text=answer))
 
@@ -710,6 +753,20 @@ class TurnExecutor:
                     content=json.dumps(tool_payload, ensure_ascii=False, separators=(",", ":")),
                 )
             )
+        if real_llm:
+            turn_events.append(
+                TraceEvent(
+                    kind="llm_generated",
+                    content=json.dumps(
+                        {
+                            "backend": self._llm_backend.backend_name,
+                            "model": self._llm_backend.model_name,
+                        },
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    ),
+                )
+            )
         turn_events.append(TraceEvent(kind="assistant", content=answer))
         self._pending_trace.extend(turn_events)
 
@@ -717,7 +774,11 @@ class TurnExecutor:
         rotated: _RotationInfo | None = None
         if self._buffer.should_rotate():
             rotated = self._rotate(
-                now, group_entry_id, adapter_ids=applied_ids, agent_id=routing.agent_id
+                now,
+                group_entry_id,
+                adapter_ids=applied_ids,
+                agent_id=routing.agent_id,
+                llm_model=llm_model_for_meta,
             )
             if rotated is not None:
                 if rotated.retention is RetentionMode.LAST_TURN:
@@ -766,6 +827,8 @@ class TurnExecutor:
             kv_checkpoint_created=telemetry.kv_checkpoint_created,
             prefetch_hit=telemetry.prefetch_hit,
             routing_source=routing.source,
+            llm_backend=self._llm_backend.backend_name,
+            llm_model=llm_model_for_meta,
         )
         self._logger.info(
             "turn_completed",
@@ -789,6 +852,8 @@ class TurnExecutor:
             kv_checkpoint_used=output.kv_checkpoint_used,
             kv_checkpoint_created=output.kv_checkpoint_created,
             prefetch_hit=output.prefetch_hit,
+            llm_backend=output.llm_backend,
+            llm_model=output.llm_model,
         )
         return output
 
@@ -1220,6 +1285,7 @@ class TurnExecutor:
         *,
         adapter_ids: tuple[str, ...] = (),
         agent_id: str | None = None,
+        llm_model: str | None = None,
     ) -> _RotationInfo | None:
         """Turn the buffer content into a new draft capsule and persist it atomically.
 
@@ -1291,6 +1357,7 @@ class TurnExecutor:
             provenance_edges=tuple(provenance_edges),
             adapter_ids=adapter_ids,
             agent_id=agent_id,
+            llm_model=llm_model,
         )
         path = self._settings.capsules_dir / f"{capsule_id}.capsule"
         self._writer.write(capsule, path)
@@ -1313,6 +1380,8 @@ class TurnExecutor:
             group_entry_id=group_entry_id,
             adapter_ids=list(adapter_ids),
             agent_id=agent_id,
+            llm_backend=self._llm_backend.backend_name,
+            llm_model=llm_model,
             path=path.name,
         )
         return _RotationInfo(
