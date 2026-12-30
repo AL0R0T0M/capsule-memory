@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md) | **Русский**
 
-**Прототип закрыт (v0.8.0).** Финальная фаза прототипа системы «капсульной памяти» для
+**Прототип закрыт (v0.9.0).** Финальная фаза прототипа системы «капсульной памяти» для
 LLM: бинарные капсулы на диске, графовый индекс SQLite + ANN (капсулы, адаптеры и чанки),
 версионируемый словарь НСИ с резолвером групп и агентов, GC `content_status` (капсулы и
 адаптеры) с проверяемым и каскадным `delete_capsule`, provenance-dangling, slice-cache с
@@ -104,6 +104,11 @@ fail-fast при битом YAML; `turn_completed.outcome_signal_source`); де�
 исключением из ANN до rebuild), а `OutcomeDetector` получает guard вопросов/запросов и
 margin-based семантику (близкие конфликты → `None`; negative побеждает равенство только при
 `min_margin == 0`). Прототип остаётся закрытым.
+
+Пост-прототипный релиз 0.9.0 (issue #3): opt-in транзитивный каскад архивации
+`delete_capsule(cascade="archive_transitive")` архивирует все достижимые
+`active`/`stale`-зависимые (проходя через уже архивные узлы, не меняя их) и удаляет цель
+в одной транзакции; `dangling`/`archive`/`strict` не меняются. Прототип остаётся закрытым.
 
 ## Диаграмма слоёв
 
@@ -556,12 +561,19 @@ embedding: bytes) -> bool`, `list_adapters_without_embedding() -> list[AdapterRo
   DFS по обратным рёбрам `PROVENANCE` с `seen`-множеством — циклы не зацикливают,
   отсутствующие строки и не-capsule источники пропускаются и не обходятся, цель сама в
   результат не входит, сортировка по id), `delete_capsule(capsule_id, *, cascade="dangling"|
-  "archive"|"strict"="dangling", keep_provenance_sources=(), now=None) -> bool` (Фазы 5–6):
+  "archive"|"archive_transitive"|"strict"="dangling", keep_provenance_sources=(),
+  now=None) -> bool` (Фазы 5–6; `archive_transitive` 0.9.0):
   * `dangling` (дефолт, поведение Фазы 4): прямые `active`/`stale`-зависимые блокируют
     удаление (`ProvenanceDependentsError`), архивные остаются с dangling-ребром;
   * `archive`: прямые `active`/`stale`-зависимые переводятся в `archived` (`updated_at =
     now`) в **той же транзакции**, что и удаление цели; их `PROVENANCE`-рёбра остаются
     dangling; уже архивные не трогаются;
+  * `archive_transitive` (0.9.0, opt-in): все достижимые на любой глубине
+    `active`/`stale`-зависимые переводятся в `archived` (`updated_at = now`) в **той же
+    транзакции**, что и удаление цели. Обход по обратным `PROVENANCE`-рёбрам продолжается
+    через уже `archived`-узлы без их изменения (статус и `updated_at` не трогаются); циклы
+    обрываются `seen`-множеством. `ProvenanceDependentsError` не бросается; транзитивные
+    зависимые архивируются, а не остаются как есть;
   * `strict` (Фаза 6 — **breaking change** относительно Фазы 5): проверяются все
     достижимые на любой глубине зависимые; любой достижимый `active`/`stale` блокирует
     удаление (`ProvenanceDependentsError` со списком всех таких id). `archived`
@@ -571,10 +583,13 @@ embedding: bytes) -> bool`, `list_adapters_without_embedding() -> list[AdapterRo
     `dependent_ids: tuple[str, ...]`, `cascade`) бросается до каких-либо изменений БД;
     неизвестный `cascade`/naive `now` → `ValueError`; отсутствующая капсула → `False`.
   `keep_provenance_sources` дополнительно сохраняет входящие `PROVENANCE`-рёбра от
-  указанных id. В одной транзакции удаляются строка/чанки/касающиеся рёбра (кроме
-  сохранённых `PROVENANCE`); in-memory ANN-векторы капсулы и её чанков удаляются сразу.
-  Транзитивные зависимости не архивируются и не удаляются (только проверяются в
-  `strict`).
+  указанных id (для `archive_transitive` множество keep — все достижимые уже архивные или
+  архивируемые каскадом плюс явные id; явные id только сохраняют dangling-рёбра и не
+  освобождают достижимый `active`/`stale`-зависимый от архивации). В одной транзакции
+  удаляются строка/чанки/касающиеся рёбра (кроме сохранённых `PROVENANCE`); in-memory
+  ANN-векторы капсулы и её чанков удаляются сразу. `dangling`/`archive` не трогают
+  транзитивные зависимости; только `archive_transitive` их архивирует (`strict` только
+  проверяет).
 * `create_capsule` пишет `adapter_ids`/`agent_id` из `capsule` в зеркальные колонки
   (сигнатура не менялась); `CapsuleRow` несёт эти поля с дефолтами `()`/`None`.
 * `dangling_provenance(capsule_id) -> list[ProvenanceEdgeWithStatus]`,
@@ -773,14 +788,15 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   (`scanned`, `marked_stale`, `adapters_scanned`, `adapters_marked_stale`).
 * Часы инъектируются (в CLI — системное UTC). `TODO(Post-prototype)`: фоновый прогон GC.
 * **`gc.delete_capsule(capsule_id, *, cascade="dangling", keep_provenance_sources=())`
-  (Фазы 4–6)** — проверяемое удаление с каскадом по `PROVENANCE`-зависимым. Возвращает
-  кортеж id прямых зависимых, архивированных каскадом (`archive`; иначе `()`),
+  (Фазы 4–6; `archive_transitive` 0.9.0)** — проверяемое удаление с каскадом по
+  `PROVENANCE`-зависимым. Возвращает кортеж id зависимых, архивированных каскадом
+  (`archive` — прямые; `archive_transitive` — все достижимые; иначе `()`),
   отсортированный по id.
-  1. Валидация `cascade ∈ {"dangling", "archive", "strict"}` (иначе `ValueError`); капсула
-     должна существовать (`CapsuleNotFoundError`).
+  1. Валидация `cascade ∈ {"dangling", "archive", "archive_transitive", "strict"}` (иначе
+     `ValueError`); капсула должна существовать (`CapsuleNotFoundError`).
   2. Предпроверка: для `dangling`/`archive` — прямые зависимые
-     (`repository.provenance_dependents(capsule_id)`), для `strict` — все достижимые на
-     любой глубине (`repository.provenance_dependents_transitive(capsule_id)`):
+     (`repository.provenance_dependents(capsule_id)`), для `strict`/`archive_transitive` —
+     все достижимые на любой глубине (`repository.provenance_dependents_transitive(capsule_id)`):
      * `dangling` (дефолт, поведение Фазы 4): прямые `active`/`stale`-зависимые блокируют
        удаление → `GcTransitionError` с перечнем их id (`live PROVENANCE ... (archive them
        first)`); архивные не блокируют;
@@ -793,7 +809,14 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
      * `archive`: только прямые `active`/`stale`-зависимые архивируются в **той же
        транзакции** репозитория (`content_status='archived'`, `updated_at = now` по часам
        GC), затем цель удаляется; уже архивные зависимости не меняются; транзитивные не
-       архивируются.
+       архивируются;
+     * `archive_transitive` (0.9.0, opt-in): все достижимые `active`/`stale`-зависимые на
+       любой глубине архивируются в **той же транзакции** репозитория
+       (`content_status='archived'`, `updated_at = now` по часам GC), затем цель удаляется.
+       Обход по обратным `PROVENANCE`-рёбрам продолжается через `archived`-узлы без их
+       изменения (статус и `updated_at` не трогаются); циклы обрываются `seen`-множеством.
+       Режим никогда не бросает `GcTransitionError` и перечисляет только реально
+       архивированные id (архивные узлы на пути в список не входят).
      При отказе **ничего** не меняется (ни БД, ни файлы, ни кэш).
   3. `archived`-зависимые (и архивированные каскадом) сохраняют входящие
      `PROVENANCE`-рёбра как dangling-аудит (dst указывает на удалённую капсулу;
@@ -801,26 +824,34 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
      `capsules_with_dangling_provenance` включает источники). Все остальные рёбра,
      касающиеся цели (исходящие, `CHUNK_OF`, `IN_GROUP`, `SEQ_NEXT`/`SEQ_PREV`,
      `SEMANTIC_KNN`, входящие `PROVENANCE` от не-архивных), удаляются;
-     `keep_provenance_sources` дополнительно сохраняет указанные входящие `PROVENANCE`.
+     `keep_provenance_sources` дополнительно сохраняет указанные входящие `PROVENANCE`
+     (для `archive_transitive`: keep — все достижимые архивные/архивируемые каскадом плюс
+     явные id; явные id никогда не освобождают достижимый зависимый от архивации).
   4. `ProvenanceDependentsError` из репозитория (например, зависимый появился после
-     предпроверки) маппится в `GcTransitionError` с id и режимом каскада.
+     предпроверки) маппится в `GcTransitionError` с id и режимом каскада (бросают только
+     блокирующие режимы; `archive_transitive` никогда не блокирует).
   5. Порядок: транзакция БД (`repository.delete_capsule(..., cascade=..., now=now)`: строка
-     `capsules`, чанки по FK cascade, рёбра, при `archive` — архивация зависимых, in-memory
-     ANN-векторы) → `unlink(missing_ok=True)` файла `.capsule` и всех `.kvpt` цели (ссылки
-     из индекса + glob `kv_dir/<capsule_id>.*.kvpt` если `kv_dir` задан; ошибка ФС →
-     warning `gc_unlink_failed`, не исключение) → `PrefetchCache.invalidate`: цель, а при
-     `cascade="archive"` — также все прямые зависимые (они архивированы). Если каскад
-     что-то архивировал — аудит `gc_cascade_archive` (`capsule_id`, `cascade`,
-     `archived_ids`, `count`); затем `gc_capsule_deleted`. Файлы зависимых остаются.
+     `capsules`, чанки по FK cascade, рёбра, при `archive`/`archive_transitive` — архивация
+     зависимых, in-memory ANN-векторы) → `unlink(missing_ok=True)` файла `.capsule` и всех
+     `.kvpt` цели (ссылки из индекса + glob `kv_dir/<capsule_id>.*.kvpt` если `kv_dir`
+     задан; ошибка ФС → warning `gc_unlink_failed`, не исключение) →
+     `PrefetchCache.invalidate`: цель, а при `cascade="archive"` — все прямые зависимые, при
+     `cascade="archive_transitive"` — все достижимые зависимые (любого статуса, включая
+     `archived`-узлы на пути). Если каскад что-то архивировал — аудит `gc_cascade_archive`
+     (`capsule_id`, `cascade`, `archived_ids`, `count` с полным списком реально
+     архивированных id); затем `gc_capsule_deleted`. Файлы зависимых остаются.
 * CLI: `python -m capsule_memory.cli gc run | mark-stale <id> | archive <id> | restore <id>
-  | delete-capsule <id> [--cascade dangling|archive|strict] | mark-adapter-stale <aid> |
-  archive-adapter <aid> | restore-adapter <aid> [--data-dir DIR]`; id — полный UUID или
-  уникальный префикс (капсулы и адаптеры); `run` печатает и капсулы, и адаптеры;
-  `archive` печатает число и список капсул с dangling provenance после архивации;
-  `delete-capsule --cascade` — typer-enum (дефолт `dangling`), в режиме `archive` печатает
-  список архивированных зависимых (`cascade archive: archived N direct dependent(s): ...`
-  или `... no direct dependents archived`); при отказе → `error:` с перечнем капсул и
-  код 1; ошибки → код 1.
+  | delete-capsule <id> [--cascade dangling|archive|archive_transitive|strict] |
+  mark-adapter-stale <aid> | archive-adapter <aid> | restore-adapter <aid> [--data-dir DIR]`;
+  id — полный UUID или уникальный префикс (капсулы и адаптеры); `run` печатает и капсулы,
+  и адаптеры; `archive` печатает число и список капсул с dangling provenance после
+  архивации; `delete-capsule --cascade` — typer-enum (дефолт `dangling`), в режиме
+  `archive` печатает `cascade archive: archived N direct dependent(s): ...` или
+  `... no direct dependents archived`; в режиме `archive_transitive` печатает
+  `cascade archive_transitive: archived N transitive dependent(s): ...` или
+  `... no transitive dependents archived`; при отказе → `error:` с перечнем капсул и
+  код 1; ошибки → код 1 (неверное значение `--cascade` отклоняется Typer-enum до запуска
+  команды).
 
 ## Provenance-dangling
 
@@ -844,12 +875,16 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   `archived` или несуществующую капсулу (отсортировано, DISTINCT).
 * Восстановление источника (`gc.restore`) автоматически делает рёбра снова живыми —
   никакого «снятия флага» не требуется.
-* `PROVENANCE`-каскад (Фазы 5–6): `gc.delete_capsule(cascade="archive")` архивирует
-  только прямые `active`/`stale`-зависимые в одной транзакции с удалением источника (их
-  рёбра остаются dangling), `dangling` блокирует только живые прямые, `strict` (Фаза 6,
-  breaking change) проверяет **транзитивно** всех достижимых и блокирует только
-  `active`/`stale` — `archived` не блокер; удаление при `strict` ничего не архивирует.
-  Транзитивная архивация не делается (`TODO(Post-prototype)`).
+* `PROVENANCE`-каскад (Фазы 5–6; `archive_transitive` 0.9.0):
+  `gc.delete_capsule(cascade="archive")` архивирует только прямые `active`/`stale`-зависимые
+  в одной транзакции с удалением источника (их рёбра остаются dangling), `dangling`
+  блокирует только живые прямые, `strict` (Фаза 6, breaking change) проверяет
+  **транзитивно** всех достижимых и блокирует только `active`/`stale` — `archived` не
+  блокер; удаление при `strict` ничего не архивирует. Opt-in `archive_transitive` (0.9.0)
+  архивирует все достижимые `active`/`stale`-зависимые, проходит через уже `archived`-узлы
+  без их изменения и удаляет источник в одной транзакции (входящие рёбра самой удалённой
+  цели от архивных/архивированных каскадом зависимых остаются dangling; циклы
+  обрабатываются).
 
 ## Эмбеддинги и семантика среза: два векторных пространства
 
@@ -1629,7 +1664,6 @@ outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]
 | HTTP/API, Docker, k8s, распределённость, Postgres/Redis/Celery/Kafka | Прототип — single-process SQLite + файлы; эксплуатационная обвязка/масштабирование вне задачи прототипа | — |
 | Шифрование (`enc_id=0x00` зарезервирован) | Снято в Фазе 1 как вне скоупа; любое иное значение → `UnsupportedFeatureError` | `format/header.py` |
 | JWT-паспорта | Снято в Фазе 1 как вне скоупа | — |
-| Каскадная архивация транзитивных зависимостей | В Фазе 6 транзитивная проверка есть только у `strict`; `archive` (Фаза 5) архивирует прямых зависимых, транзитивные остаются как есть — достаточно для согласованной модели dangling | `gc/gc.py`, `index/repository.py` |
 | Реальная композиция LoRA (`W + Σ (alpha_i/rank_i)·B_i·A_i`), реальное обучение/веса адаптеров | В прототипе ADPT-структура/банк/маршрутизация/GC проверены на fake-матрицах; реальные веса и композиция требуют реальной модели и тренера | `core/adapter.py`, `runtime/executor.py::_apply_adapters` |
 | Реальный LLM tokenizer/encoder для chunk/hash-пространства | Чанки хранят hash-токены и feature-hashing; текстовое пространство уже может использовать `fastembed`; реальный токенизатор/энкодер — отдельный шаг | `core/embedding.py`, `index/ann.py` |
 | Веса/ревизия модели не хранятся в метаданных эмбеддингов | 0.8.0 хранит только строку настроенного `model_name`; изменённая модель под тем же именем, кастомный эмбеддер с неточным именем или обновление модели in-place не детектируются | `index/sqlite_store.py`, `core/embedding.py` |
@@ -1722,6 +1756,11 @@ Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, доп�
     `test_embedding_metadata.py` (0.8.0: схема/миграция `embedding_model` с 0.7.0,
     NULL-model warning'и, смена модели с тем же dim A/B + hash→fastembed, исключение из
     ANN, rebuild заполняет метаданные, чанки всегда `"hash"`, валидация store),
+    `test_index_archive_transitive.py` (0.9.0: `archive_transitive` — цепочка всех
+    active, archived на пути не тронут с прежним `updated_at`, active над archived,
+    ветвление + stale, цикл, нет зависимых, отсутствующая цель, неизвестный cascade,
+    `keep_provenance_sources`, регрессия `dangling`/`archive`/`strict`, откат при сбое
+    удаления),
     `test_index_phase6.py` (Фаза 6: `provenance_dependents(recursive=True)` /
     `provenance_dependents_transitive` — цепочка, ветвление, цикл, пустой результат; strict
     транзитивно блокирует active/stale и пропускает archived-only; dangling/archive
@@ -1744,7 +1783,11 @@ Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, доп�
     A←B←C — отчёт всех active; B archived/C active → блокирует C; B active/C archived →
     блокирует B; все archived → strict проходит и оставляет dangling; mixed-статусы на
     цепочке; аудит `gc_delete_strict_blocked`; dangling/archive остаются прямыми и
-    не трогают PrefetchCache транзитивных);
+    не трогают PrefetchCache транзитивных); `test_gc_archive_transitive.py` (0.9.0:
+    цепочка, archived на пути обходится без изменения, active над archived, ветвление
+    + stale, цикл, нет зависимых/только archived, отсутствующая цель, аудит
+    `gc_cascade_archive` с полным списком, инвалидация PrefetchCache цели и всех
+    достижимых, `keep_provenance_sources` сохраняет рёбра, но не отменяет архивацию);
   * `runtime/`: `FakeEncoder.decode/embed`, fail-fast без НСИ, ANN-срезы по чанкам
     (`slice_top_k`, `slice_min_score`, частичное пересечение токенов), fallback-хвост,
     изоляция чанков разных капсул, кэш-хиты ANN-срезов, `nsi_version` + `IN_GROUP` при
@@ -1797,8 +1840,9 @@ Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, доп�
   * `cli/`: `nsi list/history/add/rename/merge/split/deprecate/resolve` (включая цепочки,
     split-терминал, fallback, префиксы id, ошибки, `--kind`), `gc run/mark-stale/archive/
     restore` (включая dangling-вывод и ошибки), `gc delete-capsule` (Фаза 5:
-    `--cascade dangling|archive|strict`, вывод списка архивированных, ошибки, неверный
-    enum), `gc mark-adapter-stale/archive-adapter/restore-adapter`, `adapter create/list/
+    `--cascade dangling|archive|archive_transitive|strict`, вывод списка архивированных,
+    ошибки, неверный enum; цепочка и пустой случай `archive_transitive`),
+    `gc mark-adapter-stale/archive-adapter/restore-adapter`, `adapter create/list/
     show/delete` (включая префиксы id, ошибки, отсутствие файла; Фаза 5:
     `list --with-scores --query TEXT` — ранжирование, scores, `archived adapters skipped`,
     пустой запрос, пустой индекс, help), `kv create/show/delete` (`test_kv_cli.py`:

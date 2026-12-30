@@ -9,6 +9,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Даты релизов: `2026-12-28` для 0.6.0 (первый публичный релиз); более ранние фазы помечены
 `TBD`, так как исторические даты не сохранились.
 
+## [0.9.0] - 2026-XX-XX
+
+Closes #3: opt-in транзитивный каскад архивации для `delete_capsule`.
+
+### Added
+
+- Новый явный режим каскада `cascade="archive_transitive"` в `CascadeMode`/`CASCADE_MODES`
+  (`index/repository.py`) и CLI `CascadeChoice.ARCHIVE_TRANSITIVE` (`cli/gc.py`): архивирует
+  все достижимые `active`/`stale` `PROVENANCE`-зависимые на любой глубине в той же
+  транзакции, что и удаление цели (`updated_at = now`), затем удаляет цель. Обход по
+  обратным рёбрам продолжается через уже `archived`-узлы без их изменения (статус и
+  `updated_at` не трогаются); циклы обрываются `seen`-множеством. Режим не блокирует и
+  никогда не бросает `GcTransitionError`; отсутствующая цель → `CapsuleNotFoundError` (GC)
+  / `False` (репозиторий).
+- GC возвращает все реально архивированные id (отсортированы), логирует
+  `gc_cascade_archive` с `cascade="archive_transitive"`, полным списком `archived_ids` и
+  `count` (только если список непуст), логирует `gc_capsule_deleted` и инвалидирует
+  `PrefetchCache` для цели и всех достижимых зависимых (любого статуса, включая
+  `archived`-узлы на пути).
+- `keep_provenance_sources` сохраняет смысл: он только сохраняет входящие dangling
+  `PROVENANCE`-рёбра от перечисленных id; для `archive_transitive` в keep также входят
+  все достижимые уже архивные или архивируемые каскадом зависимые. Явные id никогда не
+  освобождают достижимый `active`/`stale`-зависимый от архивации.
+- CLI `gc delete-capsule <id> --cascade archive_transitive` печатает
+  `cascade archive_transitive: archived N transitive dependent(s): ...` или
+  `cascade archive_transitive: no transitive dependents archived`; вывод существующих
+  `dangling`/`archive`/`strict` не меняется.
+- Тесты: `tests/unit/index/test_index_archive_transitive.py` (цепочка всех active,
+  archived на пути не тронут с прежним `updated_at`, active над archived, ветвление +
+  stale, цикл, нет зависимых, отсутствующая цель, неизвестный cascade,
+  `keep_provenance_sources`, регрессия `dangling`/`archive`/`strict`, откат транзакции при
+  сбое удаления), `tests/unit/gc/test_gc_archive_transitive.py` (цепочка, archived на пути,
+  active над archived, ветвление, цикл, нет зависимых / только archived, отсутствующая
+  цель, аудит `gc_cascade_archive` с полным списком, инвалидация `PrefetchCache` цели и
+  всех достижимых, `keep_provenance_sources`), CLI-тест для `--cascade archive_transitive`
+  и help.
+- Документация EN + RU: раздел GC/каскадов в ARCHITECTURE (семантика режима, обход через
+  archived, `keep_provenance_sources`, порядок транзакции, аудит/кэш), удалена строка про
+  транзитивную архивацию из таблицы `TODO(Post-prototype)` и обновлены разделы
+  TODO/тестов/CLI; README (упоминания GC, статус-метрики, версия); CONTRIBUTING (удалена
+  задача про транзитивный каскад). Новых зависимостей и изменений `Settings` нет.
+
+### Changed
+
+- Версия пакета поднята до `0.9.0` (`pyproject.toml`, `capsule_memory.__version__`,
+  `uv.lock`); статус-метрики README обновлены по фактическому прогону (1047 non-slow passed,
+  1 skipped, 7 slow deselected, покрытие 96.73%).
+- Breaking-изменений нет: `dangling`, `archive` и `strict` сохраняют прежнее поведение;
+  основные числа демо не изменились.
+
 ## [0.8.0] - 2026-XX-XX
 
 Follow-up релиз по итогам проверки реальной мультиязычной модели в #4: метаданные модели

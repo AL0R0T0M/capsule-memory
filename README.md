@@ -2,12 +2,12 @@
 
 **English** | [Русский](README.ru.md)
 
-Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.8.0 (prototype closed).
+Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.9.0 (prototype closed).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.70%](https://img.shields.io/badge/coverage-96.70%25-brightgreen.svg)](#status-prototype-closed)
+[![Coverage: 96.73%](https://img.shields.io/badge/coverage-96.73%25-brightgreen.svg)](#status-prototype-closed)
 
 > Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
 > a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
@@ -96,7 +96,8 @@ routing, KV checkpoints, prefetch, GC, cascading delete and isolated Phase 6 blo
    mix.
 5. **GC** — TTL marks capsules/adapters `stale`, explicit `archive`/`restore`, dangling
    provenance computed on the fly, checked `delete_capsule` with `dangling`/`archive`/
-   `strict` cascades.
+   `archive_transitive` (opt-in transitive archive of reachable `active`/`stale`
+   dependents, walking through `archived` nodes)/`strict` cascades.
 6. **LoRA bank** — real ADPT structure and metadata, deterministic fake matrices; adapters
    are routed `explicit > agent > semantic > none` over an adapter ANN.
 7. **KV checkpoints** — one `.kvpt` per capsule+chunk, linked through the index; fake
@@ -191,7 +192,7 @@ two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
   answer, chunks, outcome, NSI group, adapter stack and agent metadata as one unit.
 * **Provenance edges are first-class.** A derived capsule knows which slices of other
   capsules it was built from; this supports audit, on-the-fly dangling status, deletion
-  safety and cascade policies (`dangling` / `archive` / `strict`).
+  safety and cascade policies (`dangling` / `archive` / `archive_transitive` / `strict`).
 * **Versioned NSI with redirects.** Groups and agents are append-only dictionary versions;
   merge/split/deprecate chains resolve old references to current names without rewriting
   historical capsules.
@@ -230,19 +231,21 @@ two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
 
 ## Status: prototype closed
 
-Capsule Memory is a **closed reference prototype** (v0.8.0), not a production deployment.
+Capsule Memory is a **closed reference prototype** (v0.9.0), not a production deployment.
 
 * **6 phases** — capsule format/index/cache, NSI/GC/provenance, LoRA bank/agents, KV
   checkpoints/prefetch, semantic adapter routing/cascades, transitive strict/rebuild/outcome
   detector.
-* **1028 tests passed, 1 skipped, 7 slow tests deselected** in the CI baseline (optional
+* **Post-prototype 0.9.0** — opt-in `delete_capsule(cascade="archive_transitive")` for
+  transitive archiving of reachable `active`/`stale` dependents (issue #3).
+* **1047 tests passed, 1 skipped, 7 slow tests deselected** in the CI baseline (optional
   `fastembed` and `hnswlib` extras are not installed; slow real-model tests run with
   `uv run pytest -m slow` after `uv sync --extra fastembed`).
-* **96.70% coverage** (branch coverage; gate is 80%).
+* **96.73% coverage** (branch coverage; gate is 80%).
 * **57 source files under `mypy --strict`**, plus `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
-* **Version 0.8.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
+* **Version 0.9.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's NOT done (honest)
 
@@ -257,7 +260,6 @@ This is a prototype; the following are intentionally outside its scope and marke
 * encryption (`enc_id` reserved; `UnsupportedFeatureError` for any other value) and JWT
   passports (both dropped in Phase 1; NSI version + `IN_GROUP` replaced JWT);
 * NSI autoclustering and a semantic capsule boundary detector;
-* transitive cascade archive (Phase 6 adds transitive **check** for `strict` only);
 * `kv_checkpoint_ref` inside `CHUNK_TABLE` (format v2); the link lives in the index and
   works unchanged.
 
@@ -271,7 +273,7 @@ Full design, formats, invariants, diagrams and the `TODO(Post-prototype)` table:
   formats; preserved from the earlier root README);
 * [docs/PHASES.md](docs/PHASES.md) — how the design evolved through Phases 1–6,
   breaking changes, rejected ideas;
-* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.8.0`.
+* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.9.0`.
 
 Main sections of the architecture document:
 

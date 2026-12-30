@@ -7,7 +7,8 @@ never compared with each other.
 
 Phase 5: the repository owns the text :class:`Embedder` (``repository.embedder``) and
 implements semantic adapter search, the adapter ANN, the ``adapters.embedding`` migration
-backfill, and cascading ``delete_capsule`` (``dangling`` / ``archive`` / ``strict``).
+backfill, and cascading ``delete_capsule`` (``dangling`` / ``archive`` /
+``archive_transitive`` / ``strict``).
 """
 
 from __future__ import annotations
@@ -67,9 +68,11 @@ from capsule_memory.nsi.store import NsiStore
 
 _log = get_logger(__name__)
 
-#: Allowed ``delete_capsule`` cascade modes (Phase 5).
-CascadeMode = Literal["dangling", "archive", "strict"]
-CASCADE_MODES: frozenset[str] = frozenset(("dangling", "archive", "strict"))
+#: Allowed ``delete_capsule`` cascade modes (Phase 5; ``archive_transitive`` 0.9.0).
+CascadeMode = Literal["dangling", "archive", "archive_transitive", "strict"]
+CASCADE_MODES: frozenset[str] = frozenset(
+    ("dangling", "archive", "archive_transitive", "strict")
+)
 
 
 class CapsuleNotFoundError(LookupError):
@@ -480,7 +483,13 @@ class IndexRepository(Protocol):
         keep_provenance_sources: Sequence[str] = (),
         now: datetime | None = None,
     ) -> bool:
-        """Delete a capsule row/chunks/edges with the requested PROVENANCE cascade mode."""
+        """Delete a capsule row/chunks/edges with the requested PROVENANCE cascade mode.
+
+        ``dangling``/``archive``/``strict`` behave as in Phases 5-6; the opt-in
+        ``archive_transitive`` (0.9.0) archives every reachable ``active``/``stale``
+        dependent (walking through already archived nodes without touching them) and
+        deletes the capsule in one transaction.
+        """
         ...
 
     def close(self) -> None:
@@ -1968,7 +1977,7 @@ class SqliteIndexRepository:
         keep_provenance_sources: Sequence[str] = (),
         now: datetime | None = None,
     ) -> bool:
-        """Delete a capsule row, its chunks and touching edges (Phase 4 Q5 + Phases 5-6).
+        """Delete a capsule row, its chunks and touching edges (Phase 4 Q5 + Phases 5-6 + 0.9.0).
 
         ``cascade`` selects what happens to PROVENANCE dependents:
 
@@ -1978,6 +1987,12 @@ class SqliteIndexRepository:
         * ``archive``: direct active/stale dependents are archived in the same transaction
           (``updated_at = now``) and then the capsule is deleted; their PROVENANCE edges
           stay as dangling audit records (already archived dependents are left untouched);
+        * ``archive_transitive`` (0.9.0, opt-in): every reachable dependent at any depth
+          that is ``active``/``stale`` is archived (``updated_at = now``) in the same
+          transaction and then the capsule is deleted. The reverse PROVENANCE walk
+          continues through already ``archived`` nodes without modifying them (status and
+          ``updated_at`` stay untouched); cycles are broken by the ``seen`` set. This mode
+          never blocks and never raises :class:`ProvenanceDependentsError`;
         * ``strict`` (Phase 6): every reachable dependent at any depth is checked; any
           reachable ``active``/``stale`` capsule raises :class:`ProvenanceDependentsError`
           with the list of all such ids. ``archived`` reachable dependents are not
@@ -1986,10 +2001,13 @@ class SqliteIndexRepository:
           nothing.
 
         ``keep_provenance_sources`` keeps incoming PROVENANCE edges from additional
-        capsule ids (on top of archived direct dependents). Incoming PROVENANCE edges
-        from archived dependents stay; all other touching edges are removed. The
-        in-memory ANN indexes are updated (they are derived from SQLite and rebuilt on
-        open anyway). File unlink / cache invalidation are done by the GC, not here.
+        capsule ids (on top of archived direct dependents; for ``archive_transitive`` on
+        top of every reachable archived or archived-by-cascade dependent). Incoming
+        PROVENANCE edges from those sources stay as dangling audit records; all other
+        touching edges are removed. Explicit ids only preserve edges: they never exempt a
+        reachable active/stale dependent from archiving. The in-memory ANN indexes are
+        updated (they are derived from SQLite and rebuilt on open anyway). File unlink /
+        cache invalidation are done by the GC, not here.
         """
         if cascade not in CASCADE_MODES:
             raise ValueError(
@@ -2000,11 +2018,13 @@ class SqliteIndexRepository:
         if self._store.get_capsule(capsule_id) is None:
             return False
         dependents = self.provenance_dependents(capsule_id)
+        reachable: list[CapsuleRow] = []
         to_archive: list[CapsuleRow]
         if cascade == "strict":
+            reachable = self.provenance_dependents_transitive(capsule_id)
             reachable_live = [
                 row
-                for row in self.provenance_dependents_transitive(capsule_id)
+                for row in reachable
                 if row.content_status is not ContentStatus.ARCHIVED
             ]
             if reachable_live:
@@ -2014,6 +2034,13 @@ class SqliteIndexRepository:
                     cascade,
                 )
             to_archive = []
+        elif cascade == "archive_transitive":
+            reachable = self.provenance_dependents_transitive(capsule_id)
+            to_archive = [
+                row
+                for row in reachable
+                if row.content_status is not ContentStatus.ARCHIVED
+            ]
         elif cascade == "dangling":
             live = [
                 row
@@ -2031,10 +2058,11 @@ class SqliteIndexRepository:
                 for row in dependents
                 if row.content_status is not ContentStatus.ARCHIVED
             ]
+        keep_rows = reachable if cascade == "archive_transitive" else dependents
         to_archive_ids = {row.capsule_id for row in to_archive}
         keep: set[str] = {
             str(row.capsule_id)
-            for row in dependents
+            for row in keep_rows
             if row.content_status is ContentStatus.ARCHIVED
             or row.capsule_id in to_archive_ids
         }
