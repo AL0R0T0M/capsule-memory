@@ -6,11 +6,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Release dates: `2026-12-28` for 0.6.0 (initial public release); earlier phases are marked
-`TBD` because their historical dates were not preserved. See [CHANGELOG.ru.md](CHANGELOG.ru.md)
-for the Russian version.
+Release dates: `2026-12-28` for 0.6.0 (initial public release) and `2026-12-31` for 1.0.0
+(prototype closed); 0.7.0–0.11.0 follow their merged commits (`2026-12-30`–`2026-12-31`).
+Earlier phases 0.1.0–0.5.0 are marked `TBD` because their historical dates were not preserved.
+See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
-## [0.11.0] - 2026-XX-XX
+## [1.0.0] - 2026-12-31
+
+**Prototype closed.** Capsule Memory v1.0.0 is the final release of the reference prototype:
+all six phases and the post-prototype work from 0.7.0 to 0.11.0 are included, and all
+prototype issues (#2, #3, #5 and earlier) are closed. It is a reference implementation, not a
+production deployment; the API may change in Post-prototype work.
+
+### Included since v0.6.0
+
+- **0.7.0** — multilingual fastembed setting (`MULTILINGUAL_FASTEMBED_MODEL`, RU + EN,
+  optional extra; `hash` remains the default) and `kv delete-chunk` (PR #6, PR #7, issue #4).
+- **0.8.0** — `embedding_model` metadata with same-dimension model-switch detection,
+  ANN exclusion and `embedding rebuild`; outcome-detector question/request guard and
+  margin-based semantic calibration (PR #8).
+- **0.9.0** — opt-in transitive archive cascade
+  `delete_capsule(cascade="archive_transitive")` (PR #9, issue #3).
+- **0.10.0** — opt-in `float16` dtype for ADPT and KVPT artifacts
+  (`adapter_dtype`/`kv_dtype`, CLI `--dtype`) (PR #10, issue #2).
+- **0.11.0** — opt-in real local LLM generation via Ollama (`LLMBackend`/`OllamaBackend`,
+  CLI `llm status`/`llm generate`; default remains deterministic `FakeLLMBackend`,
+  `llm_backend="fake"`) (PR #11, issue #5).
+- Post-prototype docs, tests, migrations and `TODO(Post-prototype)` table updates for the
+  items above.
+
+### Release notes
+
+- **Reference prototype, not production.** The contribution is the architecture, file
+  formats, invariants and tested reference implementation; the API may change in
+  Post-prototype work.
+- **Default behavior is deterministic.** `llm_backend="fake"` and `embed_backend="hash"`
+  remain the defaults; `fastembed` is an optional extra and Ollama is an external opt-in
+  service. No new mandatory dependencies were added after Phase 2.
+- **Still mock/fake:** real KV values (KVPT layers are SHAKE-256 generated), real attention
+  for `attention_ema`, real LoRA training/weights/composition, and a real tokenizer for
+  chunk/ANN tokens (capsule/chunk tokens stay hash tokens). Other real LLM backends
+  (`llama.cpp`/`transformers`) are not included.
+- **No breaking changes relative to 0.11.0:** v1.0.0 is a milestone release.
+- **Verification:** `ruff check src tests scripts`, `mypy --strict src` (61 source files),
+  `pytest -q -m "not slow" --cov=capsule_memory --cov-fail-under=80` (1142 passed, 1 skipped,
+  9 slow deselected, 96.77% branch coverage), demo exit 0 with
+  `confirmed=4, inferred=1, unknown=1, failed=2, draft=1`, quickstart exit 0. Slow
+  real-model tests are excluded from CI; Ollama tests skip with a clear reason when the
+  server/model is unavailable.
+- **Not measured here:** no A/B/C benchmark or performance claim is included in v1.0.0;
+  benchmarking is a separate Post-prototype task.
+- Full release notes: `docs/RELEASE_NOTES_1.0.0.md`.
+
+### Metadata
+
+- Package version bumped to `1.0.0` (`pyproject.toml`, `capsule_memory.__version__`,
+  `uv.lock`); README/ARCHITECTURE status and `docs/PUBLISHING.md` refreshed for the release.
+
+## [0.11.0] - 2026-12-31
 
 Closes #5: opt-in real local LLM generation via Ollama while the deterministic fake backend remains the default.
 
@@ -68,7 +121,7 @@ Closes #5: opt-in real local LLM generation via Ollama while the deterministic f
   numbers/fake capsule bytes/trace are unchanged; KVPT, `attention_ema`, LoRA weights and
   hash chunk tokens are untouched. `llama_cpp`/`transformers` backends are not included.
 
-## [0.10.0] - 2026-XX-XX
+## [0.10.0] - 2026-12-31
 
 Closes #2: optional `float16` dtype for adapter (ADPT) and KV checkpoint (KVPT) artifacts.
 
@@ -126,7 +179,7 @@ Closes #2: optional `float16` dtype for adapter (ADPT) and KV checkpoint (KVPT) 
 - No breaking changes: float32 stays the default, ADPT/KVPT format versions stay 1, existing
   float32 artifacts remain readable and byte-for-byte compatible; demo numbers are unchanged.
 
-## [0.9.0] - 2026-XX-XX
+## [0.9.0] - 2026-12-31
 
 Closes #3: opt-in transitive archive cascade for `delete_capsule`.
 
@@ -177,7 +230,7 @@ Closes #3: opt-in transitive archive cascade for `delete_capsule`.
 - No breaking changes: `dangling`, `archive` and `strict` keep their previous behavior;
   demo main numbers are unchanged.
 
-## [0.8.0] - 2026-XX-XX
+## [0.8.0] - 2026-12-30
 
 Follow-up release for issues found on the real multilingual model in #4: embedding model
 metadata (same-dimension model switches) and outcome detector calibration.
@@ -245,7 +298,7 @@ metadata (same-dimension model switches) and outcome detector calibration.
 - `FastEmbedder` typing under an installed `fastembed` extra no longer reports an unused
   `type: ignore` (`import-not-found, unused-ignore`).
 
-## [0.7.0] - 2026-XX-XX
+## [0.7.0] - 2026-12-30
 
 Minor post-prototype release: multilingual fastembed support (issue #4) and single-chunk KV
 checkpoint deletion (PR #6).

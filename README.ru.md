@@ -4,7 +4,7 @@
 
 Капсульная память для контекста LLM: индексируемые артефакты с provenance, графовый
 индекс, НСИ, GC, банк LoRA-адаптеров, KV-чекпоинты, prefetch. Референсный прототип,
-v0.11.0 (прототип закрыт).
+v1.0.0 (прототип закрыт).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -15,7 +15,7 @@ v0.11.0 (прототип закрыт).
 > индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
 > LoRA-адаптеров, KV-чекпоинты, фоновый prefetch, семантический роутинг адаптеров и
 > семантический outcome-детектор. Генератор ответов по умолчанию — детерминированный
-> `FakeLLMBackend` (модель не нужна); в 0.11.0 поддерживается opt-in реальная локальная
+> `FakeLLMBackend` (модель не нужна); с 0.11.0 поддерживается opt-in реальная локальная
 > LLM через Ollama (`llm_backend="ollama"`). Hash-токены/эмбеддинги, KV-чекпоинты и
 > LoRA-адаптеры остаются детерминированными mock-слоями; вклад проекта — архитектура,
 > форматы файлов, правила жизненного цикла и протестированная референсная реализация.
@@ -281,8 +281,10 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 
 ## Статус: прототип закрыт
 
-Capsule Memory — **закрытый референсный прототип** (v0.11.0), а не production-развёртывание.
+Capsule Memory — **закрытый референсный прототип** (v1.0.0), а не production-развёртывание.
 
+* **v1.0.0** — релиз, закрывающий референсный прототип: включены все шесть фаз и
+  пост-прототипные пункты от 0.7.0 до 0.11.0; все issues прототипа закрыты.
 * **6 фаз** — формат капсул/индекс/кэш, НСИ/GC/provenance, банк LoRA/агенты,
   KV-чекпоинты/prefetch, семантический роутинг адаптеров/каскады, транзитивный
   strict/rebuild/outcome-детектор.
@@ -297,10 +299,10 @@ Capsule Memory — **закрытый референсный прототип** 
   extras и модели Ollama не требуются; медленные real-model тесты запускаются через
   `uv run pytest -m slow`; Ollama-тесты пропускаются, если сервер/модель недоступны).
 * **Покрытие 96.77%** (branch coverage; порог — 80%).
-* **57 исходных файлов под `mypy --strict`**, плюс `ruff check src tests scripts`.
+* **61 исходный файл под `mypy --strict`**, плюс `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
-* **Версия 0.11.0**; история семантического версионирования — в
+* **Версия 1.0.0**; история семантического версионирования — в
   [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
 ## Что НЕ сделано (честно)
@@ -331,7 +333,7 @@ Capsule Memory — **закрытый референсный прототип** 
   заметки по фазам, форматы; сохранён из прежнего корневого README, EN);
 * [docs/PHASES.ru.md](docs/PHASES.ru.md) — как дизайн эволюционировал в Фазах 1–6,
   breaking changes, отвергнутые идеи;
-* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.11.0`.
+* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `1.0.0`.
 
 Основные разделы документа архитектуры:
 
@@ -426,9 +428,10 @@ prefill/внимание и обучение LoRA — явные `TODO(Post-prot
 исключаются из ANN до `embedding rebuild`, который заполняет имя новой модели. Строки после
 миграции с <= 0.7.0 имеют `embedding_model = NULL` и тоже требуют rebuild.
 
-**Где точные цифры ранних фаз?** Подтверждённые метрики сохранены только для Фаз 5
-(895 tests / 96.78%) и 6 (955 tests / 96.66%); итоги ранних фаз описаны качественно в
-[docs/PHASES.ru.md](docs/PHASES.ru.md).
+**Где точные цифры?** Текущий релиз v1.0.0: 1142 passed, 1 skipped, 9 slow-тестов
+deselected, покрытие 96.77% (branch coverage), `mypy --strict` на 61 исходном файле.
+Исторические метрики Фазы 5 (895 tests / 96.78%) и Фазы 6 (955 tests / 96.66%)
+сохранены; итоги ранних фаз описаны качественно в [docs/PHASES.ru.md](docs/PHASES.ru.md).
 
 **Как внести вклад?** См. [CONTRIBUTING.ru.md](CONTRIBUTING.ru.md); good first issues
 перечислены там и выведены из таблицы `TODO(Post-prototype)`.
