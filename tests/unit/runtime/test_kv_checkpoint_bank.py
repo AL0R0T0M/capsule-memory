@@ -113,6 +113,35 @@ def test_create_writes_artifact_and_index_link(make_env) -> None:
     assert reader.read_header(path).comp_id == 0x01  # configured dictionary is used
 
 
+def test_create_float16_explicit_and_from_settings(make_env) -> None:
+    env = make_env()
+    explicit = env.bank.create(env.cid, 0, CHUNK0, dtype=KvCheckpointDtype.FLOAT16)
+    assert explicit.meta.dtype is KvCheckpointDtype.FLOAT16
+    path = env.bank.path_for(env.cid, 0)
+    reader = KvCheckpointReader.from_dict_path(env.settings.zstd_dict_path)
+    elements = CHUNK0.length * env.settings.kv_d_kv
+    assert [entry.uncompressed_len for entry in reader.read_chunk_table(path)] == [
+        elements * 2,
+        elements * 2,
+    ]
+    assert reader.read_all(path) == explicit
+    assert env.bank.load(env.cid, 0) == explicit
+    assert env.bank.load_layer(env.cid, 0, 0) == explicit.layers[0]
+    assert env.repository.kv_checkpoint_path(env.cid, 0) == path
+
+    # Settings default (kv_dtype=float16) is used when dtype is not passed explicitly.
+    env16 = make_env(kv_dtype="float16")
+    from_settings = env16.bank.create(env16.cid, 0, CHUNK0)
+    assert from_settings.meta.dtype is KvCheckpointDtype.FLOAT16
+    path16 = env16.bank.path_for(env16.cid, 0)
+    assert reader.read_all(path16) == from_settings
+    assert reader.read_meta(path16).dtype is KvCheckpointDtype.FLOAT16
+    # explicit float32 override still wins over the float16 default
+    override32 = env16.bank.create(env16.cid, 1, CHUNK1, dtype=KvCheckpointDtype.FLOAT32)
+    assert override32.meta.dtype is KvCheckpointDtype.FLOAT32
+    assert reader.read_all(env16.bank.path_for(env16.cid, 1)) == override32
+
+
 def test_create_overrides_clock_and_overwrites(make_env) -> None:
     env = make_env()
     bank = env.bank
@@ -165,7 +194,9 @@ def test_create_validation_errors(make_env) -> None:
     with pytest.raises(ValueError, match="d_kv"):
         env.bank.create(env.cid, 0, CHUNK0, d_kv=0)
     with pytest.raises(ValueError, match="dtype"):
-        env.bank.create(env.cid, 0, CHUNK0, dtype="float16")  # type: ignore[arg-type]
+        env.bank.create(env.cid, 0, CHUNK0, dtype="bfloat16")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="dtype"):
+        env.bank.create(env.cid, 0, CHUNK0, dtype="int8")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="non-empty"):
         env.bank.create(env.cid, 0, TokenRange(1, 1))
     assert env.repository.list_kv_checkpoints(env.cid) == []
@@ -184,7 +215,8 @@ def test_constructor_validation_and_from_settings(make_env, tmp_path: Path) -> N
         {"default_n_heads": 0},
         {"default_d_kv": 0},
         {"default_n_layers": True},
-        {"default_dtype": "float16"},
+        {"default_dtype": "bfloat16"},
+        {"default_dtype": "int8"},
     ):
         with pytest.raises(ValueError):
             KvCheckpointBank(env.repository, **base, **bad)

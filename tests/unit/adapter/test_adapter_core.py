@@ -16,6 +16,7 @@ from capsule_memory.core.adapter import (
     Adapter,
     AdapterDtype,
     AdapterMeta,
+    _coerce_matrix,
     compute_adapter_content_hash,
     generate_lora_matrices,
     make_adapter,
@@ -167,8 +168,9 @@ def test_generate_lora_matrices_validation() -> None:
         generate_lora_matrices(**_spec(alpha=-1.0))
     with pytest.raises(ValueError, match="d_model"):
         generate_lora_matrices(**_spec(d_model=0))
-    with pytest.raises(ValueError, match="dtype"):
-        generate_lora_matrices(**_spec(dtype="float16"))
+    for bad_dtype in ("bfloat16", "int8", "float64", ""):
+        with pytest.raises(ValueError, match="dtype"):
+            generate_lora_matrices(**_spec(dtype=bad_dtype))
     with pytest.raises(ValueError, match="target_modules"):
         generate_lora_matrices(**_spec(target_modules=()))
 
@@ -295,7 +297,10 @@ def test_adapter_normalizes_inputs() -> None:
         ({"target_modules": ("q_proj", "q_proj")}, "duplicates"),
         ({"target_modules": (" ",)}, "target_modules"),
         ({"target_modules": "q_proj"}, "list or tuple"),
-        ({"dtype": "float16"}, "dtype"),
+        ({"dtype": "bfloat16"}, "dtype"),
+        ({"dtype": "int8"}, "dtype"),
+        ({"dtype": "float64"}, "dtype"),
+        ({"dtype": ""}, "dtype"),
         ({"created_at": datetime(2026, 1, 1)}, "timezone-aware"),
         ({"agent_ids": ("a", "a")}, "duplicates"),
         ({"agent_ids": ("",)}, "agent_ids"),
@@ -418,17 +423,167 @@ def test_adapter_meta_validation() -> None:
 
 def test_dtype_enum_values_and_pack_helpers() -> None:
     assert AdapterDtype("float32") is AdapterDtype.FLOAT32
+    assert AdapterDtype("float16") is AdapterDtype.FLOAT16
     assert AdapterDtype.FLOAT32.value == "float32"
-    with pytest.raises(ValueError):
-        AdapterDtype("float16")
+    assert AdapterDtype.FLOAT16.value == "float16"
+    for bad in ("bfloat16", "int8", "float64", ""):
+        with pytest.raises(ValueError):
+            AdapterDtype(bad)
     matrix = ((1.0, -2.5), (0.0, 3.25))
     raw = pack_matrix(matrix)
     assert len(raw) == 4 * 4
     assert raw == struct.pack("<4f", 1.0, -2.5, 0.0, 3.25)
     assert unpack_matrix(raw, 2, 2) == matrix
+    # float16: half the width, binary16-exact values round-trip byte-for-byte
+    matrix16 = ((1.0, -2.5), (0.0, 0.25))
+    raw16 = pack_matrix(matrix16, AdapterDtype.FLOAT16)
+    assert len(raw16) == 4 * 2
+    assert raw16 == struct.pack("<4e", 1.0, -2.5, 0.0, 0.25)
+    unpacked16 = unpack_matrix(raw16, 2, 2, AdapterDtype.FLOAT16)
+    assert unpacked16 == matrix16
+    assert pack_matrix(unpacked16, AdapterDtype.FLOAT16) == raw16
     with pytest.raises(ValueError, match="bytes"):
         unpack_matrix(raw, 2, 3)
-    with pytest.raises(ValueError, match="dtype"):
-        pack_matrix(matrix, "float16")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="bytes"):
+        unpack_matrix(raw, 2, 2, AdapterDtype.FLOAT16)  # 16 B, float16 expects 8 B
+    with pytest.raises(ValueError, match="bytes"):
+        unpack_matrix(raw16, 2, 2)  # 8 B, float32 expects 16 B
+    for bad in ("bfloat16", "int8", "float64", ""):
+        with pytest.raises(ValueError, match="dtype"):
+            pack_matrix(matrix, bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="dtype"):
+            unpack_matrix(raw, 2, 2, bad)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="representable"):
+        pack_matrix(((70000.0,),), AdapterDtype.FLOAT16)
+    assert pack_matrix(()) == b""
     assert UUID(str(uuid7())).version == 7
     assert hashlib.sha256(b"").hexdigest() != ""
+
+
+def test_float16_generation_is_deterministic_quantized_and_finite() -> None:
+    spec = _spec(dtype=AdapterDtype.FLOAT16, d_model=8, rank=4)
+    first = generate_lora_matrices(**spec)
+    second = generate_lora_matrices(**spec)
+    assert first == second
+    matrix_a, matrix_b = first
+    for matrix, scale in ((matrix_a, 1.0 / math.sqrt(8)), (matrix_b, 1.0 / math.sqrt(4))):
+        for row in matrix:
+            for value in row:
+                assert math.isfinite(value)
+                assert -scale - 1e-3 <= value <= scale + 1e-3
+                assert struct.unpack("<e", struct.pack("<e", value))[0] == value
+    assert unpack_matrix(
+        pack_matrix(matrix_a, AdapterDtype.FLOAT16), 8, 4, AdapterDtype.FLOAT16
+    ) == matrix_a
+    assert unpack_matrix(
+        pack_matrix(matrix_b, AdapterDtype.FLOAT16), 4, 8, AdapterDtype.FLOAT16
+    ) == matrix_b
+    # float32 values/matrices are unchanged and differ from float16 (dtype is in the spec)
+    matrix32_a, matrix32_b = generate_lora_matrices(
+        **_spec(dtype=AdapterDtype.FLOAT32, d_model=8, rank=4)
+    )
+    assert (matrix32_a, matrix32_b) == generate_lora_matrices(
+        **_spec(dtype=AdapterDtype.FLOAT32, d_model=8, rank=4)
+    )
+    assert (matrix32_a, matrix32_b) != (matrix_a, matrix_b)
+
+
+def test_float16_generation_large_shape_does_not_overflow() -> None:
+    matrix_a, matrix_b = generate_lora_matrices(
+        name="big", role="r", rank=64, alpha=8.0, d_model=64, dtype=AdapterDtype.FLOAT16
+    )
+    assert len(matrix_a) == 64 and len(matrix_a[0]) == 64
+    assert len(matrix_b) == 64 and len(matrix_b[0]) == 64
+    assert all(
+        math.isfinite(value) for row in matrix_a for value in row
+    )
+    raw = pack_matrix(matrix_a, AdapterDtype.FLOAT16)
+    assert len(raw) == 64 * 64 * 2
+    assert unpack_matrix(raw, 64, 64, AdapterDtype.FLOAT16) == matrix_a
+
+
+def test_float16_adapter_coercion_quantizes_and_rejects_overflow() -> None:
+    adapter = make_adapter(
+        name="raw", role="test", rank=2, alpha=4.0, d_model=3,
+        dtype=AdapterDtype.FLOAT16, created_at=T0,
+    )
+    raw = Adapter(
+        adapter_id=uuid7(),
+        name="raw2",
+        role="test",
+        rank=2,
+        alpha=4.0,
+        d_model=3,
+        target_modules=("q_proj",),
+        dtype=AdapterDtype.FLOAT16,
+        created_at=T0,
+        matrix_a=[[0.1 + 0.2] * 2 for _ in range(3)],
+        matrix_b=[[1.0] * 3 for _ in range(2)],
+    )
+    expected = struct.unpack("<e", struct.pack("<e", 0.1 + 0.2))[0]
+    assert raw.matrix_a[0][0] == expected
+    assert adapter.dtype is AdapterDtype.FLOAT16
+    assert unpack_matrix(
+        pack_matrix(adapter.matrix_a, AdapterDtype.FLOAT16), 3, 2, AdapterDtype.FLOAT16
+    ) == adapter.matrix_a
+    with pytest.raises(ValueError, match="representable in float16"):
+        _coerce_matrix([[70000.0]], 1, 1, "matrix", dtype=AdapterDtype.FLOAT16)
+    # finite values just outside float16 range are rejected, not clamped to inf
+    with pytest.raises(ValueError, match="representable in float16"):
+        _coerce_matrix([[-70000.0]], 1, 1, "matrix", dtype=AdapterDtype.FLOAT16)
+
+
+def test_content_hash_differs_between_float32_and_float16() -> None:
+    spec = _spec(dtype=AdapterDtype.FLOAT16)
+    matrix_a, matrix_b = generate_lora_matrices(**spec)
+    params: dict[str, Any] = {
+        "name": "code-helper",
+        "role": "code-assistant",
+        "rank": RANK,
+        "alpha": 4.0,
+        "d_model": D_MODEL,
+        "target_modules": ("q_proj", "v_proj"),
+        "matrix_a": matrix_a,
+        "matrix_b": matrix_b,
+    }
+    hash16 = compute_adapter_content_hash(**params, dtype=AdapterDtype.FLOAT16)
+    hash32_same_matrices = compute_adapter_content_hash(
+        **params, dtype=AdapterDtype.FLOAT32
+    )
+    assert hash16 != hash32_same_matrices
+    assert hash16 == make_adapter(
+        **_spec(dtype=AdapterDtype.FLOAT16), created_at=T0
+    ).content_hash
+
+
+def test_float32_content_hash_regression_unchanged() -> None:
+    # Hardcoded hash computed by the pre-float16 implementation (format version 1): float32
+    # must stay byte-for-byte compatible.
+    adapter = make_adapter(
+        name="code-helper",
+        role="code-assistant",
+        rank=2,
+        alpha=4.0,
+        d_model=3,
+        target_modules=("q_proj", "v_proj"),
+        created_at=T0,
+        adapter_id=uuid7(),
+    )
+    assert adapter.dtype is AdapterDtype.FLOAT32
+    assert adapter.content_hash == (
+        "25afd12d7657111a8e8b1e9b3977e474ed22a9eecafcc192d55405fee77d4d40"
+    )
+    adapter16 = make_adapter(
+        name="code-helper",
+        role="code-assistant",
+        rank=2,
+        alpha=4.0,
+        d_model=3,
+        target_modules=("q_proj", "v_proj"),
+        dtype=AdapterDtype.FLOAT16,
+        created_at=T0,
+        adapter_id=uuid7(),
+    )
+    assert adapter16.content_hash == (
+        "42f21784f9e4408e193da1cfe64eaa7a48747e1ca9a7701e6d15fe11d2a8fa1a"
+    )

@@ -1,17 +1,22 @@
 ﻿"""KV checkpoint domain models with deterministic fake layer matrices (no I/O).
 
 A KV checkpoint covers exactly one chunk of one capsule: for every layer ``0..n_layers-1``
-it stores a fake ``(n_tokens × d_kv)`` float32 matrix (one row per token of the chunk).
+it stores a fake ``(n_tokens × d_kv)`` matrix (one row per token of the chunk) in ``dtype``
+— ``float32`` (LE, default) or ``float16`` (IEEE 754 binary16, LE via ``struct`` ``'e'``).
 The *structure* (layers, heads, d_kv, token range tied to the chunk) is real so the binary
 format and the index linkage survive into a phase with a real model; the *values* are
 fake: SHAKE-256 from ``(capsule_id, chunk_id, layer_idx, token_range, d_kv)``, uniform in
-``[-1/√d_kv, +1/√d_kv]`` quantized to float32. Same inputs -> same matrices and hash.
+``[-1/√d_kv, +1/√d_kv]`` quantized to the target dtype. The SHAKE seed does not depend on
+``dtype``, so float32 values stay byte-for-byte unchanged; float16 is the same stream
+rounded to binary16. Same inputs -> same matrices and hash.
 
 ``content_hash`` = SHA-256 over the canonical JSON
 ``(capsule_id, chunk_id, token_range, n_layers, n_heads, d_kv, dtype)`` plus the packed
-layers; ``checkpoint_id`` and ``created_at`` are not content and are excluded.
+layers in the target dtype (raw bytes; verified before unpacking on read);
+``checkpoint_id`` and ``created_at`` are not content and are excluded.
 
-TODO(Post-prototype): real KV prefill / real attention weights instead of hash-generated values.
+TODO(Post-prototype): real KV prefill / real attention weights instead of hash-generated values;
+``bfloat16`` dtype besides float32/float16.
 """
 
 from __future__ import annotations
@@ -34,16 +39,27 @@ LayerMatrix = tuple[tuple[float, ...], ...]
 _HASH_LEN = 64
 _HEX_LOWER = frozenset("0123456789abcdef")
 _F32 = struct.Struct("<f")
+_F16 = struct.Struct("<e")
+# Pack/unpack binary16 in bounded blocks so large layers never build a giant format string.
+_F16_BLOCK_ELEMENTS = 2048
 _U32_MAX = 0xFFFFFFFF
 
 
 class KvCheckpointDtype(StrEnum):
-    """Element type of KV checkpoint layer matrices (Phase 4: only float32)."""
+    """Element type of KV checkpoint layer matrices."""
 
     FLOAT32 = "float32"
+    FLOAT16 = "float16"
 
 
-_DTYPE_ITEM_SIZE: dict[KvCheckpointDtype, int] = {KvCheckpointDtype.FLOAT32: 4}
+_DTYPE_ITEM_SIZE: dict[KvCheckpointDtype, int] = {
+    KvCheckpointDtype.FLOAT32: 4,
+    KvCheckpointDtype.FLOAT16: 2,
+}
+_DTYPE_STRUCT: dict[KvCheckpointDtype, struct.Struct] = {
+    KvCheckpointDtype.FLOAT32: _F32,
+    KvCheckpointDtype.FLOAT16: _F16,
+}
 
 
 # --- validation helpers ------------------------------------------------------------------
@@ -100,12 +116,52 @@ def _require_hash(value: object, field: str = "content_hash") -> str:
     return value
 
 
-def _to_f32(value: float) -> float:
-    """Round a Python float to the nearest float32 value (exact binary round-trip)."""
-    return float(_F32.unpack(_F32.pack(value))[0])
+def _to_dtype(value: float, dtype: KvCheckpointDtype) -> float:
+    """Round a Python float to the nearest value of ``dtype`` (exact binary round-trip)."""
+    packer = _DTYPE_STRUCT[dtype]
+    try:
+        return float(packer.unpack(packer.pack(value))[0])
+    except (OverflowError, struct.error) as exc:
+        raise ValueError(
+            f"value {value!r} is not representable in {dtype.value}"
+        ) from exc
 
 
-def _coerce_layer(value: object, n_tokens: int, d_kv: int, field: str) -> LayerMatrix:
+def _pack_values(values: list[float], dtype: KvCheckpointDtype) -> bytes:
+    """Pack flat values as little-endian ``dtype`` bytes (float16 in bounded blocks)."""
+    count = len(values)
+    if dtype is KvCheckpointDtype.FLOAT32:
+        return struct.pack(f"<{count}f", *values)
+    parts: list[bytes] = []
+    for start in range(0, count, _F16_BLOCK_ELEMENTS):
+        block = values[start : start + _F16_BLOCK_ELEMENTS]
+        try:
+            parts.append(struct.pack(f"<{len(block)}e", *block))
+        except (OverflowError, struct.error) as exc:
+            raise ValueError("layer values are not representable in float16") from exc
+    return b"".join(parts)
+
+
+def _unpack_values(raw: bytes, count: int, dtype: KvCheckpointDtype) -> list[float]:
+    """Unpack little-endian ``dtype`` bytes into flat floats (float16 in bounded blocks)."""
+    if dtype is KvCheckpointDtype.FLOAT32:
+        return list(struct.unpack(f"<{count}f", raw))
+    values: list[float] = []
+    block_bytes = _F16_BLOCK_ELEMENTS * _DTYPE_ITEM_SIZE[KvCheckpointDtype.FLOAT16]
+    for start in range(0, len(raw), block_bytes):
+        block = raw[start : start + block_bytes]
+        values.extend(struct.unpack(f"<{len(block) // 2}e", block))
+    return values
+
+
+def _coerce_layer(
+    value: object,
+    n_tokens: int,
+    d_kv: int,
+    field: str,
+    dtype: KvCheckpointDtype = KvCheckpointDtype.FLOAT32,
+) -> LayerMatrix:
+    dtype = _require_dtype(dtype)
     if not isinstance(value, list | tuple) or len(value) != n_tokens:
         raise ValueError(f"{field} must have exactly {n_tokens} rows")
     coerced: list[tuple[float, ...]] = []
@@ -119,7 +175,12 @@ def _coerce_layer(value: object, n_tokens: int, d_kv: int, field: str) -> LayerM
             number = float(cell)
             if not math.isfinite(number):
                 raise ValueError(f"{field} cells must be finite")
-            cells.append(_to_f32(number))
+            try:
+                cells.append(_to_dtype(number, dtype))
+            except ValueError as exc:
+                raise ValueError(
+                    f"{field} cells must be representable in {dtype.value}"
+                ) from exc
         coerced.append(tuple(cells))
     return tuple(coerced)
 
@@ -153,12 +214,10 @@ def _content_document(
 
 
 def pack_layer(matrix: LayerMatrix, dtype: KvCheckpointDtype = KvCheckpointDtype.FLOAT32) -> bytes:
-    """Pack a layer matrix row-major as little-endian float32 bytes."""
+    """Pack a layer matrix row-major as little-endian float32/float16 bytes."""
     dtype = _require_dtype(dtype)
-    if dtype is not KvCheckpointDtype.FLOAT32:  # pragma: no cover - only float32 exists
-        raise ValueError(f"unsupported kv checkpoint dtype: {dtype}")
     flat = [value for row in matrix for value in row]
-    return struct.pack(f"<{len(flat)}f", *flat)
+    return _pack_values(flat, dtype)
 
 
 def unpack_layer(
@@ -167,18 +226,53 @@ def unpack_layer(
     d_kv: int,
     dtype: KvCheckpointDtype = KvCheckpointDtype.FLOAT32,
 ) -> LayerMatrix:
-    """Unpack ``n_tokens × d_kv`` little-endian float32 values into a layer matrix."""
+    """Unpack ``n_tokens × d_kv`` little-endian float32/float16 values into a layer."""
     dtype = _require_dtype(dtype)
     n_tokens = _require_int(n_tokens, "n_tokens", minimum=1)
     d_kv = _require_int(d_kv, "d_kv", minimum=1)
     expected = n_tokens * d_kv * _DTYPE_ITEM_SIZE[dtype]
     if len(raw) != expected:
         raise ValueError(f"layer blob has {len(raw)} bytes, expected {expected}")
-    values = struct.unpack(f"<{n_tokens * d_kv}f", raw)
+    values = _unpack_values(raw, n_tokens * d_kv, dtype)
     return tuple(
-        tuple(float(value) for value in values[row * d_kv : (row + 1) * d_kv])
-        for row in range(n_tokens)
+        tuple(values[row * d_kv : (row + 1) * d_kv]) for row in range(n_tokens)
     )
+
+
+def compute_kv_content_hash_from_raw(
+    *,
+    capsule_id: UUID,
+    chunk_id: int,
+    token_range: TokenRange,
+    n_layers: int,
+    n_heads: int,
+    d_kv: int,
+    dtype: KvCheckpointDtype,
+    raw_layers: tuple[bytes, ...],
+) -> str:
+    """SHA-256 over the checkpoint hyperparameters + already packed raw layer bytes.
+
+    Used by the reader to verify ``content_hash`` against raw decompressed frames
+    **before** unpacking them into matrices.
+    """
+    dtype = _require_dtype(dtype)
+    digest = hashlib.sha256()
+    digest.update(b"capsule-memory/kv/v1\0")
+    digest.update(
+        _content_document(
+            capsule_id=capsule_id,
+            chunk_id=chunk_id,
+            token_range=token_range,
+            n_layers=n_layers,
+            n_heads=n_heads,
+            d_kv=d_kv,
+            dtype=dtype,
+        )
+    )
+    digest.update(b"\0")
+    for raw in raw_layers:
+        digest.update(raw)
+    return digest.hexdigest()
 
 
 def compute_kv_content_hash(
@@ -192,36 +286,32 @@ def compute_kv_content_hash(
     dtype: KvCheckpointDtype,
     layers: tuple[LayerMatrix, ...],
 ) -> str:
-    """SHA-256 over the checkpoint hyperparameters + packed layer matrices.
+    """SHA-256 over the checkpoint hyperparameters + layers packed in ``dtype``.
 
     Excludes ``checkpoint_id`` and ``created_at`` (not content).
     """
-    digest = hashlib.sha256()
-    digest.update(b"capsule-memory/kv/v1\0")
-    digest.update(
-        _content_document(
-            capsule_id=capsule_id,
-            chunk_id=chunk_id,
-            token_range=token_range,
-            n_layers=n_layers,
-            n_heads=n_heads,
-            d_kv=d_kv,
-            dtype=_require_dtype(dtype),
-        )
+    dtype = _require_dtype(dtype)
+    return compute_kv_content_hash_from_raw(
+        capsule_id=capsule_id,
+        chunk_id=chunk_id,
+        token_range=token_range,
+        n_layers=n_layers,
+        n_heads=n_heads,
+        d_kv=d_kv,
+        dtype=dtype,
+        raw_layers=tuple(pack_layer(layer, dtype) for layer in layers),
     )
-    digest.update(b"\0")
-    for layer in layers:
-        digest.update(pack_layer(layer, dtype))
-    return digest.hexdigest()
 
 
 # --- fake layer values -------------------------------------------------------------------
 
 
-def _hash_floats(seed: bytes, count: int, scale: float) -> list[float]:
+def _hash_floats(
+    seed: bytes, count: int, scale: float, dtype: KvCheckpointDtype
+) -> list[float]:
     raw = hashlib.shake_256(seed).digest(count * 4)
     return [
-        _to_f32(((value / _U32_MAX) * 2.0 - 1.0) * scale)
+        _to_dtype(((value / _U32_MAX) * 2.0 - 1.0) * scale, dtype)
         for (value,) in struct.iter_unpack("<I", raw)
     ]
 
@@ -232,11 +322,15 @@ def generate_fake_kv_layer(
     layer_idx: int,
     token_range: TokenRange,
     d_kv: int,
+    *,
+    dtype: KvCheckpointDtype = KvCheckpointDtype.FLOAT32,
 ) -> LayerMatrix:
-    """Deterministic fake KV layer: ``(n_tokens × d_kv)`` float32 matrix.
+    """Deterministic fake KV layer: ``(n_tokens × d_kv)`` matrix in ``dtype``.
 
-    Values are SHAKE-256 derived uniform floats in ``[-1/√d_kv, +1/√d_kv]`` (float32
-    quantized), seeded by ``(capsule_id, chunk_id, layer_idx, token_range, d_kv)``.
+    Values are SHAKE-256 derived uniform floats in ``[-1/√d_kv, +1/√d_kv]`` (quantized to
+    ``dtype``), seeded by ``(capsule_id, chunk_id, layer_idx, token_range, d_kv)`` — the
+    seed does not include ``dtype``, so float32 values stay byte-for-byte unchanged and
+    float16 is the same stream rounded to binary16.
     TODO(Post-prototype): real KV prefill values instead of hash-generated matrices.
     """
     _require_uuid7(capsule_id, "capsule_id")
@@ -244,6 +338,7 @@ def generate_fake_kv_layer(
     layer_idx = _require_int(layer_idx, "layer_idx", minimum=0)
     token_range = _require_token_range(token_range)
     d_kv = _require_int(d_kv, "d_kv", minimum=1)
+    dtype = _require_dtype(dtype)
     document: dict[str, Any] = {
         "capsule_id": str(capsule_id),
         "chunk_id": chunk_id,
@@ -256,7 +351,10 @@ def generate_fake_kv_layer(
     ).encode("utf-8")
     n_tokens = token_range.length
     values = _hash_floats(
-        b"capsule-memory/kv/v1\0layer\0" + spec, n_tokens * d_kv, 1.0 / math.sqrt(d_kv)
+        b"capsule-memory/kv/v1\0layer\0" + spec,
+        n_tokens * d_kv,
+        1.0 / math.sqrt(d_kv),
+        dtype,
     )
     return tuple(
         tuple(values[row * d_kv : (row + 1) * d_kv]) for row in range(n_tokens)
@@ -312,7 +410,13 @@ class KvCheckpoint:
             )
         n_tokens = self.meta.token_range.length
         coerced = tuple(
-            _coerce_layer(layer, n_tokens, self.meta.d_kv, f"layers[{index}]")
+            _coerce_layer(
+                layer,
+                n_tokens,
+                self.meta.d_kv,
+                f"layers[{index}]",
+                self.meta.dtype,
+            )
             for index, layer in enumerate(self.layers)
         )
         object.__setattr__(self, "layers", coerced)
@@ -374,7 +478,9 @@ def make_kv_checkpoint(
     d_kv = _require_int(d_kv, "d_kv", minimum=1)
     dtype = _require_dtype(dtype)
     layers = tuple(
-        generate_fake_kv_layer(capsule_id, chunk_id, layer_idx, token_range, d_kv)
+        generate_fake_kv_layer(
+            capsule_id, chunk_id, layer_idx, token_range, d_kv, dtype=dtype
+        )
         for layer_idx in range(n_layers)
     )
     content_hash = compute_kv_content_hash(

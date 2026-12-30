@@ -22,12 +22,16 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from capsule_memory.core.capsule import Capsule
-from capsule_memory.core.kv_checkpoint import KvCheckpoint
+from capsule_memory.core.kv_checkpoint import KvCheckpoint, KvCheckpointDtype
 from capsule_memory.logging import get_logger
 
 _log = get_logger(__name__)
 
 DEFAULT_MAX_PREFETCH_BYTES = 256 * 1024 * 1024
+_KV_DTYPE_BYTES: dict[KvCheckpointDtype, int] = {
+    KvCheckpointDtype.FLOAT32: 4,
+    KvCheckpointDtype.FLOAT16: 2,
+}
 
 
 def estimate_prefetched_size(
@@ -35,9 +39,10 @@ def estimate_prefetched_size(
 ) -> int:
     """Estimate the RAM footprint of a prefetched capsule or its KV checkpoints.
 
-    Not exact on purpose: packed token bytes + metadata overhead for a capsule, float32
-    matrix bytes + metadata for checkpoints. The same function is used for ``put`` and for
-    ``stats`` accounting, so byte counters are always consistent with stored entries.
+    Not exact on purpose: packed token bytes + metadata overhead for a capsule, matrix
+    bytes in the checkpoint's dtype (4 B float32 / 2 B float16) + metadata for checkpoints.
+    The same function is used for ``put`` and for ``stats`` accounting, so byte counters
+    are always consistent with stored entries.
     """
     size = 0
     if capsule is not None:
@@ -49,7 +54,7 @@ def estimate_prefetched_size(
     for checkpoint in kv_checkpoints:
         meta = checkpoint.meta
         n_tokens = meta.token_range.length
-        size += meta.n_layers * n_tokens * meta.d_kv * 4 + 256
+        size += meta.n_layers * n_tokens * meta.d_kv * _KV_DTYPE_BYTES[meta.dtype] + 256
     return size
 
 

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+from capsule_memory.core.adapter import AdapterDtype
 from capsule_memory.core.status import ContentStatus, Outcome
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
@@ -832,7 +833,15 @@ class SqliteIndex:
     # --- adapters (Phase 3) --------------------------------------------------------------
 
     def insert_adapter(self, row: AdapterRow) -> None:
-        """Insert a new adapter node. Raises sqlite3.IntegrityError on duplicate id/name."""
+        """Insert a new adapter node.
+
+        Raises ``ValueError`` for an unsupported ``dtype`` (only ``float32``/``float16``)
+        and ``sqlite3.IntegrityError`` on duplicate id/name.
+        """
+        try:
+            dtype = AdapterDtype(row.dtype).value
+        except ValueError as exc:
+            raise ValueError(f"unsupported adapter dtype: {row.dtype!r}") from exc
         self._conn.execute(
             """
             INSERT INTO adapters (
@@ -848,7 +857,7 @@ class SqliteIndex:
                 row.rank,
                 row.alpha,
                 row.d_model,
-                row.dtype,
+                dtype,
                 json.dumps(list(row.target_modules), ensure_ascii=False),
                 str(row.file_path) if row.file_path is not None else None,
                 row.content_hash,

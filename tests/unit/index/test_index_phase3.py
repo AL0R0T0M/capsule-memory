@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -12,8 +13,8 @@ from uuid import UUID
 
 import pytest
 
-from capsule_memory.core.adapter import Adapter, make_adapter
-from capsule_memory.core.capsule import Capsule
+from capsule_memory.core.adapter import Adapter, AdapterDtype, make_adapter
+from capsule_memory.core.capsule import Capsule, uuid7
 from capsule_memory.core.embedding import (
     HashEmbedder,
     adapter_embedding_text,
@@ -80,6 +81,25 @@ def _register(
 
 
 # --- adapters CRUD -----------------------------------------------------------------------
+
+
+def test_adapter_float16_index_roundtrip_and_dtype_validation(
+    repo: SqliteIndexRepository,
+) -> None:
+    adapter = _adapter("f16-helper", dtype=AdapterDtype.FLOAT16)
+    _register(repo, adapter)
+    row = repo.get_adapter(adapter.adapter_id)
+    assert row is not None
+    assert row.dtype == "float16"
+    assert row.content_hash == adapter.content_hash
+    by_name = repo.get_adapter_by_name("f16-helper")
+    assert by_name is not None and by_name.dtype == "float16"
+    # store rejects unsupported dtype values defensively (no row is written)
+    assert row is not None
+    bad = replace(row, adapter_id=uuid7(), name="bad-dtype", dtype="bfloat16")
+    with pytest.raises(ValueError, match="dtype"):
+        repo.store.insert_adapter(bad)
+    assert repo.get_adapter_by_name("bad-dtype") is None
 
 
 def test_create_and_get_adapter_with_agent_uses(repo: SqliteIndexRepository) -> None:

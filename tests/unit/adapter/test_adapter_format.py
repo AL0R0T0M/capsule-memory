@@ -21,6 +21,7 @@ from capsule_memory.core.adapter import (
     pack_matrix,
     uuid7,
 )
+from capsule_memory.format import adapter as adapter_format
 from capsule_memory.format.adapter import (
     ADAPTER_CHUNK_A,
     ADAPTER_CHUNK_B,
@@ -99,6 +100,7 @@ def adapters(draw: st.DrawFn) -> Adapter:
         alpha=draw(st.sampled_from([0.5, 1.0, 4.0, 8.0, 16.0])),
         d_model=draw(st.integers(min_value=1, max_value=6)),
         target_modules=tuple(draw(_MODULES)),
+        dtype=draw(st.sampled_from(list(AdapterDtype))),
         created_at=draw(_CREATED),
         agent_ids=draw(_AGENTS),
         nsi_version=draw(st.integers(min_value=1, max_value=50)),
@@ -669,7 +671,8 @@ def test_meta_codec_rejects_malformed_documents() -> None:
         mutate("target_modules", "q_proj"),
         mutate("target_modules", []),
         mutate("target_modules", [1]),
-        mutate("dtype", "float16"),
+        mutate("dtype", "bfloat16"),
+        mutate("dtype", "int8"),
         mutate("dtype", 1),
         mutate("created_at", "not-a-timestamp"),
         mutate("created_at", "2026-01-01T00:00:00"),  # naive
@@ -707,3 +710,122 @@ def test_meta_uses_utc_timestamp_and_float32_roundtrip(tmp_path: Path) -> None:
     loaded = AdapterReader(None).read_all(path)
     assert loaded.created_at == adapter.created_at  # same instant, compared across timezones
     assert AdapterDtype(loaded.dtype.value) is AdapterDtype.FLOAT32
+
+
+# --- float16 (0.10.0) --------------------------------------------------------------------
+
+
+def test_float16_roundtrip_widths_and_partial_read(tmp_path: Path) -> None:
+    adapter = _sample_adapter(dtype=AdapterDtype.FLOAT16)
+    path = tmp_path / "f16.adpt"
+    AdapterWriter(None).write(adapter, path)
+    reader = AdapterReader(None)
+    header = reader.read_header(path)
+    assert header.version == 1
+    meta = reader.read_meta(path)
+    assert meta.dtype is AdapterDtype.FLOAT16
+    table = reader.read_chunk_table(path)
+    d_model, rank = adapter.d_model, adapter.rank
+    assert [entry.uncompressed_len for entry in table] == [
+        d_model * rank * 2,
+        rank * d_model * 2,
+    ]
+    raw_a = reader.read_chunk(path, ADAPTER_CHUNK_A)
+    raw_b = reader.read_chunk(path, ADAPTER_CHUNK_B)
+    assert len(raw_a) == d_model * rank * 2 and len(raw_b) == rank * d_model * 2
+    assert raw_a == pack_matrix(adapter.matrix_a, AdapterDtype.FLOAT16)
+    assert raw_b == pack_matrix(adapter.matrix_b, AdapterDtype.FLOAT16)
+    loaded = reader.read_all(path)
+    assert loaded == adapter
+    # binary16 values are exact on disk: re-packing the unpacked matrices is stable
+    assert pack_matrix(loaded.matrix_a, loaded.dtype) == raw_a
+    assert pack_matrix(loaded.matrix_b, loaded.dtype) == raw_b
+
+
+def test_float16_partial_read_ignores_corrupted_other_chunk(tmp_path: Path) -> None:
+    adapter = _sample_adapter(dtype=AdapterDtype.FLOAT16)
+    path = tmp_path / "f16-partial.adpt"
+    AdapterWriter(None).write(adapter, path)
+    reader = AdapterReader(None)
+    good = path.read_bytes()
+    info = _layout(good, reader.read_header(path))
+    a_entry = info["entries"][0]
+    b_entry = info["entries"][1]
+
+    # corrupt only B: A remains readable, read_all fails on the B frame
+    raw = bytearray(good)
+    raw[b_entry[1] + 1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    assert reader.read_chunk(path, ADAPTER_CHUNK_A) == pack_matrix(
+        adapter.matrix_a, AdapterDtype.FLOAT16
+    )
+    with pytest.raises(ChecksumMismatchError, match="chunk 1"):
+        reader.read_chunk(path, ADAPTER_CHUNK_B)
+    with pytest.raises(ChecksumMismatchError):
+        reader.read_all(path)
+
+    # corrupt only A: B remains readable
+    raw = bytearray(good)
+    raw[a_entry[1] + 1] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    assert reader.read_chunk(path, ADAPTER_CHUNK_B) == pack_matrix(
+        adapter.matrix_b, AdapterDtype.FLOAT16
+    )
+    with pytest.raises(ChecksumMismatchError, match="chunk 0"):
+        reader.read_chunk(path, ADAPTER_CHUNK_A)
+    with pytest.raises(ChecksumMismatchError):
+        reader.read_all(path)
+
+
+def test_float16_raw_bytes_mismatch_detected_before_unpack(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = _sample_adapter(dtype=AdapterDtype.FLOAT16)
+    changed_value = 0.5 if original.matrix_a[0][0] != 0.5 else 0.75
+    modified_a = ((changed_value, *original.matrix_a[0][1:]), *original.matrix_a[1:])
+    assert modified_a != original.matrix_a
+    modified = replace(original, matrix_a=modified_a)
+    original_meta = original.to_meta()
+    path = tmp_path / "raw-mismatch.adpt"
+    with monkeypatch.context() as patch:
+        patch.setattr(Adapter, "to_meta", lambda self: original_meta)
+        AdapterWriter(None).write(modified, path)
+    reader = AdapterReader(None)
+    assert reader.read_meta(path) == original.to_meta()
+    # partial reads still work: B is intact, A unpacked raw bytes are valid binary16
+    assert reader.read_chunk(path, ADAPTER_CHUNK_A) == pack_matrix(
+        modified.matrix_a, AdapterDtype.FLOAT16
+    )
+    assert reader.read_chunk(path, ADAPTER_CHUNK_B) == pack_matrix(
+        original.matrix_b, AdapterDtype.FLOAT16
+    )
+
+    def _must_not_unpack(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("read_all unpacked matrices before verifying content_hash")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(adapter_format, "unpack_matrix", _must_not_unpack)
+        with pytest.raises(CorruptDataError, match="content_hash mismatch"):
+            reader.read_all(path)
+
+
+def test_float32_legacy_content_hash_roundtrip(tmp_path: Path) -> None:
+    # Hardcoded pre-float16 content hash + reading a float32 artifact written by the
+    # unchanged v1 format code path.
+    adapter = _sample_adapter()
+    assert adapter.dtype is AdapterDtype.FLOAT32
+    assert adapter.content_hash == (
+        "25afd12d7657111a8e8b1e9b3977e474ed22a9eecafcc192d55405fee77d4d40"
+    )
+    path = tmp_path / "legacy32.adpt"
+    AdapterWriter(None).write(adapter, path)
+    reader = AdapterReader(None)
+    assert [e.uncompressed_len for e in reader.read_chunk_table(path)] == [
+        adapter.d_model * adapter.rank * 4,
+        adapter.rank * adapter.d_model * 4,
+    ]
+    loaded = reader.read_all(path)
+    assert loaded == adapter
+    assert reader.read_meta(path).content_hash == (
+        "25afd12d7657111a8e8b1e9b3977e474ed22a9eecafcc192d55405fee77d4d40"
+    )

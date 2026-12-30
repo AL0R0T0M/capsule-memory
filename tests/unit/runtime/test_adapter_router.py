@@ -454,6 +454,54 @@ def test_bank_create_uses_defaults_and_settings(make_env) -> None:
     assert custom.created_at == T1 and custom.nsi_version == 1
 
 
+def test_bank_create_float16_from_settings_and_explicit(make_env) -> None:
+    env16 = make_env(adapter_dtype="float16")
+    from_settings = env16.bank.create(name="f16-default", role="r")
+    assert from_settings.dtype is AdapterDtype.FLOAT16
+    row = env16.repository.get_adapter(from_settings.adapter_id)
+    assert row is not None and row.dtype == "float16"
+    path = env16.settings.adapters_dir / f"{from_settings.adapter_id}.adpt"
+    reader = AdapterReader.from_dict_path(env16.settings.zstd_dict_path)
+    assert reader.read_meta(path).dtype is AdapterDtype.FLOAT16
+    assert [entry.uncompressed_len for entry in reader.read_chunk_table(path)] == [
+        from_settings.d_model * from_settings.rank * 2,
+        from_settings.rank * from_settings.d_model * 2,
+    ]
+    assert env16.bank.load(from_settings.adapter_id) == from_settings
+    override32 = env16.bank.create(
+        name="f32-override", role="r", dtype=AdapterDtype.FLOAT32
+    )
+    assert override32.dtype is AdapterDtype.FLOAT32
+    override_row = env16.repository.get_adapter(override32.adapter_id)
+    assert override_row is not None and override_row.dtype == "float32"
+
+    env32 = make_env()
+    explicit16 = env32.bank.create(
+        name="f16-explicit", role="r", dtype=AdapterDtype.FLOAT16
+    )
+    assert explicit16.dtype is AdapterDtype.FLOAT16
+    row16 = env32.repository.get_adapter(explicit16.adapter_id)
+    assert row16 is not None and row16.dtype == "float16"
+    assert env32.bank.load(explicit16.adapter_id) == explicit16
+    # validation fails before anything is written/registered
+    before_files = (
+        set(env32.settings.adapters_dir.glob("*.adpt"))
+        if env32.settings.adapters_dir.exists()
+        else set()
+    )
+    with pytest.raises(ValueError, match="dtype"):
+        env32.bank.create(
+            name="bad-dtype", role="r", dtype="bfloat16"  # type: ignore[arg-type]
+        )
+    after_files = (
+        set(env32.settings.adapters_dir.glob("*.adpt"))
+        if env32.settings.adapters_dir.exists()
+        else set()
+    )
+    assert after_files == before_files
+    assert env32.repository.get_adapter_by_name("bad-dtype") is None
+
+
 def test_bank_create_validates_name_agents_and_nsi(make_env) -> None:
     env = make_env()
     for bad_name in ("", "   ", 5):
@@ -578,6 +626,8 @@ def test_bank_constructor_and_error_hierarchy(make_env) -> None:
         {"default_alpha": 0.0},
         {"default_target_modules": ()},
         {"default_target_modules": (" ",)},
+        {"default_dtype": "bfloat16"},
+        {"default_dtype": "int8"},
     ):
         with pytest.raises(ValueError):
             AdapterBank(**base, **bad)

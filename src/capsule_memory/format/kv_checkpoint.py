@@ -10,15 +10,18 @@ Layout (little-endian)::
     CHUNK_TABLE   count:u32 + count × 24 B entry ``"<IQIII"``:
                   chunk_id u32 (= layer_idx, 0..n_layers-1) · data_offset u64 (absolute) ·
                   comp_len u32 · uncomp_len u32 · checksum u32 (CRC32 of the layer frame)
-    LAYER_DATA    one zstd frame per layer, in layer order
+    LAYER_DATA    one zstd frame per layer, in layer order (float32/float16 LE row-major)
 
+The element width comes from ``KvCheckpointMeta.dtype`` (stored in META, version stays 1):
+``uncompressed_len`` is ``elements * 4`` for float32 and ``elements * 2`` for float16.
 One ``.kvpt`` file holds the checkpoint of exactly one chunk of one capsule
 (``kv/<capsule_id>.<chunk_id>.kvpt``, Phase 4 decision Q1-A). The table precedes the data, so
 ``read_layer(path, layer_idx)`` needs the header, META (for shape/dtype), the table and
 exactly one layer frame — the other layers are never read or decompressed. Integrity is per
-section (CRC32 of each compressed frame), like capsules and adapters. ``comp_id`` has the
-same meaning and dictionary as capsules/adapters. Errors reuse the capsule
-:class:`FormatError` family.
+section (CRC32 of each compressed frame), like capsules and adapters; ``read_all`` also
+verifies ``content_hash`` against the raw decompressed layer bytes before unpacking.
+``comp_id`` has the same meaning and dictionary as capsules/adapters. Errors reuse the
+capsule :class:`FormatError` family.
 
 ``kv_checkpoint_ref`` in the capsule CHUNK_TABLE stays null: the capsule format is unchanged
 (version 1); the link lives in the index (``chunks.kv_checkpoint_path``).
@@ -45,6 +48,7 @@ from capsule_memory.core.kv_checkpoint import (
     KvCheckpointDtype,
     KvCheckpointMeta,
     LayerMatrix,
+    compute_kv_content_hash_from_raw,
     pack_layer,
     unpack_layer,
 )
@@ -494,8 +498,9 @@ class KvCheckpointReader:
     def read_layer(self, path: Path, layer_idx: int) -> LayerMatrix:
         """Read one layer: returns its uncompressed ``(n_tokens × d_kv)`` matrix.
 
-        Only the header, META, the table and the requested layer frame are read; the other
-        layers are never read or decompressed.
+        The dtype comes from META (float32/float16 LE). Only the header, META, the table
+        and the requested layer frame are read; the other layers are never read or
+        decompressed.
         """
         if isinstance(layer_idx, bool) or not isinstance(layer_idx, int) or layer_idx < 0:
             raise ChunkNotFoundError(f"invalid layer index: {layer_idx!r}")
@@ -517,7 +522,11 @@ class KvCheckpointReader:
         raise ChunkNotFoundError(f"layer {layer_idx} not found in {path.name}")
 
     def read_all(self, path: Path) -> KvCheckpoint:
-        """Read the whole checkpoint and verify ``content_hash`` against the layers."""
+        """Read the whole checkpoint and verify ``content_hash`` against the raw layers.
+
+        The hash is checked on the raw decompressed bytes (exact bytes on disk, in
+        ``meta.dtype``) before unpacking them into layer matrices.
+        """
         with open_fd(path) as fd:
             header = self._read_header_fd(fd)
             meta = self._read_meta_fd(fd, header)
@@ -534,14 +543,23 @@ class KvCheckpointReader:
                 self._read_layer_raw_fd(fd, header, by_id[layer])
                 for layer in range(meta.n_layers)
             ]
+        expected_hash = compute_kv_content_hash_from_raw(
+            capsule_id=meta.capsule_id,
+            chunk_id=meta.chunk_id,
+            token_range=meta.token_range,
+            n_layers=meta.n_layers,
+            n_heads=meta.n_heads,
+            d_kv=meta.d_kv,
+            dtype=meta.dtype,
+            raw_layers=tuple(raw_layers),
+        )
+        if expected_hash != meta.content_hash:
+            raise CorruptDataError("content_hash mismatch between META and checkpoint layers")
         try:
             layers = tuple(
                 unpack_layer(raw, meta.token_range.length, meta.d_kv, meta.dtype)
                 for raw in raw_layers
             )
-            checkpoint = KvCheckpoint(meta=meta, layers=layers)
+            return KvCheckpoint(meta=meta, layers=layers)
         except ValueError as exc:
             raise CorruptDataError(f"invalid kv checkpoint content: {exc}") from exc
-        if checkpoint.content_hash != meta.content_hash:
-            raise CorruptDataError("content_hash mismatch between META and checkpoint layers")
-        return checkpoint

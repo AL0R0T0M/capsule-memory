@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md) | **Русский**
 
-**Прототип закрыт (v0.9.0).** Финальная фаза прототипа системы «капсульной памяти» для
+**Прототип закрыт (v0.10.0).** Финальная фаза прототипа системы «капсульной памяти» для
 LLM: бинарные капсулы на диске, графовый индекс SQLite + ANN (капсулы, адаптеры и чанки),
 версионируемый словарь НСИ с резолвером групп и агентов, GC `content_status` (капсулы и
 адаптеры) с проверяемым и каскадным `delete_capsule`, provenance-dangling, slice-cache с
@@ -110,6 +110,10 @@ margin-based семантику (близкие конфликты → `None`; n
 `active`/`stale`-зависимые (проходя через уже архивные узлы, не меняя их) и удаляет цель
 в одной транзакции; `dangling`/`archive`/`strict` не меняются. Прототип остаётся закрытым.
 
+Пост-прототипный релиз 0.10.0 (issue #2): opt-in `float16` для артефактов ADPT и KVPT
+(`adapter_dtype`/`kv_dtype`, CLI `--dtype`; версии форматов остаются 1, дефолт — `float32`,
+float32-артефакты байт-в-байт совместимы). Прототип остаётся закрытым.
+
 ## Диаграмма слоёв
 
 ```
@@ -178,10 +182,10 @@ margin-based семантику (близкие конфликты → `None`; n
 | `ProvenanceEdge` | `source_capsule_id`, `slice_range`, `reason` | запись в META капсулы-наследника и в ребро `PROVENANCE` |
 | `CapsulePayload` | `query`, `trace: tuple[TraceEvent, ...]`, `answer` | `TraceEvent(kind, content, tool_name)` покрывает tool calls; в Фазе 3 добавлен `kind="adapter_applied"` |
 | `CapsuleMeta` | всё из META-секции, включая `adapter_ids` (по умолчанию `()`) и `agent_id` (по умолчанию `None`) | `to_meta()` у `Capsule` строит её вместе с `content_hash`; старые капсулы без новых полей декодируются с дефолтами |
-| `Adapter` | `adapter_id` (UUIDv7), `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype` (`float32`), `created_at`, `matrix_a` (`d_model × rank`), `matrix_b` (`rank × d_model`), `agent_ids[]`, `nsi_version` | `core/adapter.py`; frozen dataclass, валидация форм/конечности, значения округляются до float32; `content_hash` — свойство, `scaling = alpha / rank` |
+| `Adapter` | `adapter_id` (UUIDv7), `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype` (`float32` по умолчанию или `float16`), `created_at`, `matrix_a` (`d_model × rank`), `matrix_b` (`rank × d_model`), `agent_ids[]`, `nsi_version` | `core/adapter.py`; frozen dataclass, валидация форм/конечности, значения квантуются в `dtype` (binary16 для float16); `content_hash` — свойство, `scaling = alpha / rank` |
 | `AdapterMeta` | `adapter_id`, `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype`, `created_at`, `agent_ids[]`, `content_hash` (хранится), `nsi_version` | META-секция ADPT; `agent_ids` — денормализация, источник истины — рёбра `AGENT_USES` |
-| `KvCheckpoint` | `meta: KvCheckpointMeta`, `layers: tuple[LayerMatrix, ...]` (по слою `n_tokens × d_kv`, float32) | `core/kv_checkpoint.py`; frozen dataclass, валидация форм/конечности; `content_hash` — свойство (SHA-256 гиперпараметров + упакованных слоёв), `layers` коэрцируются в tuple и float32 |
-| `KvCheckpointMeta` | `checkpoint_id` (UUIDv7), `capsule_id`, `chunk_id`, `token_range`, `n_layers`, `n_heads`, `d_kv`, `dtype` (`float32`), `content_hash` (хранится), `created_at` | META-секция KVPT; один чекпоинт покрывает один чанк капсулы |
+| `KvCheckpoint` | `meta: KvCheckpointMeta`, `layers: tuple[LayerMatrix, ...]` (по слою `n_tokens × d_kv`, `dtype` из meta) | `core/kv_checkpoint.py`; frozen dataclass, валидация форм/конечности; `content_hash` — свойство (SHA-256 гиперпараметров + упакованных слоёв), `layers` коэрцируются в tuple и квантуются в `meta.dtype` |
+| `KvCheckpointMeta` | `checkpoint_id` (UUIDv7), `capsule_id`, `chunk_id`, `token_range`, `n_layers`, `n_heads`, `d_kv`, `dtype` (`float32` по умолчанию или `float16`), `content_hash` (хранится), `created_at` | META-секция KVPT; один чекпоинт покрывает один чанк капсулы |
 | `Embedder` (Protocol, Фаза 5) | `dim: int`, `embed(text) -> tuple[float, ...]`; реализации `HashEmbedder(dim, vocab_size)` и `FastEmbedder(model_name)` | текстовое пространство (капсулы, запросы, адаптеры); `create_embedder(settings)`; `adapter_embedding_text(name, role) = f"{name} {role}"` — единый формат текста адаптера; chunk/hash-пространство (`embed_tokens`, `embedding_dim`) с текстовым не сравнивается |
 
 `nsi_version` — opaque: начиная с Фазы 2 это целочисленный `version_id` НСИ на момент
@@ -266,17 +270,23 @@ BODY
   CHUNK_TABLE   count:u32 (=2) + count × запись (24 байта, "<IQIII"):
                 chunk_id u32 (0 = A, 1 = B) · data_offset u64 (абсолютный) ·
                 comp_len u32 · uncomp_len u32 · checksum u32 (CRC32 сжатого фрейма)
-  A_FRAME       zstd(A: d_model × rank, float32 LE row-major), отдельный фрейм
-  B_FRAME       zstd(B: rank × d_model, float32 LE row-major), отдельный фрейм
+  A_FRAME       zstd(A: d_model × rank, dtype LE row-major), отдельный фрейм
+  B_FRAME       zstd(B: rank × d_model, dtype LE row-major), отдельный фрейм
 ```
 
 * Таблица чанков идёт **до** данных — `read_chunk(path, chunk_id)` читает только заголовок,
   таблицу и один фрейм (META и второй фрейм не читаются и не распаковываются).
-* `dtype` в Фазе 3 только `float32` (иное значение → ошибка валидации/`CorruptDataError`);
-  `A` имеет `d_model × rank` элементов, `B` — `rank × d_model`.
+* `dtype` — `float32` (по умолчанию) или `float16` (IEEE 754 binary16, little-endian через
+  `struct` `'e'`, упаковка/распаковка блоками); любое другое значение (`bfloat16`, `int8`, ...)
+  → ошибка валидации / `CorruptDataError` в мете. **Версия формата остаётся 1**, float32-артефакты
+  байт-в-байт совместимы. `A` имеет `d_model × rank` элементов, `B` — `rank × d_model`;
+  `uncomp_len` в таблице — `elements * 4` для float32 и `elements * 2` для float16;
+  `comp_len` и CRC32 относятся к сжатому фрейму.
 * Целостность по-секционная: CRC32 META в заголовке, CRC32 каждого чанка в таблице;
-  `read_all()` дополнительно пересчитывает `content_hash` из матриц и гиперпараметров и
-  сверяет с `content_hash` из META (расхождение → `CorruptDataError`).
+  `read_all()` пересчитывает `content_hash` из гиперпараметров + **сырых распакованных байт
+  A/B** (в `meta.dtype`) до распаковки и сверяет с `content_hash` из META (расхождение →
+  `CorruptDataError`). Частичное чтение (`read_chunk`/`read_meta`/таблица) не трогает второй
+  фрейм.
 * Запись атомарная через общий `format/writer.py::atomic_write_bytes` (tmp + `fsync` +
   `os.replace`); `pread_exact`/`open_fd` вынесены в `format/fileio.py` и общие для
   `CapsuleReader` и `AdapterReader`.
@@ -310,17 +320,22 @@ BODY
   CHUNK_TABLE   count:u32 (=n_layers) + count × запись (24 байта, "<IQIII"):
                 chunk_id u32 (= layer_idx, 0..n_layers-1) · data_offset u64 (абсолютный) ·
                 comp_len u32 · uncomp_len u32 · checksum u32 (CRC32 сжатого фрейма слоя)
-  LAYER_DATA    по одному zstd-фрейму на слой: (n_tokens × d_kv) float32 LE row-major
+  LAYER_DATA    по одному zstd-фрейму на слой: (n_tokens × d_kv) dtype LE row-major
 ```
 
 * `META`: `KvCheckpointMeta(checkpoint_id (UUIDv7), capsule_id, chunk_id, token_range,
-  n_layers, n_heads, d_kv, dtype, content_hash, created_at)`; `dtype` в Фазе 4 только
-  `float32`; `token_range` непустой, `n_tokens = token_range.length`.
+  n_layers, n_heads, d_kv, dtype, content_hash, created_at)`; `dtype` — `float32` (по
+  умолчанию) или `float16` (IEEE 754 binary16 через `struct` `'e'` блоками); любое другое
+  значение (`bfloat16`, `int8`, ...) → ошибка валидации / `CorruptDataError` в мете. Версия
+  формата остаётся 1, float32-артефакты байт-в-байт совместимы; `uncomp_len` —
+  `elements * 4` (float32) или `elements * 2` (float16); `token_range` непустой,
+  `n_tokens = token_range.length`.
 * Таблица идёт до данных: `read_layer(path, layer_idx)` читает заголовок, META (нужна для
   формы/dtype), таблицу и **один** фрейм слоя; остальные слои не читаются и не
   распаковываются. `read_chunk_table` не трогает данные слоёв; `read_meta` — только
-  заголовок+META. `read_all()` читает все слои, собирает `KvCheckpoint` и сверяет
-  пересчитанный `content_hash` с `content_hash` из META (расхождение → `CorruptDataError`).
+  заголовок+META. `read_all()` читает все слои, сверяет `content_hash` с **сырыми
+  распакованными байтами слоёв** (в `meta.dtype`) до распаковки, затем собирает
+  `KvCheckpoint` (расхождение → `CorruptDataError`).
 * CRC32 по-секционно: META в заголовке, каждый слой в записи таблицы; дубликаты
   `chunk_id`, нулевые длины, выход `data_offset` за границы файла, count > `MAX_KV_LAYERS`
   → `CorruptDataError`/`TruncatedFileError`.
@@ -1024,23 +1039,26 @@ pinned, last_access, created_at, metadata)`; `estimated_size() = 8 * len(tokens)
 ### Домен и fake-значения (`core/adapter.py`)
 
 LoRA-структура настоящая: `A` (`d_model × rank`) и `B` (`rank × d_model`), `rank`, `alpha`,
-`target_modules`, `dtype` (`float32` — единственный в Фазе 3; иное значение → ошибка),
+`target_modules`, `dtype` (`float32` по умолчанию или `float16`; иное значение → ошибка),
 `scaling = alpha / rank`. Значения **fake**, но детерминированные: `generate_lora_matrices`
 берёт SHAKE-256 от канонического JSON спецификации (`name`, `role`, `rank`, `alpha`,
 `d_model`, `target_modules`, `dtype`); `A` — равномерные float в `[-1/√d_model, +1/√d_model]`,
-`B` — в `[-1/√rank, +1/√rank]`, округлённые до float32. Одинаковая спецификация → одинаковые
-матрицы и хеш; `adapter_id`, `created_at`, `agent_ids`, `nsi_version` в seed не входят.
-`make_adapter(..., agent_ids, nsi_version, adapter_id=None)` собирает `Adapter` (UUIDv7,
-если id не задан); `agent_ids` сортируются и дедуплицируются.
+`B` — в `[-1/√rank, +1/√rank]`, квантуются в целевой dtype при генерации (float32 или
+IEEE 754 binary16 через `struct` `'e'`, поэтому in-memory значения точно совпадают с байтами
+на диске). Одинаковая спецификация → одинаковые матрицы и хеш; `adapter_id`, `created_at`,
+`agent_ids`, `nsi_version` в seed не входят. `make_adapter(...)` собирает `Adapter` (UUIDv7,
+если id не задан); `agent_ids` сортируются и дедуплицируются. Явные матрицы квантуются в
+dtype адаптера; конечные значения вне диапазона float16 (`|x| > 65504`) дают `ValueError`
+(без clamp). `bfloat16` — `TODO(Post-prototype)`.
 
 **`content_hash`** = SHA-256 от доменного разделителя `capsule-memory/adapter/v1\0` +
 канонического JSON `{alpha, d_model, dtype, name, rank, role, target_modules}` + `\0` +
-упакованных `A` и `B` (float32 LE row-major). **`name` входит в `content_hash`**:
-переименование адаптера меняет хеш (имя — часть идентичности артефакта). В Фазе 3
-`rename` адаптера нет, но в Фазе 4+ при его появлении это надо учитывать (переименование =
-новый контент-хеш). Не входят: `adapter_id`, `created_at`, `agent_ids`, `nsi_version`.
-`AdapterMeta` хранит `content_hash` как значение; `Adapter.content_hash` — вычисляемое
-свойство; `AdapterReader.read_all()` сверяет хеш из META с пересчитанным.
+упакованных `A` и `B` в целевом dtype (float32/float16 LE row-major). **`name` входит в
+`content_hash`**: переименование адаптера меняет хеш (имя — часть идентичности артефакта).
+Не входят: `adapter_id`, `created_at`, `agent_ids`, `nsi_version`. `AdapterMeta` хранит
+`content_hash` как значение; `Adapter.content_hash` — вычисляемое свойство;
+`AdapterReader.read_all()` сверяет хеш из META с **сырыми распакованными фреймами** (до
+распаковки). Float32-хеши/байты не изменились относительно предыдущих версий.
 
 ### `AdapterBank` (`runtime/adapter_bank.py`)
 
@@ -1055,7 +1073,11 @@ LoRA-структура настоящая: `A` (`d_model × rank`) и `B` (`ran
   `<adapters_dir>/<adapter_id>.adpt` (`AdapterWriter`) и строку + `AGENT_USES` через
   `repository.create_adapter(..., embedding=embedding)` (вектор валидируется/пишется в
   `adapters.embedding` и adapter-ANN; при ошибке БД файл удаляется). Не указанные поля
-  берутся из `Settings` (`adapter_rank` и т.д.).
+  берутся из `Settings` (`adapter_rank`, ..., `adapter_dtype`); `dtype=None` использует
+  дефолт из Settings, явный `float32`/`float16` его переопределяет; невалидный dtype
+  падает на валидации до записи артефакта/строки (конструктор также проверяет
+  `default_dtype`). Индекс хранит `adapters.dtype` как `"float32"`/`"float16"`
+  (валидируется в store; миграция схемы не нужна).
 * `embed_adapter_text(name, role) -> tuple[float, ...]` (публичный, Фаза 5):
   `repository.embedder.embed(adapter_embedding_text(name, role))` — тот же инстанс
   эмбеддера, что у репозитория (один `fastembed` на процесс).
@@ -1193,9 +1215,10 @@ puts, evictions, lookups, hit_rate)`. Не потокобезопасен (вл�
 `python -m capsule_memory.cli adapter <command> --data-dir DIR`:
 
 * `create --name N --role R [--agent ENTRY_ID ...] [--rank] [--alpha] [--d-model]
-  [--target-module ...]` — создаёт артефакт + строку + `AGENT_USES`; печатает
+  [--target-module ...] [--dtype float32|float16]` — создаёт артефакт + строку +
+  `AGENT_USES`; `--dtype` по умолчанию из `Settings.adapter_dtype`; печатает
   `created adapter <id>: name=... role=... rank=... alpha=... d_model=...
-  target_modules=... agents=... nsi_version=...` и `file: <path> (<size> B)`;
+  target_modules=... agents=... nsi_version=... dtype=...` и `file: <path> (<size> B)`;
 * `list [--with-scores] [--query TEXT]` — без `--query`: адаптеры по имени (`adapters: N`;
   пусто → подсказка про seed/create), в строке id, имя, роль, rank/alpha/d_model, агенты,
   `status`; `--with-scores` без `--query` печатает примечание, что нужен `--query`.
@@ -1205,15 +1228,17 @@ puts, evictions, lookups, hit_rate)`. Не потокобезопасен (вл�
   `semantic search for '<query>': N adapter(s) (embedder=<backend>, dim=<embedder.dim>)`,
   в каждой строке `score=<cosine:.4f>`, архивные не показываются и выводятся отдельной
   строкой `archived adapters skipped: K`; пустой/пробельный `--query` → ошибка (код 1);
-* `show <id|prefix>` — строка индекса, агенты, `content_hash`, `nsi_version`,
-  `content_status`, `access_count`, `created_at`/`last_accessed_at`, заголовок ADPT
-  (`version`, `comp_id`) и чанки `A`/`B` из `CHUNK_TABLE` (offset, длины, CRC);
+* `show <id|prefix>` — строка индекса (включая `dtype=float32|float16`), агенты,
+  `content_hash`, `nsi_version`, `content_status`, `access_count`,
+  `created_at`/`last_accessed_at`, заголовок ADPT (`version`, `comp_id`) и чанки
+  `A`/`B` из `CHUNK_TABLE` (offset, длины, CRC);
 * `delete <id|prefix>` — `AdapterBank.delete`: строка, `AGENT_USES`, файл, запись кэша;
   печатает `deleted adapter <id> (<name>); AGENT_USES edges and file removed`.
 
 Id — полный UUID или уникальный префикс (`resolve_adapter_id`: нет совпадений / несколько
-→ `error: ...`, код 1). Значения в артефактах — fake; `--dtype` в CLI не выставляется
-(всегда `float32`).
+→ `error: ...`, код 1). Значения в артефактах — fake; `--dtype` — опциональный Typer-enum
+(`float32`/`float16`, дефолт из Settings); неверное значение отклоняется enum'ом с кодом 2.
+Вывод `adapter list` не меняется (колонка `dtype` не добавляется).
 
 ### CLI `embedding`
 
@@ -1231,7 +1256,8 @@ rebuild ...` работает (callback-group в Typer, чтобы не схло
 ### Конфигурация и демо
 
 * Новые поля `Settings` (Фаза 3): `adapter_rank=8`, `adapter_alpha=8.0`, `adapter_d_model=64`,
-  `adapter_target_modules=("q_proj","v_proj")`, `adapter_dtype=float32`,
+  `adapter_target_modules=("q_proj","v_proj")`, `adapter_dtype=float32` (допустимо:
+  `float32`/`float16`; env `CAPSULE_MEMORY_ADAPTER_DTYPE`),
   `adapter_cache_max_adapters=32`, `adapter_seed_path=config/adapter_seed.yaml`; свойство
   `adapters_dir = data_dir / "adapters"`. Версия пакета — `0.3.0`.
 * Демо (`cli/demo.py`, Фаза 5): создаёт 3 адаптера (A0 `code-helper`, A1 `code-reviewer`,
@@ -1273,23 +1299,31 @@ rebuild ...` работает (callback-group в Typer, чтобы не схло
 
 ### Домен и fake-слои (`core/kv_checkpoint.py`)
 
-* `KvCheckpointDtype` — в Фазе 4 только `float32` (иное значение → ошибка).
-* `generate_fake_kv_layer(capsule_id, chunk_id, layer_idx, token_range, d_kv) -> LayerMatrix`:
-  SHAKE-256 от канонического JSON `(capsule_id, chunk_id, layer_idx, token_range, d_kv)`
-  (доменный префикс `capsule-memory/kv/v1\0layer\0`); матрица `(n_tokens × d_kv)`,
-  значения uniform в `[-1/√d_kv, +1/√d_kv]`, квантованные до float32. Одинаковые входы →
-  одинаковые слои.
+* `KvCheckpointDtype` — `float32` (по умолчанию) или `float16` (IEEE 754 binary16 через
+  `struct` `'e'`, упаковка/распаковка блоками); любое другое значение (`bfloat16`, `int8`, ...)
+  → ошибка (`CorruptDataError` при декодировании меты).
+* `generate_fake_kv_layer(capsule_id, chunk_id, layer_idx, token_range, d_kv, *,
+  dtype=FLOAT32) -> LayerMatrix`: SHAKE-256 от канонического JSON
+  `(capsule_id, chunk_id, layer_idx, token_range, d_kv)` (доменный префикс
+  `capsule-memory/kv/v1\0layer\0`); матрица `(n_tokens × d_kv)`, значения uniform в
+  `[-1/√d_kv, +1/√d_kv]`, квантованные в `dtype`. Seed не включает `dtype`, поэтому
+  float32-значения байт-в-байт прежние, а float16 — тот же поток, округлённый до binary16.
+  Одинаковые входы → одинаковые слои.
 * `make_kv_checkpoint(capsule_id, chunk_id, token_range, created_at, n_layers=2, n_heads=4,
   d_kv=64, dtype=FLOAT32, checkpoint_id=None) -> KvCheckpoint` — собирает `KvCheckpointMeta`
-  (UUIDv7 `checkpoint_id`, `content_hash`) и слои. Валидация: `n_layers/n_heads/d_kv >= 1`,
-  `token_range` непустой `TokenRange`, `capsule_id/checkpoint_id` — UUIDv7, `created_at`
-  aware, `chunk_id >= 0`, `dtype` поддерживается, формы/конечность слоёв.
+  (UUIDv7 `checkpoint_id`, `content_hash`) и слои (передаёт `dtype` в генератор). Валидация:
+  `n_layers/n_heads/d_kv >= 1`, `token_range` непустой `TokenRange`,
+  `capsule_id/checkpoint_id` — UUIDv7, `created_at` aware, `chunk_id >= 0`, `dtype`
+  поддерживается, формы/конечность слоёв; явные слои коэрцируются в `meta.dtype` (конечные
+  значения вне диапазона float16 → `ValueError`).
 * **`content_hash`** = SHA-256 от `capsule-memory/kv/v1\0` + канонического JSON
   `(capsule_id, chunk_id, token_range, n_layers, n_heads, d_kv, dtype)` + `\0` + упакованных
-  слоёв (`pack_layer`: float32 LE row-major). `checkpoint_id` и `created_at` не входят.
-  `KvCheckpointMeta` хранит `content_hash`; `KvCheckpoint.content_hash` — вычисляемое
-  свойство; `KvCheckpointReader.read_all` сверяет их.
-* `pack_layer` / `unpack_layer` — float32 LE row-major, проверка длины.
+  слоёв в целевом dtype (`pack_layer`: float32/float16 LE row-major). `checkpoint_id` и
+  `created_at` не входят. `KvCheckpointMeta` хранит `content_hash`;
+  `KvCheckpoint.content_hash` — вычисляемое свойство; `KvCheckpointReader.read_all` сверяет
+  `content_hash` с **сырыми распакованными байтами слоёв** до распаковки. Float32-хеши/байты
+  не изменились.
+* `pack_layer` / `unpack_layer` — float32/float16 LE row-major, проверка длины.
 
 ### Файлы, индекс и политика (`runtime/kv_checkpoint_bank.py`)
 
@@ -1305,7 +1339,9 @@ rebuild ...` работает (callback-group в Typer, чтобы не схло
   default_n_heads, default_d_kv, default_dtype)` / `from_settings(repository, settings,
   clock=...)`:
   * `create(capsule_id, chunk_id, token_range, *, n_layers=None, n_heads=None, d_kv=None,
-    dtype=None, now=None) -> KvCheckpoint` — генерирует fake-слои, пишет `.kvpt` атомарно
+    dtype=None, now=None) -> KvCheckpoint` — `dtype=None` использует `Settings.kv_dtype`
+    (`float32`/`float16`), явное значение переопределяет; невалидный dtype падает до
+    записи файла/ссылки. Генерирует fake-слои, пишет `.kvpt` атомарно
     (`atomic_write_bytes`) и обновляет индекс (`set_kv_checkpoint`); если чанка нет в
     индексе — файл удаляется, `KvCheckpointNotFoundError` (осиротевших файлов не остаётся).
     Повторный вызов для того же чанка перезаписывает артефакт и ссылку (CLI `kv create`
@@ -1344,11 +1380,14 @@ rebuild ...` работает (callback-group в Typer, чтобы не схло
   prefetched-капсулы в RAM); загруженные чекпоинты — рабочий набор хода (постоянного
   KV-RAM-кэша в Фазе 4 нет; предзагруженные лежат в `PrefetchCache`).
 * Настройки: `kv_checkpoints_enabled=True`, `kv_n_layers=2`, `kv_n_heads=4`, `kv_d_kv=64`,
-  `kv_dtype=float32`, `kv_dir = data_dir / "kv"`.
-* CLI `kv`: `python -m capsule_memory.cli kv create <capsule_id|prefix> <chunk_id>`
-  (находит `token_range` чанка в `CHUNK_TABLE` файла капсулы; существующий чекпоинт →
-  ошибка, потерянный файл при живой ссылке → пересоздаёт), `kv show <capsule_id|prefix>
-  <chunk_id>` (ссылка в индексе, header/meta, `content_hash`, файл, таблица слоёв;
+  `kv_dtype=float32` (допустимо: `float32`/`float16`; env `CAPSULE_MEMORY_KV_DTYPE`),
+  `kv_dir = data_dir / "kv"`.
+* CLI `kv`: `python -m capsule_memory.cli kv create <capsule_id|prefix> <chunk_id>
+  [--dtype float32|float16]` (находит `token_range` чанка в `CHUNK_TABLE` файла капсулы;
+  `--dtype` опционален, дефолт из `Settings.kv_dtype`; существующий чекпоинт → ошибка,
+  потерянный файл при живой ссылке → пересоздаёт; печатает `dtype=...`),
+  `kv show <capsule_id|prefix> <chunk_id>` (ссылка в индексе, header/meta включая
+  `dtype=...`, `content_hash`, файл, таблица слоёв;
   потерянный/битый файл → `error:` код 1), `kv delete <capsule_id|prefix>` (все чекпоинты
   капсулы: ссылки + `.kvpt`-файлы), `kv delete-chunk <capsule_id|prefix> <chunk_id>`
   (ссылка и `.kvpt`-файл одного чанка). `TODO(Post-prototype)`: реальные KV-значения.
@@ -1361,8 +1400,9 @@ rebuild ...` работает (callback-group в Typer, чтобы не схло
   по `capsule_id`, ограниченный `max_bytes` (`prefetch_cache_max_bytes`, дефолт 256 МиБ).
   Хранит `PrefetchedEntry(capsule_id, capsule: Capsule | None, kv_checkpoints:
   tuple[KvCheckpoint, ...], size_bytes)` — **распакованные объекты**, не `SlicePayload` и не
-  сырые байты; `size_bytes` — оценка `estimate_prefetched_size` (токены/матрицы + метаданные;
-  одна и та же функция для `put` и `stats`). Методы: `get` (хит продвигает в MRU и
+  сырые байты; `size_bytes` — оценка `estimate_prefetched_size` (токены / байты матриц в
+  dtype чекпоинта — 4 B float32, 2 B float16 — + метаданные; одна и та же функция для `put`
+  и `stats`). Методы: `get` (хит продвигает в MRU и
   обновляет `last_access`), `put(entry) -> tuple[UUID, ...]` (вытесненные id; запись
   больше `max_bytes` не кэшируется — warning `prefetch_entry_too_large`, без вытеснений),
   `peek`, `invalidate`, `clear` (счётчики живут), `keys` (LRU → MRU), `last_access`,
@@ -1613,11 +1653,13 @@ HNSW, `router_top_k`, `semantic_knn_k` (≤ 6), `slice_top_k=3`, `slice_min_scor
 `nsi_seed_path=config/nsi_seed.yaml`, `prefetch_enabled`, `prefetch_queue_size`,
 `log_level`, `log_json`. Поле `slice_max_tokens` Фазы 1 удалено. Фаза 3:
 `adapter_rank=8`, `adapter_alpha=8.0`, `adapter_d_model=64`,
-`adapter_target_modules=("q_proj","v_proj")`, `adapter_dtype=float32`,
+`adapter_target_modules=("q_proj","v_proj")`, `adapter_dtype=float32` (допустимо:
+`float32`/`float16`; env `CAPSULE_MEMORY_ADAPTER_DTYPE`),
 `adapter_cache_max_adapters=32`, `adapter_seed_path=config/adapter_seed.yaml`,
 свойство `adapters_dir` (`data_dir/adapters`). Фаза 4: `adapter_stale_after_days=30.0`,
 `kv_checkpoints_enabled=True`, `kv_d_kv=64`, `kv_n_layers=2`, `kv_n_heads=4`,
-`kv_dtype=float32`, `kv_dir = data_dir/"kv"`, `prefetch_min_score=0.5`,
+`kv_dtype=float32` (допустимо: `float32`/`float16`; env `CAPSULE_MEMORY_KV_DTYPE`),
+`kv_dir = data_dir/"kv"`, `prefetch_min_score=0.5`,
 `prefetch_semantic_top_k=2`, `prefetch_cache_max_bytes=268435456` (256 МиБ).
 Фаза 5: `embed_backend: Literal["hash", "fastembed"] = "hash"`,
 `fastembed_model="BAAI/bge-small-en-v1.5"` (непустая строка), `adapter_router_top_k=2`
@@ -1633,7 +1675,9 @@ outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]
 `outcome_semantic_min_margin: float = 0.05` (≥ 0); обязательных зависимостей не
 добавлено (PyYAML уже есть). 0.8.0 добавляет колонки метаданных `embedding_model`
 (capsules/chunks/adapters, nullable), `OutcomeAnchors.min_margin` и YAML `min_margin`
-(YAML приоритетнее Settings).
+(YAML приоритетнее Settings). 0.10.0 разрешает `float16` в `adapter_dtype`/`kv_dtype`
+(дефолты остаются `float32`; неподдерживаемые значения отклоняются enum-валидацией
+Pydantic); новых ключей Settings не добавлено.
 
 ## Закрытые фазы (кратко)
 
@@ -1670,7 +1714,7 @@ outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]
 | Калибровка якорей и порогов outcome под модель/домен | 0.8.0 добавляет guard вопросов/запросов и margin-based семантику, но `min_score=0.55`, `min_margin=0.05`, якоря и guard-списки общие; реальным моделям всё ещё нужна настройка под модель/домен (guard-списки можно вынести в YAML) | `runtime/outcome_detector.py`, `config/outcome_anchors.yaml` |
 | Чанки без `.capsule`-файла | В БД хранятся только `token_start/token_end` и BLOB, токены — в `.capsule`; без файла чанк нельзя пересчитать (skip + warning) | `index/repository.py` (`rebuild_embeddings`) |
 | Более умное планирование prefetch (приоритеты/aging, предиктивные триггеры) | Триггерный SEQ_NEXT + SEMANTIC_KNN top-k c `prefetch_skip_outcomes` достаточен для проверки фонового prefetch/PrefetchCache | `runtime/prefetch.py` |
-| Дополнительные `dtype` адаптеров и KV (`float16`/`bfloat16`) | Прототип фиксирует `float32`, чтобы форматы и fake-генерация были детерминированы | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*` |
+| `bfloat16` dtype адаптеров/KV | 0.10.0 поддерживает `float32` (дефолт) и `float16` (IEEE 754 binary16 через `struct` `'e'`); `bfloat16` не поддерживается | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*` |
 | `rename` адаптера | `name` входит в `content_hash` и `adapters.embedding`; переименование = новый артефакт, для прототипа не нужно | `runtime/adapter_bank.py` |
 | Фоновый прогон GC | Часы инъектируются, GC запускается явно (`gc run` / `run()`); фоновый scheduler/threading не нужен для механики TTL/переходов | `gc/gc.py` |
 | Миграция капсул Фазы 1 на актуальную NSI-группу | Работает fallback на `misc` + аудит; явный скрипт миграции не требовался | `nsi/resolver.py` |
@@ -1686,7 +1730,7 @@ outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]
 tokenizer/encoder для chunk-пространства, семантический детектор границ капсулы,
 автокластеризация НСИ, транзитивная
 архивация, фоновая GC-служба, HTTP/API, Docker, k8s, распределённость,
-Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, дополнительные `dtype`.
+Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, `bfloat16` dtype.
 
 ## Тестирование
 
@@ -1714,18 +1758,23 @@ Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, доп�
     с fake-модулем и `outcome_signal_source`);
   * `adapter/` (Фаза 3): `test_adapter_core.py` (детерминированная генерация fake-матриц,
     формы/диапазоны/float32, `content_hash` включает `name` и не включает id/created_at/
-    agents/nsi_version, валидация моделей), `test_adapter_format.py` (ADPT: заголовок,
-    roundtrip hypothesis, раскладка/смещения, частичное чтение при испорченных других
-    секциях, CRC, truncated, битые чанки/таблица, словарь, meta codec, atomic write),
+    agents/nsi_version, валидация моделей; 0.10.0: float16-генерация/квантование/переполнение,
+    ширины pack/unpack, hardcoded float32/float16 content-hash регрессии),
+    `test_adapter_format.py` (ADPT: заголовок, roundtrip hypothesis с обоими dtype,
+    раскладка/смещения, частичное чтение при испорченных других секциях, CRC, truncated,
+    битые чанки/таблица, словарь, meta codec, atomic write; 0.10.0: float16-ширины,
+    raw-hash до распаковки, legacy float32 roundtrip),
     `test_adapter_cache.py` (LRU, вытеснение, замена, инварианты под случайными
     операциями);
   * `kv_checkpoint/` (Фаза 4): `test_kv_core.py` (детерминированные fake-слои
     `(n_tokens × d_kv)`, float32/диапазон, `content_hash` без id/created_at и с
-    гиперпараметрами/слоями, валидация `KvCheckpointMeta`/`KvCheckpoint`, pack/unpack),
-    `test_kv_format.py` (KVPT: заголовок 40 B, roundtrip hypothesis plain/dict,
-    раскладка/смещения, `read_layer` без чтения других слоёв, CRC, magic/version/truncated,
-    битые таблица/слои, count vs `n_layers`, `content_hash` mismatch, meta codec, atomic
-    write, `from_dict_path`);
+    гиперпараметрами/слоями, валидация `KvCheckpointMeta`/`KvCheckpoint`, pack/unpack;
+    0.10.0: float16-генерация/коэрцирование/переполнение, неизменность float32 seed/hash),
+    `test_kv_format.py` (KVPT: заголовок 40 B, roundtrip hypothesis plain/dict с обоими
+    dtype, раскладка/смещения, `read_layer` без чтения других слоёв, CRC,
+    magic/version/truncated, битые таблица/слои, count vs `n_layers`, `content_hash`
+    mismatch, meta codec, atomic write, `from_dict_path`; 0.10.0: float16-ширины,
+    raw-hash до распаковки, legacy float32 roundtrip);
   * `cache/` (Фаза 4): `test_prefetch_cache.py` — LRU по байтам, `max_bytes`, замена,
     oversized-запись не кэшируется, `invalidate`/`clear` (счётчики живут), инъектируемые
     часы, инварианты под случайными операциями (hypothesis), потокобезопасность
@@ -1853,7 +1902,11 @@ Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, доп�
     `--adapters-only` (адаптеры auto-healed при открытии → 0), повторный запуск — no-op и
     `nothing to rebuild`, пустая БД, конфликт флагов → exit 1, `fastembed` без пакета →
     exit 1 с подсказкой, help), `python -m capsule_memory.cli
-    [.nsi|.gc|.adapter|.kv|.embedding] --help`.
+    [.nsi|.gc|.adapter|.kv|.embedding] --help`; 0.10.0: `adapter create --dtype float16`,
+    `kv create --dtype float16`, `show` печатает dtype, невалидный enum dtype → exit 2,
+    env-дефолты; float16-тесты банков/индекса (`test_adapter_router.py`,
+    `test_kv_checkpoint_bank.py`, `test_index_phase3.py`); `test_prefetch_cache.py`
+    dtype-aware размер KV; `test_config.py` валидация/env override для float16.
 * `tests/integration/test_turn_executor.py` — end-to-end Фазы 1 на мок-модели с реальными
   SQLite/файлами/zstd (сценарий пересчитан под chunk-ANN срезы: `ann_chunk` 1.0 на
   повторе запроса, fallback там, где совпадения нет).

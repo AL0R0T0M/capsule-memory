@@ -17,6 +17,7 @@ from capsule_memory.core.kv_checkpoint import (
     KvCheckpoint,
     KvCheckpointDtype,
     KvCheckpointMeta,
+    _coerce_layer,
     compute_kv_content_hash,
     generate_fake_kv_layer,
     make_kv_checkpoint,
@@ -120,6 +121,11 @@ def test_generate_fake_kv_layer_validation() -> None:
         generate_fake_kv_layer(CAPSULE_ID, 0, 0, (0, 4), D_KV)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="d_kv"):
         generate_fake_kv_layer(CAPSULE_ID, 0, 0, RANGE, 0)
+    for bad_dtype in ("bfloat16", "int8", "float64", ""):
+        with pytest.raises(ValueError, match="dtype"):
+            generate_fake_kv_layer(
+                CAPSULE_ID, 0, 0, RANGE, D_KV, dtype=bad_dtype  # type: ignore[arg-type]
+            )
 
 
 # --- models ------------------------------------------------------------------------------
@@ -222,7 +228,10 @@ def test_checkpoint_coerces_inputs_and_quantizes_to_float32() -> None:
         ({"n_layers": 0}, "n_layers"),
         ({"n_heads": 0}, "n_heads"),
         ({"d_kv": 0}, "d_kv"),
-        ({"dtype": "float16"}, "dtype"),
+        ({"dtype": "bfloat16"}, "dtype"),
+        ({"dtype": "int8"}, "dtype"),
+        ({"dtype": "float64"}, "dtype"),
+        ({"dtype": ""}, "dtype"),
         ({"created_at": datetime(2026, 1, 1)}, "timezone-aware"),
     ],
 )
@@ -254,7 +263,10 @@ def test_make_kv_checkpoint_validation() -> None:
         ({"n_layers": True}, "n_layers"),
         ({"n_heads": 0}, "n_heads"),
         ({"d_kv": 0}, "d_kv"),
-        ({"dtype": "float16"}, "dtype"),
+        ({"dtype": "bfloat16"}, "dtype"),
+        ({"dtype": "int8"}, "dtype"),
+        ({"dtype": "float64"}, "dtype"),
+        ({"dtype": ""}, "dtype"),
         ({"created_at": datetime(2026, 1, 1)}, "timezone-aware"),
         ({"capsule_id": uuid4()}, "capsule_id"),
         ({"token_range": TokenRange(3, 3)}, "non-empty"),
@@ -302,22 +314,170 @@ def test_meta_replace_keeps_dataclass_frozen() -> None:
 
 def test_dtype_and_pack_helpers() -> None:
     assert KvCheckpointDtype("float32") is KvCheckpointDtype.FLOAT32
+    assert KvCheckpointDtype("float16") is KvCheckpointDtype.FLOAT16
     assert KvCheckpointDtype.FLOAT32.value == "float32"
-    with pytest.raises(ValueError):
-        KvCheckpointDtype("float16")
+    assert KvCheckpointDtype.FLOAT16.value == "float16"
+    for bad in ("bfloat16", "int8", "float64", ""):
+        with pytest.raises(ValueError):
+            KvCheckpointDtype(bad)
     matrix = ((1.0, -2.5, 0.25), (0.0, 3.25, -0.5))
     raw = pack_layer(matrix)
     assert raw == struct.pack("<6f", 1.0, -2.5, 0.25, 0.0, 3.25, -0.5)
     assert unpack_layer(raw, 2, 3) == matrix
+    # float16: half the width, binary16-exact values round-trip byte-for-byte
+    matrix16 = ((1.0, -2.5, 0.25), (0.0, 3.25, -0.5))
+    raw16 = pack_layer(matrix16, KvCheckpointDtype.FLOAT16)
+    assert len(raw16) == 6 * 2
+    assert raw16 == struct.pack("<6e", 1.0, -2.5, 0.25, 0.0, 3.25, -0.5)
+    assert unpack_layer(raw16, 2, 3, KvCheckpointDtype.FLOAT16) == matrix16
+    assert pack_layer(
+        unpack_layer(raw16, 2, 3, KvCheckpointDtype.FLOAT16), KvCheckpointDtype.FLOAT16
+    ) == raw16
     with pytest.raises(ValueError, match="bytes"):
         unpack_layer(raw, 2, 4)
+    with pytest.raises(ValueError, match="bytes"):
+        unpack_layer(raw, 2, 3, KvCheckpointDtype.FLOAT16)  # 24 B, float16 expects 12 B
+    with pytest.raises(ValueError, match="bytes"):
+        unpack_layer(raw16, 2, 3)  # 12 B, float32 expects 24 B
     with pytest.raises(ValueError, match="n_tokens"):
         unpack_layer(raw, 0, 3)
     with pytest.raises(ValueError, match="d_kv"):
         unpack_layer(raw, 2, 0)
-    with pytest.raises(ValueError, match="dtype"):
-        pack_layer(matrix, "float16")  # type: ignore[arg-type]
-    with pytest.raises(ValueError, match="dtype"):
-        unpack_layer(raw, 2, 3, "float16")  # type: ignore[arg-type]
+    for bad in ("bfloat16", "int8", "float64", ""):
+        with pytest.raises(ValueError, match="dtype"):
+            pack_layer(matrix, bad)  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match="dtype"):
+            unpack_layer(raw, 2, 3, bad)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="representable"):
+        pack_layer(((70000.0,),), KvCheckpointDtype.FLOAT16)
     assert pack_layer(()) == b""
     assert UUID(str(CAPSULE_ID)).version == 7
+
+
+def test_float16_generation_is_deterministic_quantized_and_finite() -> None:
+    first = generate_fake_kv_layer(
+        CAPSULE_ID, 0, 0, RANGE, D_KV, dtype=KvCheckpointDtype.FLOAT16
+    )
+    second = generate_fake_kv_layer(
+        CAPSULE_ID, 0, 0, RANGE, D_KV, dtype=KvCheckpointDtype.FLOAT16
+    )
+    assert first == second
+    scale = 1.0 / math.sqrt(D_KV)
+    for row in first:
+        assert len(row) == D_KV
+        for value in row:
+            assert math.isfinite(value)
+            assert -scale - 1e-3 <= value <= scale + 1e-3
+            assert struct.unpack("<e", struct.pack("<e", value))[0] == value
+    assert unpack_layer(
+        pack_layer(first, KvCheckpointDtype.FLOAT16),
+        RANGE.length,
+        D_KV,
+        KvCheckpointDtype.FLOAT16,
+    ) == first
+    # float32 generation is unchanged: default and explicit FLOAT32 are identical
+    default_layer = generate_fake_kv_layer(CAPSULE_ID, 0, 0, RANGE, D_KV)
+    explicit32 = generate_fake_kv_layer(
+        CAPSULE_ID, 0, 0, RANGE, D_KV, dtype=KvCheckpointDtype.FLOAT32
+    )
+    assert default_layer == explicit32
+    assert default_layer != first  # dtype changes the quantization (and the hash)
+
+
+def test_float16_large_layer_does_not_overflow() -> None:
+    layer = generate_fake_kv_layer(
+        CAPSULE_ID, 0, 0, TokenRange(0, 32), 64, dtype=KvCheckpointDtype.FLOAT16
+    )
+    assert len(layer) == 32 and all(len(row) == 64 for row in layer)
+    assert all(math.isfinite(value) for row in layer for value in row)
+    raw = pack_layer(layer, KvCheckpointDtype.FLOAT16)
+    assert len(raw) == 32 * 64 * 2
+    assert unpack_layer(raw, 32, 64, KvCheckpointDtype.FLOAT16) == layer
+
+
+def test_float16_layer_coercion_quantizes_and_rejects_overflow() -> None:
+    base = _make()
+    raw_layers = [
+        [[0.1 + 0.2] * D_KV for _ in range(RANGE.length)],
+        [[1] * D_KV for _ in range(RANGE.length)],
+    ]
+    checkpoint = KvCheckpoint(meta=base.meta, layers=raw_layers)  # type: ignore[arg-type]
+    expected32 = struct.unpack("<f", struct.pack("<f", 0.1 + 0.2))[0]
+    assert checkpoint.layers[0][0][0] == expected32  # coerced to float32 by meta.dtype
+    assert all(value == 1.0 for row in checkpoint.layers[1] for value in row)
+    meta16 = make_kv_checkpoint(
+        capsule_id=CAPSULE_ID,
+        chunk_id=0,
+        token_range=RANGE,
+        created_at=T0,
+        n_layers=2,
+        n_heads=4,
+        d_kv=D_KV,
+        dtype=KvCheckpointDtype.FLOAT16,
+    ).meta
+    checkpoint16 = KvCheckpoint(meta=meta16, layers=raw_layers)  # type: ignore[arg-type]
+    expected = struct.unpack("<e", struct.pack("<e", 0.1 + 0.2))[0]
+    assert checkpoint16.layers[0][0][0] == expected
+    with pytest.raises(ValueError, match="representable in float16"):
+        _coerce_layer([[70000.0]], 1, 1, "layer", dtype=KvCheckpointDtype.FLOAT16)
+    with pytest.raises(ValueError, match="representable in float16"):
+        _coerce_layer([[-70000.0]], 1, 1, "layer", dtype=KvCheckpointDtype.FLOAT16)
+
+
+def test_content_hash_differs_between_float32_and_float16() -> None:
+    base = _make(capsule_id=CAPSULE_ID, chunk_id=1, token_range=TokenRange(4, 9), d_kv=3)
+    params: dict[str, Any] = {
+        "capsule_id": base.capsule_id,
+        "chunk_id": base.chunk_id,
+        "token_range": base.token_range,
+        "n_layers": base.meta.n_layers,
+        "n_heads": base.meta.n_heads,
+        "d_kv": base.meta.d_kv,
+    }
+    assert compute_kv_content_hash(
+        **params, dtype="float16", layers=base.layers  # type: ignore[arg-type]
+    ) != base.content_hash
+    c16 = _make(
+        capsule_id=CAPSULE_ID,
+        chunk_id=1,
+        token_range=TokenRange(4, 9),
+        d_kv=3,
+        dtype=KvCheckpointDtype.FLOAT16,
+    )
+    assert c16.meta.dtype is KvCheckpointDtype.FLOAT16
+    assert c16.content_hash != base.content_hash
+    assert c16.content_hash == compute_kv_content_hash(
+        **params, dtype=KvCheckpointDtype.FLOAT16, layers=c16.layers
+    )
+
+
+def test_float32_content_hash_regression_unchanged() -> None:
+    # Hardcoded hashes computed with the pre-float16 implementation / format version 1:
+    # float32 must stay byte-for-byte compatible.
+    fixed_capsule_id = UUID("0195b7a0-0000-7000-8000-000000000001")
+    checkpoint = make_kv_checkpoint(
+        capsule_id=fixed_capsule_id,
+        chunk_id=1,
+        token_range=TokenRange(4, 9),
+        created_at=T0,
+        n_layers=2,
+        n_heads=4,
+        d_kv=3,
+    )
+    assert checkpoint.meta.dtype is KvCheckpointDtype.FLOAT32
+    assert checkpoint.content_hash == (
+        "8ae19540d544225b0d8cb2c3e1d09c53d0229f1d201c40a968bda315c07f2b9c"
+    )
+    checkpoint16 = make_kv_checkpoint(
+        capsule_id=fixed_capsule_id,
+        chunk_id=1,
+        token_range=TokenRange(4, 9),
+        created_at=T0,
+        n_layers=2,
+        n_heads=4,
+        d_kv=3,
+        dtype=KvCheckpointDtype.FLOAT16,
+    )
+    assert checkpoint16.content_hash == (
+        "992c798d33e1d4b6b41dc5e780ed81a49fafa28b54e1eeee1f4d9d742eaf5c62"
+    )
