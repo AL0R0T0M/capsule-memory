@@ -10,6 +10,57 @@ Release dates: `2026-12-28` for 0.6.0 (initial public release); earlier phases a
 `TBD` because their historical dates were not preserved. See [CHANGELOG.ru.md](CHANGELOG.ru.md)
 for the Russian version.
 
+## [0.9.0] - 2026-XX-XX
+
+Closes #3: opt-in transitive archive cascade for `delete_capsule`.
+
+### Added
+
+- New explicit cascade mode `cascade="archive_transitive"` in
+  `CascadeMode`/`CASCADE_MODES` (`index/repository.py`) and CLI
+  `CascadeChoice.ARCHIVE_TRANSITIVE` (`cli/gc.py`): archives every reachable
+  `active`/`stale` `PROVENANCE` dependent at any depth in the same transaction as the
+  target deletion (`updated_at = now`), then deletes the target. The reverse traversal
+  continues through already `archived` nodes without modifying them (status and
+  `updated_at` stay untouched); cycles are broken by the visited set. Does not block and
+  never raises `GcTransitionError`; missing target → `CapsuleNotFoundError` (GC) / `False`
+  (repository).
+- GC returns all newly archived ids (sorted), logs `gc_cascade_archive` with
+  `cascade="archive_transitive"`, the full `archived_ids` list and `count` (only when
+  non-empty), logs `gc_capsule_deleted`, and invalidates `PrefetchCache` for the target and
+  every reachable dependent (any status, including archived nodes on the path).
+- `keep_provenance_sources` keeps its meaning: it only preserves incoming dangling
+  `PROVENANCE` edges from the listed ids; for `archive_transitive` the kept set also
+  includes every reachable already archived or archived-by-cascade dependent. Explicit ids
+  never exempt a reachable `active`/`stale` dependent from archiving.
+- CLI `gc delete-capsule <id> --cascade archive_transitive` prints
+  `cascade archive_transitive: archived N transitive dependent(s): ...` or
+  `cascade archive_transitive: no transitive dependents archived`; the existing
+  `dangling`/`archive`/`strict` output is unchanged.
+- Tests: `tests/unit/index/test_index_archive_transitive.py` (all-active chain, archived
+  on the path untouched with the same `updated_at`, active above archived, branching +
+  stale, cycle, no dependents, missing target, unknown cascade, `keep_provenance_sources`,
+  regression of `dangling`/`archive`/`strict`, transaction rollback on delete failure),
+  `tests/unit/gc/test_gc_archive_transitive.py` (chain, archived on the path, active above
+  archived, branching, cycle, no dependents / archived-only, missing target, audit
+  `gc_cascade_archive` with the full list, `PrefetchCache` invalidation for target and all
+  reachable dependents, `keep_provenance_sources`), CLI test for `--cascade
+  archive_transitive` and help text.
+- Docs EN + RU: ARCHITECTURE GC/cascade section (mode semantics, traversal through
+  archived nodes, `keep_provenance_sources`, transaction order, audit/cache), removed the
+  transitive-archive row from the `TODO(Post-prototype)` table and updated TODO/testing/CLI
+  sections; README GC mentions, status metrics and version; CONTRIBUTING removed the
+  transitive archive cascade good-first-issue. No new dependencies and no `Settings`
+  changes.
+
+### Changed
+
+- Package version bumped to `0.9.0` (`pyproject.toml`, `capsule_memory.__version__`,
+  `uv.lock`); README status metrics updated to the actual run (1047 non-slow passed,
+  1 skipped, 7 slow deselected, 96.73% coverage).
+- No breaking changes: `dangling`, `archive` and `strict` keep their previous behavior;
+  demo main numbers are unchanged.
+
 ## [0.8.0] - 2026-XX-XX
 
 Follow-up release for issues found on the real multilingual model in #4: embedding model

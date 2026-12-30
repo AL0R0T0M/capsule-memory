@@ -4,12 +4,12 @@
 
 Капсульная память для контекста LLM: индексируемые артефакты с provenance, графовый
 индекс, НСИ, GC, банк LoRA-адаптеров, KV-чекпоинты, prefetch. Референсный прототип,
-v0.8.0 (прототип закрыт).
+v0.9.0 (прототип закрыт).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.70%](https://img.shields.io/badge/coverage-96.70%25-brightgreen.svg)](#статус-прототип-закрыт)
+[![Coverage: 96.73%](https://img.shields.io/badge/coverage-96.73%25-brightgreen.svg)](#статус-прототип-закрыт)
 
 > Референсный прототип капсульной памяти для LLM: бинарные капсулы на диске, графовый
 > индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
@@ -99,7 +99,8 @@ KV-чекпоинты, prefetch, GC, каскадное удаление и из
    `SliceCache`) никогда не смешиваются.
 5. **GC** — TTL переводит капсулы/адаптеры в `stale`, явные `archive`/`restore`,
    dangling provenance вычисляется на лету, проверяемое `delete_capsule` с каскадами
-   `dangling`/`archive`/`strict`.
+   `dangling`/`archive`/`archive_transitive` (opt-in транзитивная архивация достижимых
+   `active`/`stale`-зависимых с обходом через `archived`-узлы)/`strict`.
 6. **Банк LoRA** — настоящая структура ADPT и метаданные, детерминированные fake-матрицы;
    адаптеры маршрутизируются `explicit > agent > semantic > none` через adapter ANN.
 7. **KV-чекпоинты** — один `.kvpt` на пару капсула+чанк, связь через индекс; fake prefill
@@ -196,7 +197,7 @@ uv run python scripts/check_multilingual_fastembed.py
   ответ, чанки, outcome, группу НСИ, стек адаптеров и метаданные агента как единое целое.
 * **Рёбра provenance — first-class.** Производная капсула знает, из каких срезов других
   капсул она собрана; это даёт аудит, вычисляемый на лету dangling-статус, безопасность
-  удаления и каскадные политики (`dangling` / `archive` / `strict`).
+  удаления и каскадные политики (`dangling` / `archive` / `archive_transitive` / `strict`).
 * **Версионируемый НСИ с редиректами.** Группы и агенты — append-only версии словаря;
   цепочки merge/split/deprecate резолвят старые ссылки в актуальные имена без перезаписи
   исторических капсул.
@@ -236,19 +237,21 @@ uv run python scripts/check_multilingual_fastembed.py
 
 ## Статус: прототип закрыт
 
-Capsule Memory — **закрытый референсный прототип** (v0.8.0), а не production-развёртывание.
+Capsule Memory — **закрытый референсный прототип** (v0.9.0), а не production-развёртывание.
 
 * **6 фаз** — формат капсул/индекс/кэш, НСИ/GC/provenance, банк LoRA/агенты,
   KV-чекпоинты/prefetch, семантический роутинг адаптеров/каскады, транзитивный
   strict/rebuild/outcome-детектор.
-* **1028 тестов passed, 1 skipped, 7 slow-тестов deselected** в базовом CI (опциональные
+* **Пост-прототип 0.9.0** — opt-in `delete_capsule(cascade="archive_transitive")` для
+  транзитивной архивации достижимых `active`/`stale`-зависимых (issue #3).
+* **1047 тестов passed, 1 skipped, 7 slow-тестов deselected** в базовом CI (опциональные
   extras `fastembed` и `hnswlib` не установлены; медленные real-model тесты запускаются через
   `uv run pytest -m slow` после `uv sync --extra fastembed`).
-* **Покрытие 96.70%** (branch coverage; порог — 80%).
+* **Покрытие 96.73%** (branch coverage; порог — 80%).
 * **57 исходных файлов под `mypy --strict`**, плюс `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
-* **Версия 0.8.0**; история семантического версионирования — в
+* **Версия 0.9.0**; история семантического версионирования — в
   [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
 ## Что НЕ сделано (честно)
@@ -264,8 +267,6 @@ Capsule Memory — **закрытый референсный прототип** 
 * шифрование (`enc_id` зарезервирован; любое иное значение — `UnsupportedFeatureError`) и
   JWT-паспорта (оба сняты в Фазе 1; вместо JWT — версия НСИ + `IN_GROUP`);
 * автокластеризация НСИ и семантический детектор границ капсулы;
-* транзитивная каскадная архивация (в Фазе 6 добавлена только транзитивная **проверка**
-  для `strict`);
 * `kv_checkpoint_ref` в `CHUNK_TABLE` (формат v2); связь через индекс работает без
   изменений.
 
@@ -280,7 +281,7 @@ Capsule Memory — **закрытый референсный прототип** 
   заметки по фазам, форматы; сохранён из прежнего корневого README, EN);
 * [docs/PHASES.ru.md](docs/PHASES.ru.md) — как дизайн эволюционировал в Фазах 1–6,
   breaking changes, отвергнутые идеи;
-* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.8.0`.
+* [CHANGELOG.ru.md](CHANGELOG.ru.md) — история Keep a Changelog от `0.1.0` до `0.9.0`.
 
 Основные разделы документа архитектуры:
 

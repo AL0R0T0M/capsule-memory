@@ -2,7 +2,7 @@
 
 **English** | [Русский](ARCHITECTURE.ru.md)
 
-**Prototype is closed (v0.8.0).** The final phase of the "capsule memory" prototype for
+**Prototype is closed (v0.9.0).** The final phase of the "capsule memory" prototype for
 LLMs: binary capsules on disk, SQLite + ANN graph index (capsules, adapters and chunks),
 a versioned NSI dictionary with a group and agent resolver, GC of `content_status` (capsules and
 adapters) with verifiable and cascading `delete_capsule`, provenance-dangling, slice-cache with
@@ -103,6 +103,12 @@ Post-prototype 0.8.0 (follow-up to #4): `embedding_model` metadata on capsules/c
 detects same-dimension model switches (with migration and ANN exclusion until rebuild), and
 `OutcomeDetector` adds a question/request guard plus margin-based semantic decisions
 (near-ties return `None`; negative wins a tie only when `min_margin == 0`). The prototype
+remains closed.
+
+Post-prototype 0.9.0 (issue #3): opt-in transitive archive cascade
+`delete_capsule(cascade="archive_transitive")` archives every reachable `active`/`stale`
+dependent (walking through already archived nodes without touching them) and deletes the
+target in one transaction; `dangling`/`archive`/`strict` are unchanged. The prototype
 remains closed.
 
 ## Layer diagram
@@ -554,12 +560,19 @@ embedding: bytes) -> bool`, `list_adapters_without_embedding() -> list[AdapterRo
   DFS over reverse `PROVENANCE` edges with a `seen` set — cycles do not loop,
   missing rows and non-capsule sources are skipped and not traversed, the target itself is not
   in the result, sorted by id), `delete_capsule(capsule_id, *, cascade="dangling"|
-  "archive"|"strict"="dangling", keep_provenance_sources=(), now=None) -> bool` (Phases 5–6):
+  "archive"|"archive_transitive"|"strict"="dangling", keep_provenance_sources=(),
+  now=None) -> bool` (Phases 5–6; `archive_transitive` 0.9.0):
   * `dangling` (the default, Phase 4 behavior): direct `active`/`stale` dependents block
     deletion (`ProvenanceDependentsError`); archived ones remain with a dangling edge;
   * `archive`: direct `active`/`stale` dependents are moved to `archived` (`updated_at =
     now`) in **the same transaction** as the deletion of the target; their `PROVENANCE` edges remain
     dangling; already archived ones are not touched;
+  * `archive_transitive` (0.9.0, opt-in): every reachable dependent at any depth that is
+    `active`/`stale` is moved to `archived` (`updated_at = now`) in **the same
+    transaction** as the deletion of the target. The reverse `PROVENANCE` walk continues
+    through already `archived` nodes without modifying them (status and `updated_at` stay
+    untouched); cycles are broken by the `seen` set. Never raises
+    `ProvenanceDependentsError`; transitive dependents are archived instead of left as is;
   * `strict` (Phase 6 — a **breaking change** relative to Phase 5): all
     reachable dependents at any depth are checked; any reachable `active`/`stale` blocks
     deletion (`ProvenanceDependentsError` with the list of all such ids). `archived`
@@ -569,10 +582,13 @@ embedding: bytes) -> bool`, `list_adapters_without_embedding() -> list[AdapterRo
     `dependent_ids: tuple[str, ...]`, `cascade`) is raised before any DB changes;
     an unknown `cascade`/naive `now` → `ValueError`; a missing capsule → `False`.
   `keep_provenance_sources` additionally preserves incoming `PROVENANCE` edges from
-  the specified ids. In one transaction, the row/chunks/related edges are deleted (except
-  the preserved `PROVENANCE`); the in-memory ANN vectors of the capsule and its chunks are removed immediately.
-  Transitive dependents are not archived or deleted (only checked in
-  `strict`).
+  the specified ids (for `archive_transitive` the kept set is every reachable already
+  archived or archived-by-cascade dependent plus the explicit ids; explicit ids only
+  preserve dangling edges and never exempt a reachable `active`/`stale` dependent from
+  archiving). In one transaction, the row/chunks/related edges are deleted (except the
+  preserved `PROVENANCE`); the in-memory ANN vectors of the capsule and its chunks are
+  removed immediately. `dangling`/`archive` do not touch transitive dependents; only
+  `archive_transitive` archives them (`strict` only checks).
 * `create_capsule` writes `adapter_ids`/`agent_id` from `capsule` into the mirror columns
   (the signature did not change); `CapsuleRow` carries these fields with defaults `()`/`None`.
 * `dangling_provenance(capsule_id) -> list[ProvenanceEdgeWithStatus]`,
@@ -770,14 +786,14 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   (`scanned`, `marked_stale`, `adapters_scanned`, `adapters_marked_stale`).
 * Clocks are injected (in the CLI — system UTC). `TODO(Post-prototype)`: background GC run.
 * **`gc.delete_capsule(capsule_id, *, cascade="dangling", keep_provenance_sources=())`
-  (Phases 4–6)** — verifiable deletion with a cascade over `PROVENANCE` dependents. Returns a
-  tuple of ids of direct dependents archived by the cascade (`archive`; otherwise `()`),
-  sorted by id.
-  1. Validate `cascade ∈ {"dangling", "archive", "strict"}` (otherwise `ValueError`); the capsule
-     must exist (`CapsuleNotFoundError`).
+  (Phases 4–6; `archive_transitive` 0.9.0)** — verifiable deletion with a cascade over
+  `PROVENANCE` dependents. Returns a tuple of ids of dependents archived by the cascade
+  (`archive` — direct; `archive_transitive` — all reachable; otherwise `()`), sorted by id.
+  1. Validate `cascade ∈ {"dangling", "archive", "archive_transitive", "strict"}` (otherwise
+     `ValueError`); the capsule must exist (`CapsuleNotFoundError`).
   2. Pre-check: for `dangling`/`archive` — direct dependents
-     (`repository.provenance_dependents(capsule_id)`), for `strict` — all reachable at
-     any depth (`repository.provenance_dependents_transitive(capsule_id)`):
+     (`repository.provenance_dependents(capsule_id)`), for `strict`/`archive_transitive` —
+     all reachable at any depth (`repository.provenance_dependents_transitive(capsule_id)`):
      * `dangling` (default, Phase 4 behavior): direct `active`/`stale` dependents block
        deletion → `GcTransitionError` listing their ids (`live PROVENANCE ... (archive them
        first)`); archived ones do not block;
@@ -790,7 +806,14 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
      * `archive`: only direct `active`/`stale` dependents are archived in **the same
        transaction** of the repository (`content_status='archived'`, `updated_at = now` by the GC
        clock), then the target is deleted; already archived dependents are not changed; transitive ones are not
-       archived.
+       archived;
+     * `archive_transitive` (0.9.0, opt-in): every reachable `active`/`stale` dependent at
+       any depth is archived in **the same repository transaction** (`content_status='archived'`,
+       `updated_at = now` by the GC clock), then the target is deleted. The reverse
+       `PROVENANCE` walk continues through `archived` nodes without modifying them (status
+       and `updated_at` stay untouched); cycles are broken by the visited set. This mode
+       never raises `GcTransitionError` and lists only newly archived ids (archived nodes on
+       the path are not included).
      On refusal **nothing** changes (neither DB, nor files, nor cache).
   3. `archived` dependents (and those archived by the cascade) keep their incoming
      `PROVENANCE` edges as dangling audit (dst points to the deleted capsule;
@@ -798,26 +821,36 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
      `capsules_with_dangling_provenance` includes the sources). All other edges
      touching the target (outgoing, `CHUNK_OF`, `IN_GROUP`, `SEQ_NEXT`/`SEQ_PREV`,
      `SEMANTIC_KNN`, incoming `PROVENANCE` from non-archived ones) are deleted;
-     `keep_provenance_sources` additionally preserves the specified incoming `PROVENANCE`.
+     `keep_provenance_sources` additionally preserves the specified incoming `PROVENANCE`
+     (for `archive_transitive`, `keep` is every reachable archived or archived-by-cascade
+     dependent plus the explicit ids; explicit ids never exempt a reachable dependent from
+     archiving).
   4. `ProvenanceDependentsError` from the repository (e.g., a dependent appeared after the
-     pre-check) is mapped to `GcTransitionError` with the ids and the cascade mode.
+     pre-check) is mapped to `GcTransitionError` with the ids and the cascade mode (only
+     modes that block can raise it; `archive_transitive` never blocks).
   5. Order: DB transaction (`repository.delete_capsule(..., cascade=..., now=now)`: the `capsules`
-     row, chunks via FK cascade, edges, for `archive` — archiving of dependents, in-memory
-     ANN vectors) → `unlink(missing_ok=True)` of the target's `.capsule` file and all `.kvpt` files (references
-     from the index + glob `kv_dir/<capsule_id>.*.kvpt` if `kv_dir` is set; an FS error →
-     warning `gc_unlink_failed`, not an exception) → `PrefetchCache.invalidate`: the target, and for
-     `cascade="archive"` — also all direct dependents (they were archived). If the cascade
-     archived anything — audit `gc_cascade_archive` (`capsule_id`, `cascade`,
-     `archived_ids`, `count`); then `gc_capsule_deleted`. The dependents' files remain.
+     row, chunks via FK cascade, edges, for `archive`/`archive_transitive` — archiving of
+     dependents, in-memory ANN vectors) → `unlink(missing_ok=True)` of the target's `.capsule`
+     file and all `.kvpt` files (references from the index + glob
+     `kv_dir/<capsule_id>.*.kvpt` if `kv_dir` is set; an FS error → warning `gc_unlink_failed`,
+     not an exception) → `PrefetchCache.invalidate`: the target, and for `cascade="archive"` —
+     all direct dependents, for `cascade="archive_transitive"` — all reachable dependents
+     (any status, including `archived` nodes on the path). If the cascade archived
+     anything — audit `gc_cascade_archive` (`capsule_id`, `cascade`, `archived_ids`, `count`
+     with the full list of newly archived ids); then `gc_capsule_deleted`. The dependents'
+     files remain.
 * CLI: `python -m capsule_memory.cli gc run | mark-stale <id> | archive <id> | restore <id>
-  | delete-capsule <id> [--cascade dangling|archive|strict] | mark-adapter-stale <aid> |
-  archive-adapter <aid> | restore-adapter <aid> [--data-dir DIR]`; id — full UUID or a
-  unique prefix (capsules and adapters); `run` prints both capsules and adapters;
-  `archive` prints the count and the list of capsules with dangling provenance after archiving;
-  `delete-capsule --cascade` — a typer enum (default `dangling`), in `archive` mode it prints the
-  list of archived dependents (`cascade archive: archived N direct dependent(s): ...`
-  or `... no direct dependents archived`); on refusal → `error:` with the list of capsules and
-  exit code 1; errors → exit code 1.
+  | delete-capsule <id> [--cascade dangling|archive|archive_transitive|strict] |
+  mark-adapter-stale <aid> | archive-adapter <aid> | restore-adapter <aid> [--data-dir DIR]`;
+  id — full UUID or a unique prefix (capsules and adapters); `run` prints both capsules and
+  adapters; `archive` prints the count and the list of capsules with dangling provenance
+  after archiving; `delete-capsule --cascade` — a typer enum (default `dangling`), in
+  `archive` mode it prints `cascade archive: archived N direct dependent(s): ...` or
+  `... no direct dependents archived`; in `archive_transitive` mode it prints
+  `cascade archive_transitive: archived N transitive dependent(s): ...` or
+  `... no transitive dependents archived`; on refusal → `error:` with the list of capsules
+  and exit code 1; errors → exit code 1 (an invalid `--cascade` value is rejected by the
+  Typer enum before the command runs).
 
 ## Provenance-dangling
 
@@ -841,12 +874,16 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   `archived` or non-existent capsule (sorted, DISTINCT).
 * Restoring the source (`gc.restore`) automatically makes the edges live again —
   no "flag clearing" is required.
-* `PROVENANCE` cascade (Phases 5–6): `gc.delete_capsule(cascade="archive")` archives
-  only direct `active`/`stale` dependents in the same transaction as the source deletion (their
-  edges remain dangling), `dangling` blocks only live direct ones, `strict` (Phase 6,
-  breaking change) checks **transitively** all reachable ones and blocks only
-  `active`/`stale` — `archived` is not a blocker; deletion under `strict` archives nothing.
-  Transitive archiving is not done (`TODO(Post-prototype)`).
+* `PROVENANCE` cascade (Phases 5–6; `archive_transitive` 0.9.0):
+  `gc.delete_capsule(cascade="archive")` archives only direct `active`/`stale` dependents in
+  the same transaction as the source deletion (their edges remain dangling), `dangling`
+  blocks only live direct ones, `strict` (Phase 6, breaking change) checks
+  **transitively** all reachable ones and blocks only `active`/`stale` — `archived` is not
+  a blocker; deletion under `strict` archives nothing. Opt-in `archive_transitive` (0.9.0)
+  archives all reachable `active`/`stale` dependents, walks through already `archived`
+  nodes without modifying them, and deletes the source in the same transaction (incoming
+  edges of the deleted target from archived/cascade-archived dependents stay dangling;
+  cycles terminate).
 
 ## Embeddings and slice semantics: two vector spaces
 
@@ -1619,7 +1656,6 @@ with the justifications below remain.
 | HTTP/API, Docker, k8s, distribution, Postgres/Redis/Celery/Kafka | The prototype is single-process SQLite + files; operational plumbing/scaling is outside the prototype's task | — |
 | Encryption (`enc_id=0x00` reserved) | Removed in Phase 1 as out of scope; any other value → `UnsupportedFeatureError` | `format/header.py` |
 | JWT passports | Removed in Phase 1 as out of scope | — |
-| Cascading archival of transitive dependents | In Phase 6, transitive checking exists only for `strict`; `archive` (Phase 5) archives direct dependents, transitive ones remain as is — sufficient for a consistent dangling model | `gc/gc.py`, `index/repository.py` |
 | Real LoRA composition (`W + Σ (alpha_i/rank_i)·B_i·A_i`), real adapter training/weights | In the prototype, the ADPT structure/bank/routing/GC are validated on fake matrices; real weights and composition require a real model and trainer | `core/adapter.py`, `runtime/executor.py::_apply_adapters` |
 | Real LLM tokenizer/encoder for the chunk/hash space | Chunks store hash tokens and feature hashing; the text space can already use `fastembed`; a real tokenizer/encoder is a separate step | `core/embedding.py`, `index/ann.py` |
 | Model weights/revision not tracked in embedding metadata | 0.8.0 stores only the configured `model_name` string; a changed model under the same name, a custom embedder with an inaccurate name, or a model updated in place is not detected | `index/sqlite_store.py`, `core/embedding.py` |
@@ -1711,6 +1747,11 @@ Postgres/Redis/Celery/Kafka, encryption, JWT passports, additional `dtype`s.
     `test_embedding_metadata.py` (0.8.0: `embedding_model` schema/migration from 0.7.0,
     NULL-model warnings, same-dim model switch A/B + hash→fastembed, ANN exclusion, rebuild
     fills metadata, chunks always `"hash"`, store validation),
+    `test_index_archive_transitive.py` (0.9.0: `archive_transitive` — all-active chain,
+    archived on the path untouched with the same `updated_at`, active above archived,
+    branching + stale, cycle, no dependents, missing target, unknown cascade,
+    `keep_provenance_sources`, `dangling`/`archive`/`strict` regression, rollback on
+    delete failure),
     `test_index_phase6.py` (Phase 6: `provenance_dependents(recursive=True)` /
     `provenance_dependents_transitive` — chain, branching, cycle, empty result; strict
     transitively blocks active/stale and passes archived-only; dangling/archive are
@@ -1733,7 +1774,12 @@ Postgres/Redis/Celery/Kafka, encryption, JWT passports, additional `dtype`s.
     A←B←C — reports all active; B archived/C active → blocks C; B active/C archived →
     blocks B; all archived → strict passes and leaves dangling; mixed statuses on the
     chain; audit `gc_delete_strict_blocked`; dangling/archive remain direct and
-    do not touch the PrefetchCache of transitive ones);
+    do not touch the PrefetchCache of transitive ones); `test_gc_archive_transitive.py`
+    (0.9.0: chain, archived on the path traversed but untouched, active above archived,
+    branching + stale, cycle, no dependents/archived-only, missing target, audit
+    `gc_cascade_archive` with the full list, PrefetchCache invalidation for target and
+    all reachable dependents, `keep_provenance_sources` preserves edges without
+    exempting archiving);
   * `runtime/`: `FakeEncoder.decode/embed`, fail-fast without NSI, ANN slices by chunks
     (`slice_top_k`, `slice_min_score`, partial token overlap), fallback tail,
     isolation of chunks from different capsules, cache hits of ANN slices, `nsi_version` + `IN_GROUP` on
@@ -1786,8 +1832,9 @@ Postgres/Redis/Celery/Kafka, encryption, JWT passports, additional `dtype`s.
   * `cli/`: `nsi list/history/add/rename/merge/split/deprecate/resolve` (including chains,
     split terminal, fallback, id prefixes, errors, `--kind`), `gc run/mark-stale/archive/
     restore` (including dangling output and errors), `gc delete-capsule` (Phase 5:
-    `--cascade dangling|archive|strict`, printing the list of archived, errors, wrong
-    enum), `gc mark-adapter-stale/archive-adapter/restore-adapter`, `adapter create/list/
+    `--cascade dangling|archive|archive_transitive|strict`, printing the list of
+    archived, errors, wrong enum; `archive_transitive` chain + empty case),
+    `gc mark-adapter-stale/archive-adapter/restore-adapter`, `adapter create/list/
     show/delete` (including id prefixes, errors, missing file; Phase 5:
     `list --with-scores --query TEXT` — ranking, scores, `archived adapters skipped`,
     empty query, empty index, help), `kv create/show/delete` (`test_kv_cli.py`:
