@@ -163,6 +163,7 @@ def capsules(draw: st.DrawFn) -> Capsule:
             st.lists(_NONEMPTY_ID, max_size=3, unique=True).map(tuple)
         ),
         agent_id=draw(st.none() | _NONEMPTY_ID),
+        llm_model=draw(st.none() | _NONEMPTY_ID),
     )
 
 
@@ -808,6 +809,10 @@ def test_meta_codec_rejects_malformed_documents(capsule_factory: Callable[..., C
         mutate("agent_id", ""),
         mutate("agent_id", 5),
         mutate("agent_id", ["a"]),
+        # 0.11.0 optional LLM model audit field
+        mutate("llm_model", ""),
+        mutate("llm_model", 5),
+        mutate("llm_model", ["qwen2.5:1.5b-instruct"]),
     ]
     for bad in bad_docs:
         with pytest.raises(CorruptDataError):

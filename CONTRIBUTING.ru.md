@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md) | **Русский**
 
-Спасибо, что заглянули. Capsule Memory — закрытый референсный прототип (v0.10.0): архитектура
+Спасибо, что заглянули. Capsule Memory — закрытый референсный прототип (v0.11.0): архитектура
 и протестированная референсная реализация завершены в объёме, который ставил себе этот
 репозиторий. Вклад всё равно приветствуется — особенно баг-репорты, тесты краевых случаев,
 исправления документации и небольшие пост-прототипные задачи из списка ниже.
@@ -44,10 +44,14 @@ uv run python examples/quickstart.py
 uv sync --extra fastembed
 uv run pytest -m slow
 uv run python scripts/check_multilingual_fastembed.py
+# реальные slow-тесты LLM (Ollama; skip, если сервер/модель недоступны)
+ollama pull qwen2.5:1.5b-instruct
+uv run pytest -m slow
 ```
 
-Базовый CI работает без опциональных extras и исключает медленные тесты моделей
-(`pytest -m "not slow"`); тесты `fastembed`/`hnswlib` пропускаются, если этих extras нет.
+Базовый CI работает без опциональных extras/Ollama и исключает медленные тесты моделей
+(`pytest -m "not slow"`); тесты `fastembed`/`hnswlib` пропускаются, если этих extras нет,
+а Ollama slow-тесты пропускаются, если сервер/модель недоступны.
 
 ## Good first issues
 
@@ -64,7 +68,6 @@ uv run python scripts/check_multilingual_fastembed.py
 | Реальный сигнал внимания для `attention_ema` | `cache/eviction.py`, `runtime/executor.py` | Hard | инъектируемый провайдер внимания; детерминированный fallback сохранён; тесты кэша |
 | Семантический детектор границ капсулы | `buffer/sliding.py`, `runtime/executor.py` | Hard | opt-in политика границ с детерминированными тестами; порог токенов остаётся дефолтом |
 | Ассистент автокластеризации НСИ | `nsi/`, `scripts/` | Hard | проверяемые предложения, проходящие через обычные merge/redirects `NsiStore`; НСИ остаётся append-only |
-| Адаптер реальной модели (замена `FakeEncoder`) | новый пакет | Hard | публичный API `TurnExecutor` сохранён; детерминированный `FakeEncoder` остаётся тестовым дефолтом |
 
 Не планируется в этом репозитории: шифрование, JWT-паспорта, MoE, распределённое
 развёртывание (Postgres/Redis/Celery/Kafka), реальные KV/LoRA-веса — см. отвергнутые идеи в

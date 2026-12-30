@@ -185,6 +185,14 @@ def compute_content_hash(payload: CapsulePayload, chunks: tuple[Chunk, ...]) -> 
     return digest.hexdigest()
 
 
+def _validate_llm_model(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("llm_model must be None or a non-empty string")
+    return value
+
+
 def _validate_adapter_fields(
     adapter_ids: object, agent_id: object
 ) -> tuple[tuple[str, ...], str | None]:
@@ -221,6 +229,8 @@ class CapsuleMeta:
     # Phase 3: applied LoRA stack (in order) and the agent the answer was produced for.
     adapter_ids: tuple[str, ...] = ()
     agent_id: str | None = None
+    # 0.11.0: real generation model (None for the default fake backend; omitted in msgpack).
+    llm_model: str | None = None
 
     def __post_init__(self) -> None:
         _validate_meta_fields(
@@ -246,6 +256,7 @@ class CapsuleMeta:
         adapter_ids, agent_id = _validate_adapter_fields(self.adapter_ids, self.agent_id)
         object.__setattr__(self, "adapter_ids", adapter_ids)
         object.__setattr__(self, "agent_id", agent_id)
+        object.__setattr__(self, "llm_model", _validate_llm_model(self.llm_model))
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,6 +283,8 @@ class Capsule:
     adapter_ids: tuple[str, ...] = ()
     agent_id: str | None = None
     cache_status: CacheStatus = CacheStatus.EVICTED
+    # 0.11.0: real generation model (None for fake; optional META field, default None).
+    llm_model: str | None = None
 
     def __post_init__(self) -> None:
         _validate_meta_fields(
@@ -303,6 +316,7 @@ class Capsule:
         adapter_ids, agent_id = _validate_adapter_fields(self.adapter_ids, self.agent_id)
         object.__setattr__(self, "adapter_ids", adapter_ids)
         object.__setattr__(self, "agent_id", agent_id)
+        object.__setattr__(self, "llm_model", _validate_llm_model(self.llm_model))
 
     @property
     def content_hash(self) -> str:
@@ -336,4 +350,5 @@ class Capsule:
             provenance_edges=self.provenance_edges,
             adapter_ids=self.adapter_ids,
             agent_id=self.agent_id,
+            llm_model=self.llm_model,
         )

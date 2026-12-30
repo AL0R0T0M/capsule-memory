@@ -131,7 +131,7 @@ def decode_tokens(data: bytes) -> tuple[int, ...]:
 
 
 def _meta_to_document(meta: CapsuleMeta) -> dict[str, Any]:
-    return {
+    document: dict[str, Any] = {
         "capsule_id": str(meta.capsule_id),
         "content_hash": meta.content_hash,
         "timestamp": meta.timestamp.astimezone(UTC).isoformat(),
@@ -155,6 +155,11 @@ def _meta_to_document(meta: CapsuleMeta) -> dict[str, Any]:
         "adapter_ids": list(meta.adapter_ids),
         "agent_id": meta.agent_id,
     }
+    # 0.11.0: optional real-LLM audit field; omitted for fake (None) so old/fake META bytes
+    # stay identical. Old capsules without the key decode with llm_model=None.
+    if meta.llm_model is not None:
+        document["llm_model"] = meta.llm_model
+    return document
 
 
 def _require_str(mapping: Mapping[str, Any], key: str) -> str:
@@ -228,10 +233,14 @@ def _meta_from_document(doc: Mapping[str, Any]) -> CapsuleMeta:
     agent_id_raw = doc.get("agent_id")
     if agent_id_raw is not None and not isinstance(agent_id_raw, str):
         raise CorruptDataError("field 'agent_id' must be a string or null")
+    llm_model_raw = doc.get("llm_model")
+    if llm_model_raw is not None and not isinstance(llm_model_raw, str):
+        raise CorruptDataError("field 'llm_model' must be a string or null")
     try:
         return CapsuleMeta(
             adapter_ids=tuple(adapter_ids_raw),
             agent_id=agent_id_raw,
+            llm_model=llm_model_raw,
             capsule_id=capsule_id,
             content_hash=_require_str(doc, "content_hash"),
             timestamp=timestamp,

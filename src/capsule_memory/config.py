@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -69,6 +70,17 @@ class Settings(BaseSettings):
     # taken from the model). Chunk/slice embeddings always stay on hash (embedding_dim).
     embed_backend: Literal["hash", "fastembed"] = "hash"
     fastembed_model: str = Field(default="BAAI/bge-small-en-v1.5", min_length=1)
+
+    # --- 0.11.0: opt-in real local LLM for answer generation -----------------------------
+    # Default remains "fake" (FakeLLMBackend = deterministic Phase 1-6 behavior). Ollama is
+    # the zero-dependency HTTP backend; hash tokens for chunks/ANN are never changed.
+    llm_backend: Literal["fake", "ollama"] = "fake"
+    llm_model: str = Field(default="qwen2.5:1.5b-instruct", min_length=1)
+    llm_base_url: str = Field(default="http://localhost:11434", min_length=1)
+    llm_n_ctx: int = Field(default=4096, ge=1)
+    llm_max_tokens: int = Field(default=512, ge=1)
+    llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    llm_timeout_seconds: float = Field(default=60.0, gt=0.0)
 
     # --- router / ANN index --------------------------------------------------------------
     ann_backend: Literal["hnswlib", "faiss", "brute"] = "faiss"
@@ -160,6 +172,23 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("llm_model")
+    @classmethod
+    def _non_blank_llm_model(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("llm_model must not be blank")
+        return stripped
+
+    @field_validator("llm_base_url")
+    @classmethod
+    def _valid_llm_base_url(cls, value: str) -> str:
+        stripped = value.strip()
+        parsed = urlparse(stripped)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("llm_base_url must be an http(s) URL")
+        return stripped
 
     @field_validator("outcome_positive_keywords", "outcome_negative_keywords")
     @classmethod

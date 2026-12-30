@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md) | **Русский**
 
-**Прототип закрыт (v0.10.0).** Финальная фаза прототипа системы «капсульной памяти» для
+**Прототип закрыт (v0.11.0).** Финальная фаза прототипа системы «капсульной памяти» для
 LLM: бинарные капсулы на диске, графовый индекс SQLite + ANN (капсулы, адаптеры и чанки),
 версионируемый словарь НСИ с резолвером групп и агентов, GC `content_status` (капсулы и
 адаптеры) с проверяемым и каскадным `delete_capsule`, provenance-dangling, slice-cache с
@@ -11,7 +11,8 @@ fake-значения), KV-чекпоинты (`.kvpt`, реальная стр�
 фоновый prefetch со своим `PrefetchCache`, семантический роутинг адаптеров (ANN по
 текстовым эмбеддингам; hash по умолчанию или опциональный `fastembed`), семантический
 outcome-детектор (anchor-based, hash/fastembed, heuristic fallback), `embedding rebuild` и
-pipeline хода на мок-модели (`FakeEncoder`, реального инференса нет). Всё, что осознанно
+pipeline хода с детерминированным fake-бэкендом ответов (`FakeLLMBackend`) и opt-in
+реальной локальной LLM через Ollama (0.11.0). Всё, что осознанно
 не входит в прототип, перечислено в таблице `TODO(Post-prototype)` ниже с обоснованиями.
 
 Фаза 2 добавила: пакет `nsi/` (append-only версии, резолвер, seed), пакет `gc/` (TTL +
@@ -114,6 +115,12 @@ margin-based семантику (близкие конфликты → `None`; n
 (`adapter_dtype`/`kv_dtype`, CLI `--dtype`; версии форматов остаются 1, дефолт — `float32`,
 float32-артефакты байт-в-байт совместимы). Прототип остаётся закрытым.
 
+Пост-прототипный релиз 0.11.0 (issue #5): opt-in генерация ответов реальной локальной
+LLM через Ollama (`llm_backend="ollama"`, `LLMBackend`/`OllamaBackend`, только stdlib
+HTTP, без новых зависимостей). `FakeLLMBackend` остаётся детерминированным дефолтом;
+капсулы хранят hash-токены, опциональное поле аудита `llm_model` пишется только для
+real-backend. Прототип остаётся закрытым.
+
 ## Диаграмма слоёв
 
 ```
@@ -181,7 +188,7 @@ float32-артефакты байт-в-байт совместимы). Прот�
 | `Chunk` | `chunk_id`, `token_range: TokenRange`, `tokens: tuple[int, ...]`, `kv_checkpoint_ref=None` | `kv_checkpoint_ref` в `CHUNK_TABLE` остаётся `None` и в Фазе 4 (формат капсулы v1 не менялся); связь с KV-чекпоинтом живёт в индексе (`chunks.kv_checkpoint_path`). `TODO(Post-prototype): embed checkpoint ref in capsule file when format v2 is introduced` |
 | `ProvenanceEdge` | `source_capsule_id`, `slice_range`, `reason` | запись в META капсулы-наследника и в ребро `PROVENANCE` |
 | `CapsulePayload` | `query`, `trace: tuple[TraceEvent, ...]`, `answer` | `TraceEvent(kind, content, tool_name)` покрывает tool calls; в Фазе 3 добавлен `kind="adapter_applied"` |
-| `CapsuleMeta` | всё из META-секции, включая `adapter_ids` (по умолчанию `()`) и `agent_id` (по умолчанию `None`) | `to_meta()` у `Capsule` строит её вместе с `content_hash`; старые капсулы без новых полей декодируются с дефолтами |
+| `CapsuleMeta` | всё из META-секции, включая `adapter_ids` (по умолчанию `()`), `agent_id` (по умолчанию `None`) и `llm_model` (опционально, по умолчанию `None`) | `to_meta()` у `Capsule` строит её вместе с `content_hash`; старые капсулы без новых полей декодируются с дефолтами (`llm_model` не пишется в msgpack при `None`, поэтому fake-капсулы байт-в-байт прежние) |
 | `Adapter` | `adapter_id` (UUIDv7), `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype` (`float32` по умолчанию или `float16`), `created_at`, `matrix_a` (`d_model × rank`), `matrix_b` (`rank × d_model`), `agent_ids[]`, `nsi_version` | `core/adapter.py`; frozen dataclass, валидация форм/конечности, значения квантуются в `dtype` (binary16 для float16); `content_hash` — свойство, `scaling = alpha / rank` |
 | `AdapterMeta` | `adapter_id`, `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype`, `created_at`, `agent_ids[]`, `content_hash` (хранится), `nsi_version` | META-секция ADPT; `agent_ids` — денормализация, источник истины — рёбра `AGENT_USES` |
 | `KvCheckpoint` | `meta: KvCheckpointMeta`, `layers: tuple[LayerMatrix, ...]` (по слою `n_tokens × d_kv`, `dtype` из meta) | `core/kv_checkpoint.py`; frozen dataclass, валидация форм/конечности; `content_hash` — свойство (SHA-256 гиперпараметров + упакованных слоёв), `layers` коэрцируются в tuple и квантуются в `meta.dtype` |
@@ -967,6 +974,9 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   размерностью chunk/hash; `embed_tokens(tokens) -> list[float]` всегда hash-пространство;
   `decode` == `decode_tokens`; при hash backend по-прежнему
   `embed(decode(tokens)) == embed_tokens(tokens)`.
+  `generate(query, context)` делегирует в `core.llm.fake_generate` (общий с
+  `FakeLLMBackend`); реальная генерация ответа живёт в отдельном `LLMBackend` (0.11.0,
+  см. ниже) и не меняет hash-токены, эмбеддинги чанков и выбор срезов.
 * **Ограничение hash (осознанно, не путать с семантикой)**: эмбеддинг — мешок токенов,
   порядок не важен («кот ест рыбу» и «рыбу ест кот» дадут одинаковый вектор при одинаковом
   наборе id). Идентичные последовательности токенов → cosine 1.0; частичное пересечение id
@@ -977,6 +987,49 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   адаптера, и stdout честно предупреждает об этом). Дисперсия шума ≈ `1/sqrt(dim)`,
   поэтому в демо/тестах `dim = 64` (порог 0.5 ≈ 4σ). `TODO(Post-prototype): реальный
   LLM-tokenizer/encoder` для hash-пространства.
+
+### LLM-бэкенд ответов (0.11.0)
+
+* `LLMBackend` Protocol (`core/llm.py`, `@runtime_checkable`): `backend_name`, `model_name`,
+  `is_available() -> bool`, `check_available() -> None`, `generate(query, *, context=(),
+  context_tokens=()) -> str`; `LLMUnavailableError(RuntimeError)` по аналогии с
+  `EmbedderUnavailableError` — понятное сообщение/подсказка и **никакого тихого fallback на
+  fake**. Бэкенд отделён от `FakeEncoder`: `FakeEncoder.encode/decode/embed_tokens/embed`
+  не меняются (hash-токены/эмбеддинги для чанков/ANN); реальный tokenizer живёт только
+  внутри backend и никогда не пишется в капсулы. Реальный текст — в `CapsulePayload`
+  (`query`/`trace`/`answer`); `answer_tokens = FakeEncoder.encode(answer)` остаются hash.
+* `FakeLLMBackend` (дефолт, `Settings.llm_backend="fake"`): детерминированный
+  `fake_generate(query, context_tokens)` — байт-в-байт прежний ответ `FakeEncoder.generate`;
+  всегда доступен; `context` игнорирует. Fake-поведение, demo-числа, trace-события и байты
+  META капсулы не меняются.
+* `OllamaBackend` (`runtime/llm_ollama.py`, opt-in `llm_backend="ollama"`, только stdlib
+  `urllib.request`, без новых зависимостей): `POST /api/generate` с `model`, `prompt`
+  (`build_llm_prompt(query, context)`), `stream: false`, options `temperature`,
+  `num_predict` (`llm_max_tokens`), `num_ctx` (`llm_n_ctx`); `GET /api/tags` проверяет
+  доступность сервера и наличие модели (поддерживается неявный тег `:latest`). Ошибки
+  (connection refused/таймаут/HTTP/битый JSON/пустой ответ/нет модели) поднимают
+  `LLMUnavailableError` с моделью/URL и подсказками (`ollama serve`, `ollama pull <model>`).
+  Реальных вызовов модели в CI нет; slow-тесты пропускаются, если модель недоступна.
+* `runtime/llm.py::create_llm_backend(settings)`: `fake` → `FakeLLMBackend`, `ollama` →
+  `OllamaBackend` (`Settings.llm_model`, `llm_base_url`, `llm_n_ctx`, `llm_max_tokens`,
+  `llm_temperature`, `llm_timeout_seconds`). `llama_cpp`/`transformers` не входят
+  (`TODO(Post-prototype)`); Protocol расширяемый.
+* `TurnExecutor(..., llm_backend=None)`: по умолчанию `FakeLLMBackend`; реальные бэкенды
+  (`backend_name != "fake"`) проверяются `check_available()` в конструкторе (fail-fast,
+  repository закрывается при ошибке), а ошибки `generate` пробрасываются как
+  `LLMUnavailableError` (без fake-fallback). Для real-backend executor передаёт
+  человекочитаемый `context` (история сегментов + `payload.answer`/`query`/`summary`
+  найденных капсул из demand load) и прежние hash `context_tokens`; fake игнорирует
+  `context` и использует `context_tokens`. Шаг 6 пишет реальный ответ в сегмент ANSWER и
+  payload.
+* Аудит: опциональные `Capsule.llm_model` / `CapsuleMeta.llm_model` (`None` для fake;
+  ключ msgpack пишется только при non-None; старые капсулы декодируются в `None`; колонки
+  SQLite/миграции нет); `TraceEvent(kind="llm_generated", content={"backend","model"})`
+  только для real-backend; `TurnOutput.llm_backend` (дефолт `"fake"`) / `llm_model`
+  (дефолт `None`); логи `turn_completed`/`capsule_created` несут оба поля. `model_id`
+  сохраняет прежний смысл (`settings.model_id`). CLI: `llm status` и `llm generate TEXT`.
+* Реальные KV-значения, реальное внимание для `attention_ema` и реальное обучение/веса
+  LoRA остаются `TODO(Post-prototype)`; KVPT остаётся fake.
 
 ### Выбор среза в `TurnExecutor`
 
@@ -1253,6 +1306,15 @@ adapters=<n> (skipped <s>)`; если всё уже совпадает — до�
 строгий no-op (все счётчики `0`). Прямой запуск `python -m capsule_memory.cli.embedding
 rebuild ...` работает (callback-group в Typer, чтобы не схлопывалась единственная команда).
 
+### CLI `llm`
+
+`python -m capsule_memory.cli llm status [--data-dir DIR]` печатает `llm backend`, `model`
+(и `base_url` для Ollama) и `status: available`; недоступно → `error:` с подсказкой
+(`ollama serve` / `ollama pull <model>`) и код 1, без traceback. `llm generate TEXT
+[--data-dir DIR]` вызывает настроенный backend напрямую (без `TurnExecutor`) и печатает
+ответ; ошибки → `error:` и код 1. Дефолтный `fake` печатает детерминированный мок-ответ;
+`CAPSULE_MEMORY_LLM_BACKEND=ollama` выбирает Ollama.
+
 ### Конфигурация и демо
 
 * Новые поля `Settings` (Фаза 3): `adapter_rank=8`, `adapter_alpha=8.0`, `adapter_d_model=64`,
@@ -1522,8 +1584,11 @@ TurnInput(text, group_id=None, adapter_ids=(), agent_id=None)
   │     ann_chunk|fallback_tail); персист рёбер PROVENANCE — при ротации
   ├─ 4. Cache: get -> HIT/miss; miss -> put; pin; _sync_pins держит pinned только срезы,
   │     на которые ссылается буфер
-  ├─ 6. Inference step (мок): FakeEncoder.generate(text, токены буфера) -> сегмент ANSWER;
-  │     trace += user + tool_call(memory.demand_load, с selection) + assistant
+  ├─ 6. Inference step (FakeLLMBackend по умолчанию; Ollama opt-in): generate(text,
+  │     context=история/текст найденных капсул, context_tokens=токены буфера) -> ANSWER;
+  │     answer_tokens = FakeEncoder.encode(answer) (hash-токены, не реальный tokenizer);
+  │     trace += user + adapter_applied + tool_call(memory.demand_load, с selection)
+  │     + [llm_generated для real-backend] + assistant
   ├─ 7. Rotation: при should_rotate() — draft-капсула: чанк на сегмент, payload (query,
   │     trace, answer), provenance_edges, adapter_ids (применённый стек), agent_id
   │     (разрешённый агент или None); nsi_version = nsi_current_version();
@@ -1542,7 +1607,8 @@ TurnInput(text, group_id=None, adapter_ids=(), agent_id=None)
   │     лог prefetch_requested(candidates, scheduled, skipped_by_outcome)
   └─ TurnOutput(..., slice_uses, evicted_keys, rotated_capsule_id, finalized, prefetched,
      reactivated, buffer_tokens, applied_adapters, kv_checkpoint_used,
-     kv_checkpoint_created, prefetch_hit, routing_source="none")
+     kv_checkpoint_created, prefetch_hit, routing_source="none", llm_backend="fake",
+     llm_model=None)
 ```
 
 `TurnExecutor.__init__` создаёт writer/reader (проверка словаря), репозиторий (миграция,
@@ -1556,8 +1622,11 @@ YAML → `ValueError`, репозиторий закрывается; отсут
 (`prefetch_cache_max_bytes`, часы executor'а), при `prefetch_enabled` —
 `Prefetcher.from_settings` (или берёт инъектированный, тогда не владеет им и не закрывает),
 при `kv_checkpoints_enabled` — `KvCheckpointBank.from_settings` (или инъектированный
-`KvCheckpointLoader`). `close()` останавливает собственный prefetcher и закрывает
-репозиторий.
+`KvCheckpointLoader`). Бэкенд ответов по умолчанию — `FakeLLMBackend`; при
+`llm_backend="ollama"` `create_llm_backend` собирает `OllamaBackend` (`Settings.llm_*`),
+и `check_available()` выполняется fail-fast (repository закрывается при ошибке; тихого
+fallback на fake нет); внедрённый `llm_backend` используется как есть. `close()`
+останавливает собственный prefetcher и закрывает репозиторий.
 
 ## Outcome-модель (`runtime/outcome.py`, `runtime/outcome_detector.py`)
 
@@ -1677,7 +1746,13 @@ outcome_anchors.yaml")`, `outcome_semantic_min_score: float = 0.55` (∈ [-1, 1]
 (capsules/chunks/adapters, nullable), `OutcomeAnchors.min_margin` и YAML `min_margin`
 (YAML приоритетнее Settings). 0.10.0 разрешает `float16` в `adapter_dtype`/`kv_dtype`
 (дефолты остаются `float32`; неподдерживаемые значения отклоняются enum-валидацией
-Pydantic); новых ключей Settings не добавлено.
+Pydantic); новых ключей Settings не добавлено в 0.10.0. 0.11.0 добавляет opt-in
+настройки LLM-генерации: `llm_backend: Literal["fake", "ollama"] = "fake"`,
+`llm_model="qwen2.5:1.5b-instruct"` (непустая строка),
+`llm_base_url="http://localhost:11434"` (http/https URL), `llm_n_ctx=4096` (≥ 1),
+`llm_max_tokens=512` (≥ 1), `llm_temperature=0.0` (∈ [0, 2]),
+`llm_timeout_seconds=60.0` (> 0); существующие дефолты не меняются; env-переопределения
+используют префикс `CAPSULE_MEMORY_*`.
 
 ## Закрытые фазы (кратко)
 
@@ -1700,7 +1775,7 @@ Pydantic); новых ключей Settings не добавлено.
 |---|---|---|
 | Семантический детектор границ капсулы | Границы капсулы — порог токенов `SlidingBuffer`; семантическая сегментация требует реальной LLM/обучаемого классификатора и заметно усложняет детерминизм; `rotate_on_confirmed` не добавлялся | `buffer/sliding.py`, `runtime/executor.py::_rotate` |
 | Автокластеризация НСИ | НСИ — ручной append-only словарь с seed/CLI/резолвером; авто-кластеризация требует ML-модели и политики слияний/переименований, не нужна для проверки механики групп/агентов | `nsi/` (TODO в доках) |
-| Реальная модель (FakeEncoder остаётся) | Прототип проверяет инфраструктуру памяти/GC/роутинга/метаданных без инференса; реальная LLM — отдельный проект (размер/runtime/GPU/VRAM), Фаза 6 закрывает прототип | `runtime/executor.py` (`FakeEncoder`) |
+| Другие real-LLM бэкенды (`llama_cpp`/`transformers`) | 0.11.0 добавляет opt-in генерацию через Ollama по stdlib HTTP (`llm_backend="ollama"`); `FakeLLMBackend` остаётся детерминированным дефолтом для CI/demo; другие бэкенды/GPU-тюнинг — post-prototype | `core/llm.py`, `runtime/llm_ollama.py` |
 | MoE | Не относится к механике капсульной памяти; требует реальной MoE-модели и роутера экспертов | — |
 | Реальное внимание для `attention_ema` | Нужны реальные attention weights из LLM; в прототипе прокси-EMA по доступу | `cache/slice_cache.py`, `cache/eviction.py` |
 | Реальные KV-значения (prefill/attention) вместо SHAKE-256 fake-слоёв | Нужна реальная модель; структура KVPT и политика demand-load проверены на fake-слоях | `core/kv_checkpoint.py`, `format/kv_checkpoint.py` |
@@ -1725,8 +1800,8 @@ Pydantic); новых ключей Settings не добавлено.
 
 ## Что намеренно не входит в Фазы 1–6 (прототип закрыт)
 
-См. таблицу `TODO(Post-prototype)` выше: MoE, реальная LLM/инференс/prefill/attention/KV,
-реальные LoRA-веса/обучение/композиция, реальный LLM
+См. таблицу `TODO(Post-prototype)` выше: MoE, другие real-LLM бэкенды, реальные
+prefill/attention/KV, реальные LoRA-веса/обучение/композиция, реальный LLM
 tokenizer/encoder для chunk-пространства, семантический детектор границ капсулы,
 автокластеризация НСИ, транзитивная
 архивация, фоновая GC-служба, HTTP/API, Docker, k8s, распределённость,
@@ -1906,7 +1981,14 @@ Postgres/Redis/Celery/Kafka, шифрование, JWT-паспорта, `bfloat
     `kv create --dtype float16`, `show` печатает dtype, невалидный enum dtype → exit 2,
     env-дефолты; float16-тесты банков/индекса (`test_adapter_router.py`,
     `test_kv_checkpoint_bank.py`, `test_index_phase3.py`); `test_prefetch_cache.py`
-    dtype-aware размер KV; `test_config.py` валидация/env override для float16.
+    dtype-aware размер KV; `test_config.py` валидация/env override для float16; 0.11.0:
+    `test_llm.py` (FakeLLMBackend == FakeEncoder.generate, prompt builder, фабрика),
+    `test_llm_ollama.py` (HTTP `/api/generate`/`/api/tags`, ошибки/подсказки, дефолтный
+    urllib transport), `test_llm_meta.py` (опциональный `llm_model` в META round-trip/
+    старые доки/неверные типы), `test_executor_llm.py` (fake-регрессия, mock real
+    backend: ответ/trace/мета/hash-токены/контекст, fail-fast + без fallback),
+    `test_llm_cli.py` (`llm status`/`generate`, env, ошибки); slow Ollama-тесты в
+    `tests/integration/test_llm_slow.py`.
 * `tests/integration/test_turn_executor.py` — end-to-end Фазы 1 на мок-модели с реальными
   SQLite/файлами/zstd (сценарий пересчитан под chunk-ANN срезы: `ann_chunk` 1.0 на
   повторе запроса, fallback там, где совпадения нет).

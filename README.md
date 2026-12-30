@@ -2,19 +2,21 @@
 
 **English** | [Русский](README.ru.md)
 
-Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.10.0 (prototype closed).
+Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.11.0 (prototype closed).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.76%](https://img.shields.io/badge/coverage-96.76%25-brightgreen.svg)](#status-prototype-closed)
+[![Coverage: 96.77%](https://img.shields.io/badge/coverage-96.77%25-brightgreen.svg)](#status-prototype-closed)
 
 > Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
 > a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
 > LoRA adapter bank, KV checkpoints, background prefetch, semantic adapter routing and a
-> semantic outcome detector. There is no real LLM inference in this repository
-> (`FakeEncoder` is deterministic); the contribution is the architecture, file formats,
-> lifecycle rules and a tested reference implementation.
+> semantic outcome detector. The default answer generator is the deterministic
+> `FakeLLMBackend` (no model needed); an opt-in real local LLM via Ollama
+> (`llm_backend="ollama"`) is supported in 0.11.0. Hash tokens/embeddings, KV checkpoints
+> and LoRA adapters remain deterministic mock layers; the contribution is the architecture,
+> file formats, lifecycle rules and a tested reference implementation.
 
 ## The problem
 
@@ -196,6 +198,38 @@ two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
   (768 dims, ~1 GB) and `intfloat/multilingual-e5-large` (1024 dims, ~2.24 GB, prefixes
   required).
 
+## Real local LLM (Ollama)
+
+`llm_backend="fake"` remains the default: the deterministic `FakeLLMBackend` needs no model
+or network and keeps demo/tests unchanged. For real local answers install
+[Ollama](https://ollama.com/), pull a model and select the HTTP backend (stdlib `urllib`, no
+extra Python dependency):
+
+```bash
+ollama pull qwen2.5:1.5b-instruct
+export CAPSULE_MEMORY_LLM_BACKEND=ollama
+export CAPSULE_MEMORY_LLM_MODEL=qwen2.5:1.5b-instruct
+uv run python -m capsule_memory.cli llm status
+uv run python -m capsule_memory.cli llm generate "Explain capsule memory in one sentence."
+```
+
+In PowerShell use `$env:CAPSULE_MEMORY_LLM_BACKEND = "ollama"` etc., or
+`Settings(llm_backend="ollama", llm_model=...)`. Settings: `llm_backend` (`fake` | `ollama`),
+`llm_model` (`qwen2.5:1.5b-instruct` by default), `llm_base_url`
+(`http://localhost:11434`), `llm_n_ctx` (4096), `llm_max_tokens` (512), `llm_temperature`
+(0.0, range 0–2), `llm_timeout_seconds` (60). For 8 GB VRAM: 1.5B–3B models fit comfortably;
+7B Q4 is tight (keep `llm_n_ctx=4096`). `TurnExecutor` sends human-readable history and
+retrieved capsule answers to the backend; capsule/chunk tokens stay **hash** tokens
+(`FakeEncoder`), so chunk ANN and slices are unaffected. The real model name is recorded as
+optional `llm_model` in `.capsule` META, `llm_generated` trace and logs (omitted for fake:
+fake capsules/trace are unchanged). An unavailable server/model raises
+`LLMUnavailableError` with an `ollama serve` / `ollama pull <model>` hint — there is no
+silent fallback to fake. Still fake/unchanged: KV checkpoints (`.kvpt`), `attention_ema`
+proxy (real attention is a TODO), LoRA weights/composition; `llama.cpp`/`transformers`
+backends are not included (`LLMBackend` is extensible). Slow tests: `uv run pytest -m slow` —
+Ollama tests skip with a clear reason when the server/model is unavailable; baseline CI
+never runs them and needs no Ollama install.
+
 ## What's interesting (vs RAG / KV-swap / tiered cache)
 
 * **A capsule is one successful attempt, not a text chunk.** It carries query, trace,
@@ -216,9 +250,10 @@ two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
   embeddings, adapter embeddings and semantic routing / outcome anchors; hash space
   (`embedding_dim`) covers chunk embeddings and slice selection, even when `fastembed` is
   enabled. This is enforced by the repository and tested.
-* **The prototype is honest about its boundaries.** `FakeEncoder` does not run an LLM,
-  adapters are fake-applied, KV layers are hash-generated and every deferred feature has a
-  written rationale in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+* **The prototype is honest about its boundaries.** The default `FakeLLMBackend` does not
+  run an LLM; the opt-in Ollama backend generates real answers, while adapters are
+  fake-applied, KV layers are hash-generated and every deferred feature has a written
+  rationale in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### Design invariants
 
@@ -241,7 +276,7 @@ two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
 
 ## Status: prototype closed
 
-Capsule Memory is a **closed reference prototype** (v0.10.0), not a production deployment.
+Capsule Memory is a **closed reference prototype** (v0.11.0), not a production deployment.
 
 * **6 phases** — capsule format/index/cache, NSI/GC/provenance, LoRA bank/agents, KV
   checkpoints/prefetch, semantic adapter routing/cascades, transitive strict/rebuild/outcome
@@ -250,22 +285,26 @@ Capsule Memory is a **closed reference prototype** (v0.10.0), not a production d
   transitive archiving of reachable `active`/`stale` dependents (issue #3).
 * **Post-prototype 0.10.0** — optional `float16` dtype for ADPT/KVPT artifacts
   (`adapter_dtype`/`kv_dtype`, CLI `--dtype`; issue #2).
-* **1081 tests passed, 1 skipped, 7 slow tests deselected** in the CI baseline (optional
-  `fastembed` and `hnswlib` extras are not installed; slow real-model tests run with
-  `uv run pytest -m slow` after `uv sync --extra fastembed`).
-* **96.76% coverage** (branch coverage; gate is 80%).
+* **Post-prototype 0.11.0** — opt-in real local LLM generation via Ollama (`LLMBackend`,
+  `llm_backend="ollama"`, CLI `llm status`/`generate`; default stays deterministic
+  `FakeLLMBackend`; issue #5).
+* **1142 tests passed, 1 skipped, 9 slow tests deselected** in the CI baseline (optional
+  extras and Ollama models are not required; slow real-model tests run with
+  `uv run pytest -m slow`; Ollama tests skip when the server/model is unavailable).
+* **96.77% coverage** (branch coverage; gate is 80%).
 * **57 source files under `mypy --strict`**, plus `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
-* **Version 0.10.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
+* **Version 0.11.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's NOT done (honest)
 
 This is a prototype; the following are intentionally outside its scope and marked
 `TODO(Post-prototype)` (rationales in the architecture table):
 
-* real LLM inference (`FakeEncoder` stays; no real tokenizer/model/prefill);
-* real attention weights for `attention_ema`; real KV values (SHAKE-256 fake layers);
+* other real LLM backends (`llama.cpp`/`transformers`) and real prefill; real KV values
+  (SHAKE-256 fake layers) and real attention weights for `attention_ema`; real tokenizer
+  for chunk/ANN tokens (hash tokens stay);
 * real LoRA training/weights and real matrix composition (fake-applied only);
 * MoE;
 * HTTP/API, Docker, Kubernetes, distributed deployment, Postgres/Redis/Celery/Kafka;
@@ -285,7 +324,7 @@ Full design, formats, invariants, diagrams and the `TODO(Post-prototype)` table:
   formats; preserved from the earlier root README);
 * [docs/PHASES.md](docs/PHASES.md) — how the design evolved through Phases 1–6,
   breaking changes, rejected ideas;
-* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.10.0`.
+* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.11.0`.
 
 Main sections of the architecture document:
 
@@ -364,9 +403,11 @@ extra (`uv sync --extra fastembed`), set `embed_backend="fastembed"` and choose
 [Multilingual embeddings](#multilingual-embeddings-ru--en)). Chunk embeddings and slice
 selection stay in the hash space by design; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Why is `FakeEncoder` still there?** The prototype validates formats, lifecycle, routing,
-caching and GC without requiring a GPU or a model download. Real inference, real prefill and
-real attention are explicit `TODO(Post-prototype)` items.
+**Why is `FakeEncoder` still there?** `FakeEncoder` owns hash tokens and embeddings for
+chunks/ANN and the default deterministic mock model (`FakeLLMBackend`), so CI, demo and
+formats need no GPU or model download. Real answer generation is opt-in via Ollama
+(`llm_backend="ollama"`, see “Real local LLM”); real KV prefill/attention and real LoRA
+training are explicit `TODO(Post-prototype)` items.
 
 **What happens if I change `embed_backend` on an existing DB?** Old capsule/chunk vectors
 are not searchable in the new space until you run

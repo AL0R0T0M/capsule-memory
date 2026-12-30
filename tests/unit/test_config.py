@@ -61,6 +61,14 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
     # Phase 5 settings: text embedder, semantic adapter routing, prefetch outcome filter
     assert settings.embed_backend == "hash"
     assert settings.fastembed_model == "BAAI/bge-small-en-v1.5"
+    # 0.11.0: opt-in real local LLM (default fake keeps deterministic behavior)
+    assert settings.llm_backend == "fake"
+    assert settings.llm_model == "qwen2.5:1.5b-instruct"
+    assert settings.llm_base_url == "http://localhost:11434"
+    assert settings.llm_n_ctx == 4096
+    assert settings.llm_max_tokens == 512
+    assert settings.llm_temperature == 0.0
+    assert settings.llm_timeout_seconds == 60.0
     assert settings.adapter_router_top_k == 2
     assert settings.adapter_router_min_score == 0.5
     assert settings.prefetch_skip_outcomes == ()
@@ -109,6 +117,17 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
         ({"adapter_stale_after_days": 0.0}, "greater than 0"),
         ({"embed_backend": "openai"}, "Input should be 'hash' or 'fastembed'"),
         ({"fastembed_model": ""}, "at least 1 character"),
+        ({"llm_backend": "openai"}, "Input should be 'fake' or 'ollama'"),
+        ({"llm_model": ""}, "at least 1 character"),
+        ({"llm_model": "   "}, "must not be blank"),
+        ({"llm_base_url": ""}, "at least 1 character"),
+        ({"llm_base_url": "not-a-url"}, "must be an http\\(s\\) URL"),
+        ({"llm_base_url": "ftp://localhost:11434"}, "must be an http\\(s\\) URL"),
+        ({"llm_n_ctx": 0}, "greater than or equal to 1"),
+        ({"llm_max_tokens": 0}, "greater than or equal to 1"),
+        ({"llm_temperature": -0.1}, "greater than or equal to 0"),
+        ({"llm_temperature": 2.1}, "less than or equal to 2"),
+        ({"llm_timeout_seconds": 0.0}, "greater than 0"),
         ({"adapter_router_top_k": 0}, "greater than or equal to 1"),
         ({"adapter_router_min_score": 1.5}, "less than or equal to 1"),
         ({"adapter_router_min_score": -1.5}, "greater than or equal to -1"),
@@ -142,6 +161,41 @@ def test_dtype_settings_accept_float16_and_env_override(
     env_settings = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
     assert env_settings.adapter_dtype is AdapterDtype.FLOAT16
     assert env_settings.kv_dtype is KvCheckpointDtype.FLOAT32
+
+
+def test_llm_settings_accept_values_and_env_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    direct = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path,
+        llm_backend="ollama",
+        llm_model="qwen2.5:7b-instruct",
+        llm_base_url="http://127.0.0.1:11434",
+        llm_n_ctx=2048,
+        llm_max_tokens=256,
+        llm_temperature=0.7,
+        llm_timeout_seconds=30.0,
+    )
+    assert direct.llm_backend == "ollama"
+    assert direct.llm_model == "qwen2.5:7b-instruct"
+    assert direct.llm_base_url == "http://127.0.0.1:11434"
+    assert (direct.llm_n_ctx, direct.llm_max_tokens) == (2048, 256)
+    assert (direct.llm_temperature, direct.llm_timeout_seconds) == (0.7, 30.0)
+
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_BACKEND", "ollama")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_MODEL", "llama3.2:3b-instruct")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_BASE_URL", "http://localhost:11435")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_N_CTX", "8192")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_MAX_TOKENS", "128")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_TEMPERATURE", "0.5")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_TIMEOUT_SECONDS", "15")
+    env = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert env.llm_backend == "ollama"
+    assert env.llm_model == "llama3.2:3b-instruct"
+    assert env.llm_base_url == "http://localhost:11435"
+    assert (env.llm_n_ctx, env.llm_max_tokens) == (8192, 128)
+    assert (env.llm_temperature, env.llm_timeout_seconds) == (0.5, 15.0)
 
 
 def test_prefetch_skip_outcomes_dedupes_and_keeps_order(tmp_path: Path) -> None:

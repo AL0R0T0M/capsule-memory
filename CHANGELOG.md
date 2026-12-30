@@ -10,6 +10,64 @@ Release dates: `2026-12-28` for 0.6.0 (initial public release); earlier phases a
 `TBD` because their historical dates were not preserved. See [CHANGELOG.ru.md](CHANGELOG.ru.md)
 for the Russian version.
 
+## [0.11.0] - 2026-XX-XX
+
+Closes #5: opt-in real local LLM generation via Ollama while the deterministic fake backend remains the default.
+
+### Added
+
+- `LLMBackend` Protocol, `LLMUnavailableError` and `FakeLLMBackend` in `core/llm.py`
+  (`backend_name`, `model_name`, `is_available()`, `check_available()`, `generate(query, *,
+  context=(), context_tokens=())`). `FakeEncoder.generate` now delegates to the shared
+  `fake_generate` helper; default answers, demo numbers and capsule META bytes are unchanged.
+- `OllamaBackend` (`runtime/llm_ollama.py`, stdlib `urllib.request` only, no new mandatory
+  dependency): non-streaming `POST /api/generate` with `model`, prompt built from history and
+  retrieved capsule text, `stream: false`, options `temperature`/`num_predict`/`num_ctx`;
+  `GET /api/tags` availability check (server reachable and model present, implicit `:latest`
+  supported). Connection/timeout/HTTP/invalid-JSON/empty-response/model-missing errors raise
+  `LLMUnavailableError` with model/base URL and `ollama serve` / `ollama pull <model>` hints;
+  no silent fallback to fake. Factory `runtime/llm.py::create_llm_backend(settings)`.
+- Settings (opt-in; existing defaults unchanged): `llm_backend` (`"fake"` default | `"ollama"`),
+  `llm_model="qwen2.5:1.5b-instruct"`, `llm_base_url="http://localhost:11434"`,
+  `llm_n_ctx=4096`, `llm_max_tokens=512`, `llm_temperature=0.0` (0–2),
+  `llm_timeout_seconds=60.0`; validation and `CAPSULE_MEMORY_*` env overrides.
+- `TurnExecutor(..., llm_backend=None)` integration: `FakeLLMBackend` default; real backends
+  fail fast with `check_available()` in the constructor (repository closed on error) and
+  propagate `generate` errors without fake fallback. Real backends receive human-readable
+  context (history + retrieved capsule `payload.answer`/`query`/summary) and hash
+  `context_tokens`; `answer_tokens = FakeEncoder.encode(answer)` stays hash; capsule/chunk
+  tokens, chunk ANN and slices are unchanged. Optional `Capsule/CapsuleMeta.llm_model`
+  (msgpack key written only when non-None; old capsules decode `None`; no SQLite migration),
+  `TraceEvent(kind="llm_generated")` only for real backends, `TurnOutput.llm_backend`
+  (`"fake"` default) / `TurnOutput.llm_model` (`None` default), and `llm_backend`/`llm_model`
+  fields in `turn_completed` / `capsule_created` logs.
+- CLI `llm status [--data-dir DIR]` (backend/model/base_url availability; unavailable →
+  `error:` with hint and exit 1, no traceback) and `llm generate TEXT [--data-dir DIR]`
+  (direct backend smoke, works with fake too).
+- Tests: `test_llm.py` (Protocol/FakeLLMBackend == FakeEncoder.generate, prompt builder,
+  factory), `test_llm_ollama.py` (request/options, `/api/tags`, connection/timeout/HTTP/
+  invalid JSON/empty response errors and hints, default urllib transport, constructor
+  validation), `test_llm_meta.py` (`llm_model` round-trip/old meta/bad types and hardcoded
+  byte-for-byte fake capsule regression), `test_executor_llm.py` (fake regression/trace/meta,
+  mock real backend answer/trace/meta/hash tokens/context, fail-fast + repository close, no
+  fallback), `test_llm_cli.py` (`llm status`/`llm generate`, env, errors, help), config
+  validation/env tests, slow Ollama tests in `tests/integration/test_llm_slow.py` (skip with a
+  clear reason when Ollama/model is unavailable); `slow` marker description updated.
+- Docs EN + RU: README "Real local LLM (Ollama)" section (install, `ollama pull`, settings,
+  8 GB VRAM guidance, what stays fake, slow tests), ARCHITECTURE `LLMBackend`/`OllamaBackend`
+  section, pipeline/constructor/settings/CLI/tests updates and TODO table refresh (remaining
+  real KV, attention, LoRA training, other backends, chunk tokenizer), CONTRIBUTING good-first
+  issue removed and slow-test instructions updated.
+
+### Changed
+
+- Package version bumped to `0.11.0` (`pyproject.toml`, `capsule_memory.__version__`,
+  `uv.lock`); README status metrics updated to the actual run (1142 non-slow passed,
+  1 skipped, 9 slow deselected, 96.77% coverage).
+- No breaking changes: `llm_backend="fake"` remains the default, existing settings/demo
+  numbers/fake capsule bytes/trace are unchanged; KVPT, `attention_ema`, LoRA weights and
+  hash chunk tokens are untouched. `llama_cpp`/`transformers` backends are not included.
+
 ## [0.10.0] - 2026-XX-XX
 
 Closes #2: optional `float16` dtype for adapter (ADPT) and KV checkpoint (KVPT) artifacts.
