@@ -2,7 +2,7 @@
 
 **English** | [Русский](README.ru.md)
 
-Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v0.11.0 (prototype closed).
+Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v1.0.0 (prototype closed).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -14,7 +14,7 @@ Capsule-based context memory for LLMs: indexable artifacts with provenance, grap
 > LoRA adapter bank, KV checkpoints, background prefetch, semantic adapter routing and a
 > semantic outcome detector. The default answer generator is the deterministic
 > `FakeLLMBackend` (no model needed); an opt-in real local LLM via Ollama
-> (`llm_backend="ollama"`) is supported in 0.11.0. Hash tokens/embeddings, KV checkpoints
+> (`llm_backend="ollama"`) is supported since 0.11.0. Hash tokens/embeddings, KV checkpoints
 > and LoRA adapters remain deterministic mock layers; the contribution is the architecture,
 > file formats, lifecycle rules and a tested reference implementation.
 
@@ -276,8 +276,10 @@ never runs them and needs no Ollama install.
 
 ## Status: prototype closed
 
-Capsule Memory is a **closed reference prototype** (v0.11.0), not a production deployment.
+Capsule Memory is a **closed reference prototype** (v1.0.0), not a production deployment.
 
+* **v1.0.0** — release closing the reference prototype: all six phases and the
+  post-prototype items from 0.7.0 to 0.11.0 are included; all prototype issues are closed.
 * **6 phases** — capsule format/index/cache, NSI/GC/provenance, LoRA bank/agents, KV
   checkpoints/prefetch, semantic adapter routing/cascades, transitive strict/rebuild/outcome
   detector.
@@ -292,10 +294,10 @@ Capsule Memory is a **closed reference prototype** (v0.11.0), not a production d
   extras and Ollama models are not required; slow real-model tests run with
   `uv run pytest -m slow`; Ollama tests skip when the server/model is unavailable).
 * **96.77% coverage** (branch coverage; gate is 80%).
-* **57 source files under `mypy --strict`**, plus `ruff check src tests scripts`.
+* **61 source files under `mypy --strict`**, plus `ruff check src tests scripts`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
-* **Version 0.11.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
+* **Version 1.0.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
 
 ## What's NOT done (honest)
 
@@ -324,7 +326,7 @@ Full design, formats, invariants, diagrams and the `TODO(Post-prototype)` table:
   formats; preserved from the earlier root README);
 * [docs/PHASES.md](docs/PHASES.md) — how the design evolved through Phases 1–6,
   breaking changes, rejected ideas;
-* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `0.11.0`.
+* [CHANGELOG.md](CHANGELOG.md) — Keep a Changelog history from `0.1.0` to `1.0.0`.
 
 Main sections of the architecture document:
 
@@ -418,9 +420,10 @@ stored `embedding_model`: startup logs `*_embeddings_model_mismatch`, vectors ar
 from the ANN until `embedding rebuild` fills the new model name. Rows migrated from
 <= 0.7.0 have `embedding_model = NULL` and also require a rebuild.
 
-**Where are the exact numbers for early phases?** Only Phase 5 (895 tests / 96.78%) and
-Phase 6 (955 tests / 96.66%) have confirmed metrics preserved; earlier phase outcomes are
-described qualitatively in [docs/PHASES.md](docs/PHASES.md).
+**Where are the exact numbers?** Current release v1.0.0: 1142 passed, 1 skipped, 9 slow
+tests deselected, 96.77% branch coverage, `mypy --strict` on 61 source files. Historical
+Phase 5 (895 tests / 96.78%) and Phase 6 (955 tests / 96.66%) metrics are preserved;
+earlier phase outcomes are described qualitatively in [docs/PHASES.md](docs/PHASES.md).
 
 **How do I contribute?** See [CONTRIBUTING.md](CONTRIBUTING.md); good first issues are
 listed there and derived from the `TODO(Post-prototype)` table.

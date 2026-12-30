@@ -2,7 +2,7 @@
 
 **English** | [Русский](CONTRIBUTING.ru.md)
 
-Thanks for taking a look. Capsule Memory is a closed reference prototype (v0.11.0): the
+Thanks for taking a look. Capsule Memory is a closed reference prototype (v1.0.0): the
 architecture and the tested reference implementation are complete for what this repository
 set out to prove. Contributions are still welcome — especially bug reports, test coverage
 for edge cases, documentation fixes and well-scoped post-prototype additions listed below.
@@ -94,7 +94,7 @@ Not planned for this repository: encryption, JWT passports, MoE, distributed dep
   Line length 100, Python 3.12, `from __future__ import annotations` in new modules.
 * **Types:** `mypy --strict src` must pass for new or changed files. Do not add
   `# type: ignore` without a short reason in a comment.
-* **Tests:** pytest, target high branch coverage (the gate is 80%; the baseline is 96.66%).
+* **Tests:** pytest, target high branch coverage (the gate is 80%; the baseline is 96.77%).
   Prefer deterministic clocks and temporary directories. Hypothesis is used for cache
   invariants — keep randomized tests reproducible with an explicit seed or `derandomize`.
 * **Logging:** use `capsule_memory.logging.get_logger` with event-style names and keyword

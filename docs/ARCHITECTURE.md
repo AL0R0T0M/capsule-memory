@@ -2,7 +2,7 @@
 
 **English** | [Русский](ARCHITECTURE.ru.md)
 
-**Prototype is closed (v0.11.0).** The final phase of the "capsule memory" prototype for
+**Prototype is closed (v1.0.0).** The final phase of the "capsule memory" prototype for
 LLMs: binary capsules on disk, SQLite + ANN graph index (capsules, adapters and chunks),
 a versioned NSI dictionary with a group and agent resolver, GC of `content_status` (capsules and
 adapters) with verifiable and cascading `delete_capsule`, provenance-dangling, slice-cache with
