@@ -130,6 +130,66 @@ def test_gc_delete_capsule_cascade_archive_cli(
             ]
 
 
+def test_gc_delete_capsule_cascade_archive_transitive_cli(
+    seeded_dir: Path, capsule_factory: Callable[..., Capsule]
+) -> None:
+    data_dir = str(seeded_dir)
+    source = capsule_factory(session_id="s1", seq=0, summary="source")
+    source_path = _write_capsule(seeded_dir, source)
+    middle = capsule_factory(
+        session_id="s2", seq=0, summary="middle", provenance_edges=(_prov(source),)
+    )
+    middle_path = _write_capsule(seeded_dir, middle)
+    leaf = capsule_factory(
+        session_id="s3", seq=0, summary="leaf", provenance_edges=(_prov(middle),)
+    )
+    leaf_path = _write_capsule(seeded_dir, leaf)
+
+    deleted = _run(
+        "gc",
+        "delete-capsule",
+        str(source.capsule_id),
+        "--cascade",
+        "archive_transitive",
+        "--data-dir",
+        data_dir,
+    )
+    assert deleted.exit_code == 0, _out(deleted)
+    deleted_out = _out(deleted)
+    assert f"deleted capsule {source.capsule_id}: row, chunks, touching edges" in deleted_out
+    expected_list = ", ".join(sorted([str(middle.capsule_id), str(leaf.capsule_id)]))
+    assert (
+        f"cascade archive_transitive: archived 2 transitive dependent(s): {expected_list}"
+        in deleted_out
+    )
+    assert not source_path.exists()
+    assert middle_path.exists() and leaf_path.exists()
+    configure_logging(level="WARNING", json=True)
+    with SqliteIndexRepository.from_settings(_settings(seeded_dir)) as repository:
+        assert repository.get_capsule(source.capsule_id) is None
+        for dep in (middle, leaf):
+            row = repository.get_capsule(dep.capsule_id)
+            assert row is not None and row.content_status is ContentStatus.ARCHIVED
+
+    # no transitive dependents: prints that nothing was archived
+    solo = capsule_factory(session_id="s4", seq=0, summary="solo")
+    solo_path = _write_capsule(seeded_dir, solo)
+    solo_deleted = _run(
+        "gc",
+        "delete-capsule",
+        str(solo.capsule_id),
+        "--cascade",
+        "archive_transitive",
+        "--data-dir",
+        data_dir,
+    )
+    assert solo_deleted.exit_code == 0, _out(solo_deleted)
+    assert (
+        "cascade archive_transitive: no transitive dependents archived" in _out(solo_deleted)
+    )
+    assert not solo_path.exists()
+
+
 def test_gc_delete_capsule_cascade_strict_and_archive_without_dependents_cli(
     seeded_dir: Path, capsule_factory: Callable[..., Capsule]
 ) -> None:
@@ -236,7 +296,7 @@ def test_gc_delete_capsule_invalid_cascade_and_help(seeded_dir: Path) -> None:
     assert "explode" in _out(bad) or "invalid value" in _out(bad).lower()
     helper = _out(_run("gc", "delete-capsule", "--help"))
     assert "--cascade" in helper
-    for word in ("dangling", "archive", "strict"):
+    for word in ("dangling", "archive", "archive_transitive", "strict"):
         assert word in helper
     assert "delete-capsule" in _out(_run("gc", "--help"))
 
