@@ -10,10 +10,10 @@ Layout (little-endian)::
     CHUNK_TABLE   count:u32 + count × 24 B entry ``"<IQIII"``:
                   chunk_id u32 (= layer_idx, 0..n_layers-1) · data_offset u64 (absolute) ·
                   comp_len u32 · uncomp_len u32 · checksum u32 (CRC32 of the layer frame)
-    LAYER_DATA    one zstd frame per layer, in layer order (float32/float16 LE row-major)
+    LAYER_DATA    one zstd frame per layer, in layer order (float32/float16/bfloat16 LE row-major)
 
 The element width comes from ``KvCheckpointMeta.dtype`` (stored in META, version stays 1):
-``uncompressed_len`` is ``elements * 4`` for float32 and ``elements * 2`` for float16.
+``uncompressed_len`` is ``elements * 4`` for float32 and ``elements * 2`` for float16/bfloat16.
 One ``.kvpt`` file holds the checkpoint of exactly one chunk of one capsule
 (``kv/<capsule_id>.<chunk_id>.kvpt``, Phase 4 decision Q1-A). The table precedes the data, so
 ``read_layer(path, layer_idx)`` needs the header, META (for shape/dtype), the table and
@@ -498,7 +498,7 @@ class KvCheckpointReader:
     def read_layer(self, path: Path, layer_idx: int) -> LayerMatrix:
         """Read one layer: returns its uncompressed ``(n_tokens × d_kv)`` matrix.
 
-        The dtype comes from META (float32/float16 LE). Only the header, META, the table
+        The dtype comes from META (float32/float16/bfloat16 LE). Only the header, META, the table
         and the requested layer frame are read; the other layers are never read or
         decompressed.
         """

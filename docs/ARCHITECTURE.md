@@ -199,10 +199,10 @@ works on the shared `SqliteIndex` connection; `gc` — on top of `IndexRepositor
 | `ProvenanceEdge` | `source_capsule_id`, `slice_range`, `reason` | a record in the META of the descendant capsule and in the `PROVENANCE` edge |
 | `CapsulePayload` | `query`, `trace: tuple[TraceEvent, ...]`, `answer` | `TraceEvent(kind, content, tool_name)` covers tool calls; in Phase 3 `kind="adapter_applied"` was added |
 | `CapsuleMeta` | everything from the META section, including `adapter_ids` (default `()`), `agent_id` (default `None`) and `llm_model` (optional, default `None`) | `to_meta()` on `Capsule` builds it together with `content_hash`; old capsules without newer fields are decoded with defaults (`llm_model` is omitted from msgpack when `None`, so fake capsules stay byte-identical) |
-| `Adapter` | `adapter_id` (UUIDv7), `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype` (`float32` default or `float16`), `created_at`, `matrix_a` (`d_model × rank`), `matrix_b` (`rank × d_model`), `agent_ids[]`, `nsi_version` | `core/adapter.py`; frozen dataclass, shape/finiteness validation, values are quantized to `dtype` (binary16 for float16); `content_hash` is a property, `scaling = alpha / rank` |
+| `Adapter` | `adapter_id` (UUIDv7), `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype` (`float32` default, `float16` or `bfloat16`), `created_at`, `matrix_a` (`d_model × rank`), `matrix_b` (`rank × d_model`), `agent_ids[]`, `nsi_version` | `core/adapter.py`; frozen dataclass, shape/finiteness validation, values are quantized to `dtype` (binary16 for float16); `content_hash` is a property, `scaling = alpha / rank` |
 | `AdapterMeta` | `adapter_id`, `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype`, `created_at`, `agent_ids[]`, `content_hash` (stored), `nsi_version` | META section of ADPT; `agent_ids` is a denormalization, the source of truth is the `AGENT_USES` edges |
 | `KvCheckpoint` | `meta: KvCheckpointMeta`, `layers: tuple[LayerMatrix, ...]` (per layer `n_tokens × d_kv`, meta `dtype`) | `core/kv_checkpoint.py`; frozen dataclass, shape/finiteness validation; `content_hash` is a property (SHA-256 of hyperparameters + packed layers), `layers` are coerced to tuple and quantized to `meta.dtype` |
-| `KvCheckpointMeta` | `checkpoint_id` (UUIDv7), `capsule_id`, `chunk_id`, `token_range`, `n_layers`, `n_heads`, `d_kv`, `dtype` (`float32` default or `float16`), `content_hash` (stored), `created_at` | META section of KVPT; one checkpoint covers one chunk of a capsule |
+| `KvCheckpointMeta` | `checkpoint_id` (UUIDv7), `capsule_id`, `chunk_id`, `token_range`, `n_layers`, `n_heads`, `d_kv`, `dtype` (`float32` default, `float16` or `bfloat16`), `content_hash` (stored), `created_at` | META section of KVPT; one checkpoint covers one chunk of a capsule |
 | `Embedder` (Protocol, Phase 5) | `dim: int`, `embed(text) -> tuple[float, ...]`; implementations `HashEmbedder(dim, vocab_size)` and `FastEmbedder(model_name)` | text space (capsules, queries, adapters); `create_embedder(settings)`; `adapter_embedding_text(name, role) = f"{name} {role}"` — the single adapter text format; the chunk/hash space (`embed_tokens`, `embedding_dim`) is not comparable with the text space |
 
 `nsi_version` is opaque: starting from Phase 2 it is the integer NSI `version_id` at the time the
@@ -294,11 +294,12 @@ BODY
 * The chunk table comes **before** the data — `read_chunk(path, chunk_id)` reads only the header,
   the table and one frame (META and the other frame are neither read nor decompressed).
 * `dtype` is `float32` (default) or `float16` (IEEE 754 binary16, little-endian via `struct`
-  `'e'`, packed/unpacked in bounded blocks); any other value (`bfloat16`, `int8`, ...) →
-  validation error / `CorruptDataError` in meta. **Format version stays 1** and float32
+  `'e'`, packed/unpacked in bounded blocks) or `bfloat16` (two-byte LE,
+  direct nearest-even rounding); any other value (`int8`, `float64`, ...) →
+  validation error / `CorruptDataError` in meta. **Format version stays 1** and float32/float16
   artifacts are byte-for-byte compatible. `A` has `d_model × rank` elements, `B` —
   `rank × d_model`; the table's `uncomp_len` is `elements * 4` for float32 and
-  `elements * 2` for float16; `comp_len` and CRC32 refer to the compressed frame.
+  `elements * 2` for float16/bfloat16; `comp_len` and CRC32 refer to the compressed frame.
 * Integrity is per section: CRC32 of META in the header, CRC32 of each chunk in the table;
   `read_all()` recomputes `content_hash` from the hyperparameters + **raw decompressed A/B
   bytes** (in `meta.dtype`) before unpacking and compares it with `content_hash` from META
@@ -342,10 +343,11 @@ BODY
 
 * `META`: `KvCheckpointMeta(checkpoint_id (UUIDv7), capsule_id, chunk_id, token_range,
   n_layers, n_heads, d_kv, dtype, content_hash, created_at)`; `dtype` is `float32` (default)
-  or `float16` (IEEE 754 binary16 via `struct` `'e'` in bounded blocks); any other value
-  (`bfloat16`, `int8`, ...) → validation error / `CorruptDataError` in meta. Format version
-  stays 1 and float32 artifacts are byte-for-byte compatible; `uncomp_len` is
-  `elements * 4` (float32) or `elements * 2` (float16); `token_range` is non-empty,
+  or `float16` (IEEE 754 binary16 via `struct` `'e'` in bounded blocks) or `bfloat16`
+  (two-byte LE, direct nearest-even rounding); any other value
+  (`int8`, `float64`, ...) → validation error / `CorruptDataError` in meta. Format version
+  stays 1 and float32/float16 artifacts are byte-for-byte compatible; `uncomp_len` is
+  `elements * 4` (float32) or `elements * 2` (float16/bfloat16); `token_range` is non-empty,
   `n_tokens = token_range.length`.
 * The table comes before the data: `read_layer(path, layer_idx)` reads the header, META (needed for
   shape/dtype), the table and **one** layer frame; the other layers are neither read nor
@@ -1098,21 +1100,24 @@ pinned, last_access, created_at, metadata)`; `estimated_size() = 8 * len(tokens)
 ### Domain and fake values (`core/adapter.py`)
 
 The LoRA structure is real: `A` (`d_model × rank`) and `B` (`rank × d_model`), `rank`, `alpha`,
-`target_modules`, `dtype` (`float32` default or `float16`; any other value → error),
+`target_modules`, `dtype` (`float32` default, `float16` or `bfloat16`; any other value → error),
 `scaling = alpha / rank`. The values are **fake** but deterministic: `generate_lora_matrices`
 takes SHAKE-256 of the canonical JSON of the specification (`name`, `role`, `rank`, `alpha`,
 `d_model`, `target_modules`, `dtype`); `A` is uniform floats in `[-1/√d_model, +1/√d_model]`,
-`B` in `[-1/√rank, +1/√rank]`, quantized to the target dtype at generation time (float32 or
-IEEE 754 binary16 via `struct` `'e'`, so in-memory values match on-disk bytes exactly).
+`B` in `[-1/√rank, +1/√rank]`, quantized to the target dtype at generation time (float32, IEEE 754
+binary16 via `struct` `'e'`, or bfloat16, so in-memory
+values match on-disk bytes exactly).
 The same specification → the same matrices and hash; `adapter_id`, `created_at`,
 `agent_ids`, `nsi_version` are not included in the seed. `make_adapter(...)` builds an
 `Adapter` (UUIDv7 if no id is given); `agent_ids` are sorted and deduplicated. Explicit
-matrices are coerced to the adapter dtype; finite values outside the float16 range
-(`|x| > 65504`) raise `ValueError` (no clamping). `bfloat16` is `TODO(Post-prototype)`.
+matrices are coerced to the adapter dtype. For bfloat16, finite Python floats are
+rounded directly to nearest-even (preserving subnormals and signed zero, without
+a float32 intermediate). Nonfinite matrix values and rounded overflow raise
+`ValueError` rather than clamping.
 
 **`content_hash`** = SHA-256 of the domain separator `capsule-memory/adapter/v1\0` +
 canonical JSON `{alpha, d_model, dtype, name, rank, role, target_modules}` + `\0` +
-packed `A` and `B` in the target dtype (float32/float16 LE row-major). **`name` is part of
+packed `A` and `B` in the target dtype (float32/float16/bfloat16 LE row-major). **`name` is part of
 `content_hash`**: renaming an adapter changes the hash (the name is part of the artifact's
 identity). Not included: `adapter_id`, `created_at`, `agent_ids`, `nsi_version`.
 `AdapterMeta` stores `content_hash` as a value; `Adapter.content_hash` is a computed
@@ -1134,9 +1139,9 @@ versions.
   `repository.create_adapter(..., embedding=embedding)` (the vector is validated/written to
   `adapters.embedding` and the adapter ANN; on a DB error the file is deleted). Fields
   not specified are taken from `Settings` (`adapter_rank`, ..., `adapter_dtype`); `dtype=None`
-  uses the Settings default, an explicit `float32`/`float16` overrides it; an invalid dtype
+  uses the Settings default, an explicit `float32`/`float16`/`bfloat16` overrides it; an invalid dtype
   fails validation before the artifact/row is written (constructor validates
-  `default_dtype` too). The index stores `adapters.dtype` as `"float32"`/`"float16"`
+  `default_dtype` too). The index stores `adapters.dtype` as `"float32"`/`"float16"`/`"bfloat16"`
   (validated in the store; no schema migration).
 * `embed_adapter_text(name, role) -> tuple[float, ...]` (public, Phase 5):
   `repository.embedder.embed(adapter_embedding_text(name, role))` — the same embedder
@@ -1275,7 +1280,7 @@ loading adapters into the cache); `record_adapter_access` is done by the executo
 `python -m capsule_memory.cli adapter <command> --data-dir DIR`:
 
 * `create --name N --role R [--agent ENTRY_ID ...] [--rank] [--alpha] [--d-model]
-  [--target-module ...] [--dtype float32|float16]` — creates the artifact + row +
+  [--target-module ...] [--dtype float32|float16|bfloat16]` — creates the artifact + row +
   `AGENT_USES`; `--dtype` defaults to `Settings.adapter_dtype`; prints
   `created adapter <id>: name=... role=... rank=... alpha=... d_model=...
   target_modules=... agents=... nsi_version=... dtype=...` and `file: <path> (<size> B)`;
@@ -1288,7 +1293,7 @@ loading adapters into the cache); `record_adapter_access` is done by the executo
   `semantic search for '<query>': N adapter(s) (embedder=<backend>, dim=<embedder.dim>)`,
   each line has `score=<cosine:.4f>`, archived ones are not shown and are reported on a separate
   line `archived adapters skipped: K`; empty/whitespace `--query` → error (exit code 1);
-* `show <id|prefix>` — index row (including `dtype=float32|float16`), agents,
+* `show <id|prefix>` — index row (including `dtype=float32|float16|bfloat16`), agents,
   `content_hash`, `nsi_version`, `content_status`, `access_count`,
   `created_at`/`last_accessed_at`, ADPT header (`version`, `comp_id`) and `A`/`B` chunks
   from `CHUNK_TABLE` (offset, lengths, CRC);
@@ -1297,7 +1302,7 @@ loading adapters into the cache); `record_adapter_access` is done by the executo
 
 Id is a full UUID or a unique prefix (`resolve_adapter_id`: no matches / several
 → `error: ...`, exit code 1). Values in artifacts are fake; `--dtype` is an optional
-Typer enum (`float32`/`float16`, default from Settings); an invalid value is rejected by
+Typer enum (`float32`/`float16`/`bfloat16`, default from Settings); an invalid value is rejected by
 the enum with exit code 2. `adapter list` output is unchanged (no `dtype` column added).
 
 ### `embedding` CLI
@@ -1326,7 +1331,7 @@ deterministic mock answer; `CAPSULE_MEMORY_LLM_BACKEND=ollama` selects Ollama.
 
 * New `Settings` fields (Phase 3): `adapter_rank=8`, `adapter_alpha=8.0`, `adapter_d_model=64`,
   `adapter_target_modules=("q_proj","v_proj")`, `adapter_dtype=float32` (allowed:
-  `float32`/`float16`; env `CAPSULE_MEMORY_ADAPTER_DTYPE`),
+  `float32`/`float16`/`bfloat16`; env `CAPSULE_MEMORY_ADAPTER_DTYPE`),
   `adapter_cache_max_adapters=32`, `adapter_seed_path=config/adapter_seed.yaml`; property
   `adapters_dir = data_dir / "adapters"`. Package version — `0.3.0`.
 * Demo (`cli/demo.py`, Phase 5): creates 3 adapters (A0 `code-helper`, A1 `code-reviewer`,
@@ -1368,30 +1373,31 @@ deterministic mock answer; `CAPSULE_MEMORY_LLM_BACKEND=ollama` selects Ollama.
 ### Domain and fake layers (`core/kv_checkpoint.py`)
 
 * `KvCheckpointDtype` — `float32` (default) or `float16` (IEEE 754 binary16 via `struct`
-  `'e'`, packed/unpacked in bounded blocks); any other value (`bfloat16`, `int8`, ...) →
+  `'e'`, packed/unpacked in bounded blocks) or `bfloat16` (two-byte LE,
+  direct nearest-even rounding); any other value (`int8`, `float64`, ...) →
   error (`CorruptDataError` when decoding meta).
 * `generate_fake_kv_layer(capsule_id, chunk_id, layer_idx, token_range, d_kv, *,
   dtype=FLOAT32) -> LayerMatrix`: SHAKE-256 over the canonical JSON
   `(capsule_id, chunk_id, layer_idx, token_range, d_kv)` (domain prefix
   `capsule-memory/kv/v1\0layer\0`); a `(n_tokens × d_kv)` matrix, values uniform in
   `[-1/√d_kv, +1/√d_kv]`, quantized to `dtype`. The seed does not include `dtype`, so
-  float32 values are byte-for-byte unchanged and float16 is the same stream rounded to
-  binary16. Identical inputs → identical layers.
+  float32 values are byte-for-byte unchanged and float16/bfloat16 use the same stream
+  rounded to their respective types. Identical inputs → identical layers.
 * `make_kv_checkpoint(capsule_id, chunk_id, token_range, created_at, n_layers=2, n_heads=4,
   d_kv=64, dtype=FLOAT32, checkpoint_id=None) -> KvCheckpoint` — assembles `KvCheckpointMeta`
   (UUIDv7 `checkpoint_id`, `content_hash`) and the layers (passing `dtype` to the generator).
   Validation: `n_layers/n_heads/d_kv >= 1`, `token_range` a non-empty `TokenRange`,
   `capsule_id/checkpoint_id` UUIDv7, `created_at` aware, `chunk_id >= 0`, `dtype` supported,
   shapes/finiteness of the layers; explicit layers are coerced to `meta.dtype` (finite values
-  outside the float16 range → `ValueError`).
+  that overflow the target dtype → `ValueError`).
 * **`content_hash`** = SHA-256 of `capsule-memory/kv/v1\0` + canonical JSON
   `(capsule_id, chunk_id, token_range, n_layers, n_heads, d_kv, dtype)` + `\0` + packed
-  layers in the target dtype (`pack_layer`: float32/float16 LE row-major).
+  layers in the target dtype (`pack_layer`: float32/float16/bfloat16 LE row-major).
   `checkpoint_id` and `created_at` are not included. `KvCheckpointMeta` stores
   `content_hash`; `KvCheckpoint.content_hash` is a computed property;
   `KvCheckpointReader.read_all` verifies `content_hash` against the **raw decompressed layer
   bytes** before unpacking. Float32 hashes/bytes are unchanged.
-* `pack_layer` / `unpack_layer` — float32/float16 LE row-major, length validation.
+* `pack_layer` / `unpack_layer` — float32/float16/bfloat16 LE row-major, length validation.
 
 ### Files, index and policy (`runtime/kv_checkpoint_bank.py`)
 
@@ -1408,7 +1414,7 @@ deterministic mock answer; `CAPSULE_MEMORY_LLM_BACKEND=ollama` selects Ollama.
   clock=...)`:
   * `create(capsule_id, chunk_id, token_range, *, n_layers=None, n_heads=None, d_kv=None,
     dtype=None, now=None) -> KvCheckpoint` — `dtype=None` uses `Settings.kv_dtype`
-    (`float32`/`float16`), an explicit value overrides it; invalid dtype fails before any
+    (`float32`/`float16`/`bfloat16`), an explicit value overrides it; invalid dtype fails before any
     file/link is written. Generates fake layers, writes `.kvpt` atomically
     (`atomic_write_bytes`) and updates the index (`set_kv_checkpoint`); if the chunk is not
     in the index, the file is deleted and `KvCheckpointNotFoundError` is raised (no orphaned files are left).
@@ -1448,10 +1454,10 @@ deterministic mock answer; `CAPSULE_MEMORY_LLM_BACKEND=ollama` selects Ollama.
   prefetched capsule in RAM); loaded checkpoints are the working set of the turn (there is no
   persistent KV-RAM cache in Phase 4; preloaded ones live in `PrefetchCache`).
 * Settings: `kv_checkpoints_enabled=True`, `kv_n_layers=2`, `kv_n_heads=4`, `kv_d_kv=64`,
-  `kv_dtype=float32` (allowed: `float32`/`float16`; env override
+  `kv_dtype=float32` (allowed: `float32`/`float16`/`bfloat16`; env override
   `CAPSULE_MEMORY_KV_DTYPE`), `kv_dir = data_dir / "kv"`.
 * CLI `kv`: `python -m capsule_memory.cli kv create <capsule_id|prefix> <chunk_id>
-  [--dtype float32|float16]` (finds the chunk's `token_range` in the capsule file's
+  [--dtype float32|float16|bfloat16]` (finds the chunk's `token_range` in the capsule file's
   `CHUNK_TABLE`; `--dtype` optional, default from `Settings.kv_dtype`; an existing
   checkpoint → error, a lost file with a live reference → recreated; prints `dtype=...`),
   `kv show <capsule_id|prefix> <chunk_id>` (index reference, header/meta including
@@ -1469,7 +1475,7 @@ Replacement of the Phase 1–2 stub with a real trigger-based background prefetc
   Stores `PrefetchedEntry(capsule_id, capsule: Capsule | None, kv_checkpoints:
   tuple[KvCheckpoint, ...], size_bytes)` — **unpacked objects**, not `SlicePayload` and not
   raw bytes; `size_bytes` is the estimate from `estimate_prefetched_size` (tokens / matrix
-  bytes in the checkpoint's dtype — 4 B float32, 2 B float16 — + metadata; the same
+  bytes in the checkpoint's dtype — 4 B float32, 2 B float16/bfloat16 — + metadata; the same
   function is used for `put` and `stats`). Methods: `get` (a hit promotes to MRU and
   updates `last_access`), `put(entry) -> tuple[UUID, ...]` (evicted ids; an entry
   larger than `max_bytes` is not cached — warning `prefetch_entry_too_large`, without evictions),
@@ -1723,11 +1729,11 @@ parameters, `router_top_k`, `semantic_knn_k` (≤ 6), `slice_top_k=3`, `slice_mi
 `log_level`, `log_json`. The Phase 1 `slice_max_tokens` field has been removed. Phase 3:
 `adapter_rank=8`, `adapter_alpha=8.0`, `adapter_d_model=64`,
 `adapter_target_modules=("q_proj","v_proj")`, `adapter_dtype=float32` (allowed:
-`float32`/`float16`; env `CAPSULE_MEMORY_ADAPTER_DTYPE`),
+`float32`/`float16`/`bfloat16`; env `CAPSULE_MEMORY_ADAPTER_DTYPE`),
 `adapter_cache_max_adapters=32`, `adapter_seed_path=config/adapter_seed.yaml`,
 the `adapters_dir` property (`data_dir/adapters`). Phase 4: `adapter_stale_after_days=30.0`,
 `kv_checkpoints_enabled=True`, `kv_d_kv=64`, `kv_n_layers=2`, `kv_n_heads=4`,
-`kv_dtype=float32` (allowed: `float32`/`float16`; env `CAPSULE_MEMORY_KV_DTYPE`),
+`kv_dtype=float32` (allowed: `float32`/`float16`/`bfloat16`; env `CAPSULE_MEMORY_KV_DTYPE`),
 `kv_dir = data_dir/"kv"`, `prefetch_min_score=0.5`,
 `prefetch_semantic_top_k=2`, `prefetch_cache_max_bytes=268435456` (256 MiB).
 Phase 5: `embed_backend: Literal["hash", "fastembed"] = "hash"`,
@@ -1789,7 +1795,6 @@ with the justifications below remain.
 | Per-model/domain calibration of outcome anchors and thresholds | 0.8.0 adds the question/request guard and margin-based semantics, but `min_score=0.55`, `min_margin=0.05`, anchors and guard lists are generic; real models still need tuning per model/domain (guard lists could move to YAML) | `runtime/outcome_detector.py`, `config/outcome_anchors.yaml` |
 | Chunks without a `.capsule` file | The DB stores only `token_start/token_end` and the BLOB, tokens are in `.capsule`; without the file the chunk cannot be recomputed (skip + warning) | `index/repository.py` (`rebuild_embeddings`) |
 | Smarter prefetch planning (priorities/aging, predictive triggers) | Triggered SEQ_NEXT + SEMANTIC_KNN top-k with `prefetch_skip_outcomes` is sufficient to validate background prefetch/PrefetchCache | `runtime/prefetch.py` |
-| `bfloat16` adapter/KV dtype ([#19](https://github.com/AL0R0T0M/capsule-memory/issues/19)) | 0.10.0 supports `float32` (default) and `float16` (IEEE 754 binary16 via `struct` `'e'`); `bfloat16` is not supported | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*` |
 | Adapter `rename` | `name` is part of `content_hash` and `adapters.embedding`; renaming = a new artifact, not needed for the prototype | `runtime/adapter_bank.py` |
 | Background GC run | Clocks are injected, GC is launched explicitly (`gc run` / `run()`); a background scheduler/threading is not needed for TTL/transition mechanics | `gc/gc.py` |
 | Migration of Phase 1 capsules to the current NSI group | Fallback to `misc` + audit works; an explicit migration script was not required | `nsi/resolver.py` |
@@ -1808,7 +1813,7 @@ See the `TODO(Post-prototype)` table above: MoE, other real LLM backends, real
 prefill/attention/KV, real LoRA weights/training/composition, real LLM
 tokenizer/encoder for the chunk space, semantic capsule boundary detector, NSI auto-clustering, transitive
 archival, background GC service, HTTP/API, Docker, k8s, distribution,
-Postgres/Redis/Celery/Kafka, encryption, JWT passports, `bfloat16` dtype.
+Postgres/Redis/Celery/Kafka, encryption, JWT passports.
 
 ## Testing
 
@@ -1838,17 +1843,20 @@ Postgres/Redis/Celery/Kafka, encryption, JWT passports, `bfloat16` dtype.
     shapes/ranges/float32, `content_hash` includes `name` and does not include id/created_at/
     agents/nsi_version, model validation; 0.10.0: float16 generation/quantization/overflow,
     pack/unpack widths, hardcoded float32/float16 content-hash regressions),
-    `test_adapter_format.py` (ADPT: header, roundtrip hypothesis with both dtypes,
+    `test_adapter_format.py` (ADPT: header, roundtrip hypothesis with all three dtypes,
     layout/offsets, partial read with corrupted other sections, CRC, truncated, corrupted
     chunks/table, dictionary, meta codec, atomic write; 0.10.0: float16 widths/raw-hash
     before unpack/legacy float32 roundtrip),
     `test_adapter_cache.py` (LRU, eviction, replacement, invariants under random
     operations);
+  * `test_bfloat16.py`: exact double-to-bfloat16 rounding, all finite encodings, overflow,
+    signed zeros, subnormals, raw hash regressions; compact-dtype format and CLI tests
+    also cover bfloat16.
   * `kv_checkpoint/` (Phase 4): `test_kv_core.py` (deterministic fake layers
     `(n_tokens × d_kv)`, float32/range, `content_hash` without id/created_at and with
     hyperparameters/layers, validation of `KvCheckpointMeta`/`KvCheckpoint`, pack/unpack;
     0.10.0: float16 generation/coercion/overflow, unchanged float32 seed/hash regression),
-    `test_kv_format.py` (KVPT: 40 B header, roundtrip hypothesis plain/dict with both
+    `test_kv_format.py` (KVPT: 40 B header, roundtrip hypothesis plain/dict with all three
     dtypes, layout/offsets, `read_layer` without reading other layers, CRC,
     magic/version/truncated, corrupted table/layers, count vs `n_layers`, `content_hash`
     mismatch, meta codec, atomic write, `from_dict_path`; 0.10.0: float16 widths/raw-hash

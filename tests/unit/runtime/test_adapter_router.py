@@ -491,7 +491,7 @@ def test_bank_create_float16_from_settings_and_explicit(make_env) -> None:
     )
     with pytest.raises(ValueError, match="dtype"):
         env32.bank.create(
-            name="bad-dtype", role="r", dtype="bfloat16"  # type: ignore[arg-type]
+            name="bad-dtype", role="r", dtype="uint8"  # type: ignore[arg-type]
         )
     after_files = (
         set(env32.settings.adapters_dir.glob("*.adpt"))
@@ -626,7 +626,7 @@ def test_bank_constructor_and_error_hierarchy(make_env) -> None:
         {"default_alpha": 0.0},
         {"default_target_modules": ()},
         {"default_target_modules": (" ",)},
-        {"default_dtype": "bfloat16"},
+        {"default_dtype": "uint8"},
         {"default_dtype": "int8"},
     ):
         with pytest.raises(ValueError):

@@ -47,7 +47,7 @@ def create(
     dtype: KvCheckpointDtype | None = typer.Option(
         None,
         "--dtype",
-        help="Element type of layer matrices: float32 or float16 (default from settings).",
+        help="Element type of layer matrices: float32, float16 or bfloat16 (Settings default).",
     ),
     data_dir: Path | None = data_dir_option(),
 ) -> None:

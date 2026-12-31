@@ -113,15 +113,18 @@ routing, KV checkpoints, prefetch, GC, cascading delete and isolated Phase 6 blo
 
 Every section has a detailed counterpart in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-### Compact artifacts (float16)
+### Compact artifacts (float16 / bfloat16)
 
-ADPT and KVPT artifacts default to `float32`; set `adapter_dtype="float16"` /
-`kv_dtype="float16"` in `Settings` (or pass `--dtype float16` to `adapter create` /
-`kv create`) to store matrices as IEEE 754 binary16 — about 2× smaller uncompressed
-payloads at the cost of precision. Fake SHAKE values are quantized to the target dtype;
-`content_hash` covers raw packed bytes; format versions stay 1, `float32` remains the
-default and existing float32 artifacts stay readable; `bfloat16` is not supported yet
-(`TODO(Post-prototype)`).
+ADPT and KVPT artifacts default to `float32`. Set `adapter_dtype="bfloat16"` /
+`kv_dtype="bfloat16"` in `Settings` (or pass `--dtype bfloat16` to `adapter create` /
+`kv create`) to store two-byte little-endian bfloat16 matrices; `float16` is also
+supported. Both compact dtypes halve the uncompressed payloads. Bfloat16 has the
+same exponent range as float32 but fewer significant bits than float16. Finite Python
+floats are directly rounded to nearest-even (including subnormals and signed zero);
+nonfinite matrix values and overflow to infinity are rejected. Fake SHAKE generation
+is unchanged; `content_hash` covers raw packed bytes before unpacking. Format versions
+stay 1, `float32` remains the default and existing float32/float16 artifacts stay
+byte-for-byte compatible.
 
 ### Example: what one turn does
 

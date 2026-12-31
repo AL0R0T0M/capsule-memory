@@ -6,13 +6,13 @@ survives into a phase with a real model. Only the *values* are fake: they are ge
 deterministically from a hash of the adapter specification (same spec -> same matrices and
 content hash; ``adapter_id`` and ``created_at`` are not part of the seed).
 
-``dtype`` is ``float32`` (LE, default) or ``float16`` (IEEE 754 binary16, LE via ``struct``
-``'e'``); values are quantized to the target dtype at generation/coercion time so in-memory
+``dtype`` is ``float32`` (LE, default), ``float16`` (IEEE 754 binary16, LE via ``struct``
+``'e'``), or ``bfloat16`` (LE, directly rounded to nearest-even from Python floats).
+Values are quantized to the target dtype at generation/coercion time so in-memory
 matrices match the on-disk bytes exactly. Float32 artifacts remain byte-for-byte compatible
 with earlier versions (format version stays 1; the dtype is stored in the META).
 
-TODO(Post-prototype): real training / real LoRA weights and real matrix composition;
-``bfloat16`` dtype besides float32/float16.
+TODO(Post-prototype): real training / real LoRA weights and real matrix composition.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import RFC_4122, UUID
 
+from capsule_memory.core._bfloat16 import pack_bfloat16, round_bfloat16, unpack_bfloat16
 from capsule_memory.core.capsule import uuid7
 
 Matrix = tuple[tuple[float, ...], ...]
@@ -44,11 +45,13 @@ class AdapterDtype(StrEnum):
 
     FLOAT32 = "float32"
     FLOAT16 = "float16"
+    BFLOAT16 = "bfloat16"
 
 
 _DTYPE_ITEM_SIZE: dict[AdapterDtype, int] = {
     AdapterDtype.FLOAT32: 4,
     AdapterDtype.FLOAT16: 2,
+    AdapterDtype.BFLOAT16: 2,
 }
 _DTYPE_STRUCT: dict[AdapterDtype, struct.Struct] = {
     AdapterDtype.FLOAT32: _F32,
@@ -130,6 +133,8 @@ def _require_uuid7(value: object, field: str) -> UUID:
 
 def _to_dtype(value: float, dtype: AdapterDtype) -> float:
     """Round a Python float to the nearest value of ``dtype`` (exact binary round-trip)."""
+    if dtype is AdapterDtype.BFLOAT16:
+        return round_bfloat16(value)
     packer = _DTYPE_STRUCT[dtype]
     try:
         return float(packer.unpack(packer.pack(value))[0])
@@ -140,10 +145,12 @@ def _to_dtype(value: float, dtype: AdapterDtype) -> float:
 
 
 def _pack_values(values: list[float], dtype: AdapterDtype) -> bytes:
-    """Pack flat values as little-endian ``dtype`` bytes (float16 in bounded blocks)."""
+    """Pack flat values as little-endian ``dtype`` bytes (16-bit types in bounded blocks)."""
     count = len(values)
     if dtype is AdapterDtype.FLOAT32:
         return struct.pack(f"<{count}f", *values)
+    if dtype is AdapterDtype.BFLOAT16:
+        return pack_bfloat16(values)
     parts: list[bytes] = []
     for start in range(0, count, _F16_BLOCK_ELEMENTS):
         block = values[start : start + _F16_BLOCK_ELEMENTS]
@@ -157,9 +164,11 @@ def _pack_values(values: list[float], dtype: AdapterDtype) -> bytes:
 
 
 def _unpack_values(raw: bytes, count: int, dtype: AdapterDtype) -> list[float]:
-    """Unpack little-endian ``dtype`` bytes into flat floats (float16 in bounded blocks)."""
+    """Unpack little-endian ``dtype`` bytes into flat floats (16-bit types in bounded blocks)."""
     if dtype is AdapterDtype.FLOAT32:
         return list(struct.unpack(f"<{count}f", raw))
+    if dtype is AdapterDtype.BFLOAT16:
+        return unpack_bfloat16(raw)
     values: list[float] = []
     block_bytes = _F16_BLOCK_ELEMENTS * _DTYPE_ITEM_SIZE[AdapterDtype.FLOAT16]
     for start in range(0, len(raw), block_bytes):
@@ -266,7 +275,7 @@ def _spec_document(
 
 
 def pack_matrix(matrix: Matrix, dtype: AdapterDtype = AdapterDtype.FLOAT32) -> bytes:
-    """Pack a matrix row-major as little-endian float32/float16 bytes."""
+    """Pack a matrix row-major as little-endian float32/float16/bfloat16 bytes."""
     dtype = _require_dtype(dtype)
     flat = [value for row in matrix for value in row]
     return _pack_values(flat, dtype)
@@ -275,7 +284,7 @@ def pack_matrix(matrix: Matrix, dtype: AdapterDtype = AdapterDtype.FLOAT32) -> b
 def unpack_matrix(
     raw: bytes, rows: int, cols: int, dtype: AdapterDtype = AdapterDtype.FLOAT32
 ) -> Matrix:
-    """Unpack ``rows x cols`` little-endian float32/float16 values into a matrix."""
+    """Unpack ``rows x cols`` little-endian float32/float16/bfloat16 values into a matrix."""
     dtype = _require_dtype(dtype)
     expected = rows * cols * _DTYPE_ITEM_SIZE[dtype]
     if len(raw) != expected:
@@ -382,8 +391,8 @@ def generate_lora_matrices(
 
     Values are SHAKE-256 derived uniform floats in ``[-scale, +scale]`` quantized to
     ``dtype`` (``scale = 1/sqrt(d_model)`` for A and ``1/sqrt(rank)`` for B). Same
-    specification -> same matrices; the spec JSON includes ``dtype``, so float32 and float16
-    artifacts also differ in the generated stream. TODO(Post-prototype): real weights
+    specification -> same matrices; the spec JSON includes ``dtype``, so artifacts with
+    different dtypes also differ in the generated stream. TODO(Post-prototype): real weights
     instead of hash values.
     """
     _require_text(name, "name")

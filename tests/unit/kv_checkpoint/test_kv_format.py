@@ -754,7 +754,7 @@ def test_meta_codec_rejects_malformed_documents() -> None:
         mutate("n_heads", False),
         mutate("d_kv", 0),
         mutate("d_kv", "8"),
-        mutate("dtype", "bfloat16"),
+        mutate("dtype", "uint8"),
         mutate("dtype", "int8"),
         mutate("dtype", 1),
         mutate("content_hash", "short"),
@@ -808,18 +808,19 @@ def test_reader_and_generator_agree_on_layers(tmp_path: Path) -> None:
     assert isinstance(KvCheckpointMeta.__dataclass_fields__, dict)
 
 
-# --- float16 (0.10.0) --------------------------------------------------------------------
+# --- compact float dtypes --------------------------------------------------------------------
 
 
-def test_float16_roundtrip_widths_and_partial_read(tmp_path: Path) -> None:
-    checkpoint = _sample_checkpoint(dtype=KvCheckpointDtype.FLOAT16, n_layers=2, d_kv=3)
+@pytest.mark.parametrize("dtype_name", ["float16", "bfloat16"])
+def test_compact_dtype_roundtrip_widths_and_partial_read(dtype_name: str, tmp_path: Path) -> None:
+    checkpoint = _sample_checkpoint(dtype=KvCheckpointDtype(dtype_name), n_layers=2, d_kv=3)
     path = tmp_path / "f16.kvpt"
     KvCheckpointWriter(None).write(checkpoint, path)
     reader = KvCheckpointReader(None)
     header = reader.read_header(path)
     assert header.version == 1
     meta = reader.read_meta(path)
-    assert meta.dtype is KvCheckpointDtype.FLOAT16
+    assert meta.dtype is KvCheckpointDtype(dtype_name)
     table = reader.read_chunk_table(path)
     elements = checkpoint.token_range.length * checkpoint.meta.d_kv
     assert [entry.uncompressed_len for entry in table] == [elements * 2, elements * 2]
@@ -827,15 +828,18 @@ def test_float16_roundtrip_widths_and_partial_read(tmp_path: Path) -> None:
         assert reader.read_layer(path, layer_idx) == layer
     loaded = reader.read_all(path)
     assert loaded == checkpoint
-    # binary16 values are exact on disk: re-packing the unpacked layers is stable
+    # 16-bit values are exact on disk: re-packing the unpacked layers is stable
     for layer_idx, layer in enumerate(loaded.layers):
         assert pack_layer(layer, loaded.meta.dtype) == pack_layer(
             checkpoint.layers[layer_idx], checkpoint.meta.dtype
         )
 
 
-def test_float16_partial_read_ignores_corrupted_other_layer(tmp_path: Path) -> None:
-    checkpoint = _sample_checkpoint(dtype=KvCheckpointDtype.FLOAT16, n_layers=2, d_kv=3)
+@pytest.mark.parametrize("dtype_name", ["float16", "bfloat16"])
+def test_compact_dtype_partial_read_ignores_corrupted_other_layer(
+    dtype_name: str, tmp_path: Path
+) -> None:
+    checkpoint = _sample_checkpoint(dtype=KvCheckpointDtype(dtype_name), n_layers=2, d_kv=3)
     path = tmp_path / "f16-partial.kvpt"
     KvCheckpointWriter(None).write(checkpoint, path)
     reader = KvCheckpointReader(None)
@@ -865,10 +869,11 @@ def test_float16_partial_read_ignores_corrupted_other_layer(tmp_path: Path) -> N
         reader.read_all(path)
 
 
-def test_float16_raw_bytes_mismatch_detected_before_unpack(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("dtype_name", ["float16", "bfloat16"])
+def test_compact_dtype_raw_bytes_mismatch_detected_before_unpack(
+    dtype_name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    original = _sample_checkpoint(dtype=KvCheckpointDtype.FLOAT16, n_layers=2, d_kv=3)
+    original = _sample_checkpoint(dtype=KvCheckpointDtype(dtype_name), n_layers=2, d_kv=3)
     changed_value = 0.5 if original.layers[0][0][0] != 0.5 else 0.75
     modified0 = tuple(
         (changed_value, *row[1:]) for row in original.layers[0]
@@ -881,7 +886,7 @@ def test_float16_raw_bytes_mismatch_detected_before_unpack(
     KvCheckpointWriter(None).write(modified, path)
     reader = KvCheckpointReader(None)
     assert reader.read_meta(path) == original.meta
-    # partial reads still work: layer 1 is intact, layer 0 raw bytes are valid binary16
+    # partial reads still work: layer 1 is intact, layer 0 raw bytes are valid 16-bit floats
     assert reader.read_layer(path, 1) == original.layers[1]
     assert reader.read_layer(path, 0) == modified0
 

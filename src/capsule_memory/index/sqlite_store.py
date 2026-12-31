@@ -835,8 +835,8 @@ class SqliteIndex:
     def insert_adapter(self, row: AdapterRow) -> None:
         """Insert a new adapter node.
 
-        Raises ``ValueError`` for an unsupported ``dtype`` (only ``float32``/``float16``)
-        and ``sqlite3.IntegrityError`` on duplicate id/name.
+        Raises ``ValueError`` for an unsupported ``dtype`` (only ``float32``, ``float16`` or
+        ``bfloat16``) and ``sqlite3.IntegrityError`` on duplicate id/name.
         """
         try:
             dtype = AdapterDtype(row.dtype).value
