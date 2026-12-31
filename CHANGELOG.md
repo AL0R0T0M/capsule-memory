@@ -11,6 +11,28 @@ Release dates: `2026-12-28` for 0.6.0 (initial public release) and `2026-12-31` 
 Earlier phases 0.1.0–0.5.0 are marked `TBD` because their historical dates were not preserved.
 See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
+## [Unreleased]
+
+### Added
+
+- `benchmarks/` A/B/C harness (issue #22): 20 automated self-contained tasks (7 coding, 7 QA,
+  6 multi-step) plus 2 optional human tasks; `benchmarks/run.py` CLI with
+  `--config A|B|C`, `--tasks-file`, `--model`, `--out`, `--seed`; A=last-220-word
+  truncation, B=fastembed chunk RAG (400/80 chars, top-3), C=Capsule Memory `TurnExecutor`
+  with fastembed text retrieval and Ollama generation; mock-backend tests in normal CI and a
+  slow real-model smoke test; `benchmarks/results/` ignored.
+- `docs/BENCHMARK.md` / `docs/BENCHMARK.ru.md` with methodology, 1.5B results, limitations
+  and the raw artifact `docs/BENCHMARK_RESULTS_1.5B.json`. The initial 20-task run has no
+  C-over-B quality gain (B 20/20, C 19/20), documented honestly.
+- `pyproject.toml`: pytest `pythonpath = ["."]` so the `benchmarks` package is importable in
+  CI; CI lint now includes `benchmarks`.
+
+### Changed
+
+- README EN/RU link the benchmark; the `TODO(Post-prototype)` table drops the implemented
+  benchmark row; CONTRIBUTING good-first-issues table drops #22 after it is closed by the
+  benchmark PR; current baseline lint command includes `benchmarks`.
+
 ## [1.0.0] - 2026-12-31
 
 **Prototype closed.** Capsule Memory v1.0.0 is the final release of the reference prototype:

@@ -1,0 +1,1468 @@
+{
+  "benchmark": "Capsule Memory A/B/C benchmark (issue #22)",
+  "release_base": "v1.0.0",
+  "tasks_file": "benchmarks/tasks/tasks.yaml",
+  "raw_reports": {
+    "A": {
+      "metadata": {
+        "config": "A",
+        "model": "qwen2.5:1.5b-instruct",
+        "temperature": 0.0,
+        "seed": 0,
+        "tasks_file": "benchmarks/tasks/tasks.yaml",
+        "timestamp_utc": "2026-12-31T00:24:52.810453+00:00",
+        "warmup_excluded": true,
+        "warmup_seconds": 2.0815239000003203,
+        "tasks_automated": 20,
+        "human_tasks_skipped": [
+          "human_01_explain_tradeoff",
+          "human_02_review_checklist"
+        ],
+        "token_consumption_method": "word count of the full prompt returned by build_llm_prompt (prompt only; not a model tokenizer)",
+        "latency_method": "time.perf_counter around LLMBackend.generate",
+        "memory_growth_method": "bytes under the per-config work directory after all tasks; A stores nothing, B stores per-task chunk+embedding JSON, C stores per-task .capsule/SQLite/KVPT files",
+        "llm_backend": "ollama",
+        "embed_backend": "none",
+        "config_params": {
+          "max_context_words": 220
+        }
+      },
+      "summary": {
+        "tasks_total": 20,
+        "tasks_passed": 5,
+        "task_success": 0.25,
+        "token_consumption": 250.1,
+        "token_consumption_total": 5002,
+        "latency_seconds_mean": 2.410073750000083,
+        "latency_seconds_median": 2.274091600003885,
+        "memory_growth_bytes": 0,
+        "cost_per_successful_task": 1000.4,
+        "cost_unit": "prompt_words_per_successful_task (conditional unit, not money)",
+        "task_success_by_category": {
+          "coding": {
+            "passed": 2,
+            "total": 7,
+            "task_success": 0.2857142857142857
+          },
+          "qa": {
+            "passed": 3,
+            "total": 7,
+            "task_success": 0.42857142857142855
+          },
+          "multi-step": {
+            "passed": 0,
+            "total": 6,
+            "task_success": 0.0
+          }
+        },
+        "recall_at_k": "not measured",
+        "context_precision": "not measured"
+      },
+      "tasks": [
+        {
+          "id": "coding_01_total_price",
+          "category": "coding",
+          "success": false,
+          "success_detail": "exit=1; stdout=''; stderr='Traceback (most recent call last):\\n  File \"<string>\", line 1, in <module>\\nImportError: cannot import name \\'total_price\\' from \\'solution\\' (<tmp>\\\\solution.py). Did you mean: \\'fix_total_price\\'?'",
+          "latency_seconds": 2.4105734000040684,
+          "token_consumption": 250,
+          "memory_growth_bytes": 0,
+          "answer": "```python\ndef fix_total_price(prices):\n    total_price = 0\n    for price in prices:\n        if price['quantity'] > 0:\n            total_price += price['price'] * price['quantity']\n    return total_price\n```",
+          "selected_context": [
+            "factual. Logging convention: structured logs contain one JSON object per line with an event name, a timestamp, and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages short and include a concrete next step for the operator. Use UTC timestamps everywhere. Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update. Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work. Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window. Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "coding_02_read_port",
+          "category": "coding",
+          "success": false,
+          "success_detail": "exit=1; stdout=''; stderr='k (most recent call last):\\n  File \"<string>\", line 1, in <module>\\n  File \"<tmp>\\\\solution.py\", line 18, in read_port\\n    match = re.search(port_pattern, config_text)\\n            ^^\\nNameError: name \\'re\\' is not defined. Did you forget to import \\'re\\'?'",
+          "latency_seconds": 2.948818199998641,
+          "token_consumption": 250,
+          "memory_growth_bytes": 0,
+          "answer": "```python\ndef read_port(config_text):\n    \"\"\"\n    Extracts the port number from the configuration text.\n\n    Parameters:\n    config_text (str): A string containing the configuration details.\n\n    Returns:\n    int: The port number extracted from the configuration text.\n    \"\"\"\n    # Example configuration text\n    config_text = \"Listening on port 8080\"\n\n    # Regular expression to match the port number\n    port_pattern = r\"port (\\d+)\"\n\n    # Search for the port number in the configuration text\n    match = re.search(port_pattern, config_text)\n\n    if match:\n        # Extract the port number from the matched group\n        port_number = match.group(1)\n        return int(port_number)\n    else:\n        raise ValueError(\"Port number not found in the configuration text.\")\n```",
+          "selected_context": [
+            "the operator. Use UTC timestamps everywhere. Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update. Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work. Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window. Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date. Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "coding_03_sql_top_orders",
+          "category": "coding",
+          "success": false,
+          "success_detail": "missing: ['customer', 'total', 'order by', 'desc', 'limit 3']",
+          "latency_seconds": 3.401632100001734,
+          "token_consumption": 251,
+          "memory_growth_bytes": 0,
+          "answer": "```sql\n-- Query to verify the change and call out known limitations\nSELECT 'Change verified' AS VerificationStatus, 'No known limitations' AS KnownLimitations, 'Follow-up work: N/A' AS FollowUpWork;\n\n-- Schedule maintenance windows outside normal business hours\nSELECT 'Maintenance windows scheduled outside normal business hours' AS ScheduleMaintenance;\n\n-- Backup policy: copy knowledge base to secondary storage every night\nSELECT 'Backup policy: Copy knowledge base to secondary storage every night' AS BackupPolicy;\n\n-- Restore drills happen once per quarter\nSELECT 'Restore drills happen once per quarter' AS RestoreDrills;\n\n-- Backup is not considered valid until test restore succeeds\nSELECT 'Backup is not considered valid until test restore succeeds' AS BackupValidation;\n\n-- Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone\nSELECT 'Accessibility note: Use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone' AS AccessibilityNote;\n\n-- Keyboard navigation should reach every control\nSELECT 'Keyboard navigation should reach every control' AS KeyboardNavigation;\n\n-- Test each page with a screen reader before publishing a major update or changing a form\nSELECT 'Test each page with a screen reader before publishing a major update",
+          "selected_context": [
+            "Pull requests should explain how the change was verified and call out any known limitations and follow-up work. Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window. Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date. Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form. Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings. Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "coding_04_dedupe",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.391354900006263,
+          "token_consumption": 250,
+          "memory_growth_bytes": 0,
+          "answer": "```python\ndef dedupe_preserve_order(items):\n    seen = set()\n    result = []\n    for item in items:\n        if item not in seen:\n            seen.add(item)\n            result.append(item)\n    return result\n```",
+          "selected_context": [
+            "the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window. Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date. Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form. Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings. Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example. Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "coding_05_slugify",
+          "category": "coding",
+          "success": false,
+          "success_detail": "exit=1; stdout=''; stderr='Traceback (most recent call last):\\n  File \"<string>\", line 1, in <module>\\nAssertionError'",
+          "latency_seconds": 2.8081491999982973,
+          "token_consumption": 250,
+          "memory_growth_bytes": 0,
+          "answer": "```python\nimport re\n\ndef slugify(text):\n    # Convert to lowercase\n    text = text.lower()\n    \n    # Replace certain characters with spaces\n    text = re.sub(r'[^a-z0-9]+', ' ', text)\n    \n    # Replace spaces with hyphens\n    text = re.sub(r' ', '-', text)\n    \n    # Remove non-alphanumeric characters\n    text = re.sub(r'[^a-z0-9]+', '', text)\n    \n    # Ensure the result is a valid URL slug\n    text = re.sub(r'[-\\s]+', '-', text)\n    \n    return text\n```",
+          "selected_context": [
+            "a test restore succeeds and the result is recorded in the audit log together with the operator name and date. Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form. Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings. Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example. Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified. Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately if it has been exposed. Use the secret manager for automation and request access through the standard approval workflow. Report suspected leaks to the security team without delay."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "coding_06_chunk_list",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.274091600003885,
+          "token_consumption": 251,
+          "memory_growth_bytes": 0,
+          "answer": "```python\ndef chunk_list(items, size):\n    return [items[i:i + size] for i in range(0, len(items), size)]\n```",
+          "selected_context": [
+            "every control. Test each page with a screen reader before publishing a major update or changing a form. Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings. Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example. Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified. Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately if it has been exposed. Use the secret manager for automation and request access through the standard approval workflow. Report suspected leaks to the security team without delay. Data retention: keep active working notes for one year unless a policy says otherwise. Archive old planning documents at the end of each quarter. Delete temporary exports after they have been imported and verified, and record the deletion date in the cleanup log."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "coding_07_count_words",
+          "category": "coding",
+          "success": false,
+          "success_detail": "exit=1; stdout=''; stderr='Traceback (most recent call last):\\n  File \"<string>\", line 1, in <module>\\nAssertionError'",
+          "latency_seconds": 2.695762299998023,
+          "token_consumption": 250,
+          "memory_growth_bytes": 0,
+          "answer": "```python\ndef count_words(text):\n    import re\n\n    # Normalize the text by converting it to lowercase\n    text = text.lower()\n\n    # Remove punctuation and split the text into words\n    words = re.findall(r'\\b\\w+\\b', text)\n\n    # Count the occurrences of each word\n    word_counts = {}\n    for word in words:\n        if word in word_counts:\n            word_counts[word] += 1\n        else:\n            word_counts[word] = 1\n\n    return word_counts\n```",
+          "selected_context": [
+            "compare timings collected on different machines without stating the hardware, model, and batch settings. Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example. Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified. Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately if it has been exposed. Use the secret manager for automation and request access through the standard approval workflow. Report suspected leaks to the security team without delay. Data retention: keep active working notes for one year unless a policy says otherwise. Archive old planning documents at the end of each quarter. Delete temporary exports after they have been imported and verified, and record the deletion date in the cleanup log. Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "qa_01_preferred_drink",
+          "category": "qa",
+          "success": false,
+          "success_detail": "none of the expected strings matched",
+          "latency_seconds": 2.133834600004775,
+          "token_consumption": 251,
+          "memory_growth_bytes": 0,
+          "answer": "Marina prefers coffee in the morning.",
+          "selected_context": [
+            "a deprecation note in the changelog and a migration example. Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified. Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately if it has been exposed. Use the secret manager for automation and request access through the standard approval workflow. Report suspected leaks to the security team without delay. Data retention: keep active working notes for one year unless a policy says otherwise. Archive old planning documents at the end of each quarter. Delete temporary exports after they have been imported and verified, and record the deletion date in the cleanup log. Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist. Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep receipts for meals and local transport. Submit the expense report within ten working days after returning, and include the purpose of the trip in the comment field."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "qa_02_updated_drink",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'cocoa'",
+          "latency_seconds": 2.1348906999992323,
+          "token_consumption": 246,
+          "memory_growth_bytes": 0,
+          "answer": "Marina's current preferred morning drink is cocoa.",
+          "selected_context": [
+            "if it has been exposed. Use the secret manager for automation and request access through the standard approval workflow. Report suspected leaks to the security team without delay. Data retention: keep active working notes for one year unless a policy says otherwise. Archive old planning documents at the end of each quarter. Delete temporary exports after they have been imported and verified, and record the deletion date in the cleanup log. Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist. Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep receipts for meals and local transport. Submit the expense report within ten working days after returning, and include the purpose of the trip in the comment field. Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting. Update (March): Marina changed her morning preference from coffee to cocoa. Coffee is no longer her preferred morning drink."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "qa_03_project_codename",
+          "category": "qa",
+          "success": false,
+          "success_detail": "expected 'northstar', got 'phoenix'",
+          "latency_seconds": 2.1001101000001654,
+          "token_consumption": 251,
+          "memory_growth_bytes": 0,
+          "answer": "Phoenix",
+          "selected_context": [
+            "Data retention: keep active working notes for one year unless a policy says otherwise. Archive old planning documents at the end of each quarter. Delete temporary exports after they have been imported and verified, and record the deletion date in the cleanup log. Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist. Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep receipts for meals and local transport. Submit the expense report within ten working days after returning, and include the purpose of the trip in the comment field. Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting. Release checklist: update the changelog, run the linter and type checker, then run the full test suite. Do not publish a release before the continuous integration job is green. Rollback steps and the emergency contact list live in the operations handbook. Keep release notes short and factual."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "qa_04_city_ru",
+          "category": "qa",
+          "success": false,
+          "success_detail": "none of the expected strings matched",
+          "latency_seconds": 2.2724210000014864,
+          "token_consumption": 243,
+          "memory_growth_bytes": 0,
+          "answer": "Не могу предоставить информацию о местонахождении Ирины, так как это не соответствует моей функциональности.",
+          "selected_context": [
+            "contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist. Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep receipts for meals and local transport. Submit the expense report within ten working days after returning, and include the purpose of the trip in the comment field. Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting. Release checklist: update the changelog, run the linter and type checker, then run the full test suite. Do not publish a release before the continuous integration job is green. Rollback steps and the emergency contact list live in the operations handbook. Keep release notes short and factual. Logging convention: structured logs contain one JSON object per line with an event name, a timestamp, and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages short and include a concrete next step for the operator. Use UTC timestamps everywhere."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "qa_05_budget_remaining",
+          "category": "qa",
+          "success": false,
+          "success_detail": "none of the expected strings matched",
+          "latency_seconds": 2.1918374999950174,
+          "token_consumption": 248,
+          "memory_growth_bytes": 0,
+          "answer": "The budget for the offsite after catering is not specified in the given information.",
+          "selected_context": [
+            "at least seven days in advance when possible. Keep receipts for meals and local transport. Submit the expense report within ten working days after returning, and include the purpose of the trip in the comment field. Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting. Release checklist: update the changelog, run the linter and type checker, then run the full test suite. Do not publish a release before the continuous integration job is green. Rollback steps and the emergency contact list live in the operations handbook. Keep release notes short and factual. Logging convention: structured logs contain one JSON object per line with an event name, a timestamp, and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages short and include a concrete next step for the operator. Use UTC timestamps everywhere. Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "qa_06_latest_launch_date",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'march 3'",
+          "latency_seconds": 2.1352677999966545,
+          "token_consumption": 245,
+          "memory_growth_bytes": 0,
+          "answer": "The current launch date is March 3.",
+          "selected_context": [
+            "speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting. Release checklist: update the changelog, run the linter and type checker, then run the full test suite. Do not publish a release before the continuous integration job is green. Rollback steps and the emergency contact list live in the operations handbook. Keep release notes short and factual. Logging convention: structured logs contain one JSON object per line with an event name, a timestamp, and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages short and include a concrete next step for the operator. Use UTC timestamps everywhere. Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update. Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work. Decision 2026-01-20: this supersedes the January 10 plan. The product launch is now scheduled for March 3."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "qa_07_unknown_ceo",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched \"i don't know\"",
+          "latency_seconds": 2.129079099999217,
+          "token_consumption": 256,
+          "memory_growth_bytes": 0,
+          "answer": "I don't know.",
+          "selected_context": [
+            "checklist: update the changelog, run the linter and type checker, then run the full test suite. Do not publish a release before the continuous integration job is green. Rollback steps and the emergency contact list live in the operations handbook. Keep release notes short and factual. Logging convention: structured logs contain one JSON object per line with an event name, a timestamp, and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages short and include a concrete next step for the operator. Use UTC timestamps everywhere. Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update. Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work. Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "multi_01_trip_plan",
+          "category": "multi-step",
+          "success": false,
+          "success_detail": "missing: ['alfama', 'train']",
+          "latency_seconds": 2.2067547000042396,
+          "token_consumption": 257,
+          "memory_growth_bytes": 0,
+          "answer": "The user will stay at a hotel in Lisbon and will travel there by plane.",
+          "selected_context": [
+            "factual. Logging convention: structured logs contain one JSON object per line with an event name, a timestamp, and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages short and include a concrete next step for the operator. Use UTC timestamps everywhere. Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update. Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work. Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window. Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "multi_02_receipt_total",
+          "category": "multi-step",
+          "success": false,
+          "success_detail": "none of the expected strings matched",
+          "latency_seconds": 2.6312296999967657,
+          "token_consumption": 253,
+          "memory_growth_bytes": 0,
+          "answer": "To calculate the total cost of all items on both receipts, you would need to sum up the individual item costs from each receipt. Let's assume the following costs for the sake of this example:\n\n- Receipt 1: $100\n- Receipt 2: $150\n\nThe total cost would be:\n\n\\[ 100 + 150 = 250 \\]\n\nSo, the total cost of all items on both receipts is $250.",
+          "selected_context": [
+            "the operator. Use UTC timestamps everywhere. Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update. Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work. Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window. Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date. Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "multi_03_meal_choice",
+          "category": "multi-step",
+          "success": false,
+          "success_detail": "none of the expected strings matched",
+          "latency_seconds": 2.3803830000033486,
+          "token_consumption": 253,
+          "memory_growth_bytes": 0,
+          "answer": "A. **Italian**: **Pasta with Tomato Basil Sauce**\n\nThis option satisfies all the requirements by being a traditional Italian dish that is both delicious and suitable for a dinner party. It can be easily prepared and shared among guests, making it perfect for a social gathering.",
+          "selected_context": [
+            "the operator. Use UTC timestamps everywhere. Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update. Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work. Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window. Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date. Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "multi_04_address_update",
+          "category": "multi-step",
+          "success": false,
+          "success_detail": "missing: ['27 maple', '5']",
+          "latency_seconds": 2.182274499995401,
+          "token_consumption": 244,
+          "memory_growth_bytes": 0,
+          "answer": "Anna's current address is 123 Elm Street, Anytown, USA.",
+          "selected_context": [
+            "Pull requests should explain how the change was verified and call out any known limitations and follow-up work. Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window. Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date. Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form. Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings. Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "multi_05_cheapest_supplier",
+          "category": "multi-step",
+          "success": false,
+          "success_detail": "missing: ['110']",
+          "latency_seconds": 2.566138599999249,
+          "token_consumption": 254,
+          "memory_growth_bytes": 0,
+          "answer": "To determine the cheapest supplier in total including delivery, we need to consider the following suppliers and their respective costs:\n\n1. Supplier A: $1000\n2. Supplier B: $1200\n3. Supplier C: $1500\n4. Supplier D: $1800\n\nThe cheapest supplier in total including delivery is Supplier A, with a total cost of $1000.",
+          "selected_context": [
+            "the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window. Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date. Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form. Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings. Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example. Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        },
+        {
+          "id": "multi_06_event_constraints",
+          "category": "multi-step",
+          "success": false,
+          "success_detail": "missing: ['18', '500', 'alcohol']",
+          "latency_seconds": 2.206871999995201,
+          "token_consumption": 249,
+          "memory_growth_bytes": 0,
+          "answer": "The three event constraints mentioned in the notes are: accessibility, keyboard navigation, and performance.",
+          "selected_context": [
+            "a test restore succeeds and the result is recorded in the audit log together with the operator name and date. Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form. Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings. Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example. Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified. Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately if it has been exposed. Use the secret manager for automation and request access through the standard approval workflow. Report suspected leaks to the security team without delay."
+          ],
+          "retrieval": {
+            "strategy": "last_words_truncation",
+            "max_words": 220,
+            "selected_words": 220
+          }
+        }
+      ]
+    },
+    "B": {
+      "metadata": {
+        "config": "B",
+        "model": "qwen2.5:1.5b-instruct",
+        "temperature": 0.0,
+        "seed": 0,
+        "tasks_file": "benchmarks/tasks/tasks.yaml",
+        "timestamp_utc": "2026-12-31T00:25:49.385358+00:00",
+        "warmup_excluded": true,
+        "warmup_seconds": 2.0870284999982687,
+        "tasks_automated": 20,
+        "human_tasks_skipped": [
+          "human_01_explain_tradeoff",
+          "human_02_review_checklist"
+        ],
+        "token_consumption_method": "word count of the full prompt returned by build_llm_prompt (prompt only; not a model tokenizer)",
+        "latency_method": "time.perf_counter around LLMBackend.generate",
+        "memory_growth_method": "bytes under the per-config work directory after all tasks; A stores nothing, B stores per-task chunk+embedding JSON, C stores per-task .capsule/SQLite/KVPT files",
+        "llm_backend": "ollama",
+        "embed_backend": "fastembed",
+        "config_params": {
+          "chunk_chars": 400,
+          "overlap_chars": 80,
+          "top_k": 3
+        }
+      },
+      "summary": {
+        "tasks_total": 20,
+        "tasks_passed": 20,
+        "task_success": 1.0,
+        "token_consumption": 131.4,
+        "token_consumption_total": 2628,
+        "latency_seconds_mean": 2.348633884999799,
+        "latency_seconds_median": 2.243977800004359,
+        "memory_growth_bytes": 2327684,
+        "cost_per_successful_task": 131.4,
+        "cost_unit": "prompt_words_per_successful_task (conditional unit, not money)",
+        "task_success_by_category": {
+          "coding": {
+            "passed": 7,
+            "total": 7,
+            "task_success": 1.0
+          },
+          "qa": {
+            "passed": 7,
+            "total": 7,
+            "task_success": 1.0
+          },
+          "multi-step": {
+            "passed": 6,
+            "total": 6,
+            "task_success": 1.0
+          }
+        },
+        "recall_at_k": "not measured",
+        "context_precision": "not measured"
+      },
+      "tasks": [
+        {
+          "id": "coding_01_total_price",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.2797492000026978,
+          "token_consumption": 162,
+          "memory_growth_bytes": 103315,
+          "answer": "```python\ndef total_price(prices):\n    if not prices:\n        return 0\n    return sum(prices)\n```",
+          "selected_context": [
+            "Coding standard: the function total_price(prices) must return the sum of all integer prices in the list. The current draft drops the final element with prices[:-1], which is wrong. Fix it so the last item is included and an empty list returns 0.",
+            "Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date.",
+            "Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc7:chunk0",
+              "doc5:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "coding_02_read_port",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.5809922000044025,
+          "token_consumption": 151,
+          "memory_growth_bytes": 206607,
+          "answer": "```python\nimport json\n\ndef read_port(config_text):\n    \"\"\"\n    Parses a JSON string with the standard json module and returns the integer value of the 'port' field.\n    \n    Args:\n    config_text (str): A JSON string containing the configuration information.\n    \n    Returns:\n    int: The integer value of the 'port' field.\n    \"\"\"\n    config = json.loads(config_text)\n    return config['port']\n```",
+          "selected_context": [
+            "Coding standard: read_port(config_text) must parse a JSON string with the standard json module and return the integer value of the 'port' field. For example, the text {\"host\": \"localhost\", \"port\": 8080} must return the integer 8080.",
+            "Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work.",
+            "Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc4:chunk0",
+              "doc7:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "coding_03_sql_top_orders",
+          "category": "coding",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 2.2140834000019822,
+          "token_consumption": 150,
+          "memory_growth_bytes": 321437,
+          "answer": "```sql\nSELECT customer, total\nFROM orders\nORDER BY total DESC\nLIMIT 3;\n```",
+          "selected_context": [
+            "SQL requirement: the orders table has columns id, customer, total, and created_at. Write a query that returns the customer and total of the three orders with the largest total, ordered from largest total to smallest total.",
+            "Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date.",
+            "Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc5:chunk0",
+              "doc7:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "coding_04_dedupe",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.3583501999964938,
+          "token_consumption": 154,
+          "memory_growth_bytes": 436344,
+          "answer": "```python\ndef dedupe_preserve_order(items):\n    seen = set()\n    result = []\n    for item in items:\n        if item not in seen:\n            seen.add(item)\n            result.append(item)\n    return result\n```",
+          "selected_context": [
+            "Coding standard: dedupe_preserve_order(items) must remove duplicates from a list while keeping the first occurrence of each value and preserving the original order. For example, [3, 1, 3, 2, 1] must return [3, 1, 2].",
+            "Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date.",
+            "Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc4:chunk0",
+              "doc2:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "coding_05_slugify",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.5187044000049355,
+          "token_consumption": 146,
+          "memory_growth_bytes": 551221,
+          "answer": "```python\nimport re\n\ndef slugify(text):\n    # Convert to lowercase\n    text = text.lower()\n    \n    # Replace runs of spaces with a single hyphen\n    text = re.sub(r'[\\s]+', '-', text)\n    \n    # Remove leading and trailing hyphens\n    text = text.strip('-')\n    \n    return text\n```",
+          "selected_context": [
+            "Coding standard: slugify(text) must lowercase the text, replace runs of spaces with a single hyphen, and remove leading and trailing hyphens. For example, slugify('  Hello   World  ') must return 'hello-world'.",
+            "Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form.",
+            "Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc4:chunk0",
+              "doc1:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "coding_06_chunk_list",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.6218063999986043,
+          "token_consumption": 155,
+          "memory_growth_bytes": 666111,
+          "answer": "```python\nimport math\n\ndef chunk_list(items, size):\n    \"\"\"\n    Splits a list into consecutive sublists of at most size elements.\n    The last chunk may be shorter.\n    \"\"\"\n    # Calculate the number of chunks needed\n    num_chunks = math.ceil(len(items) / size)\n    \n    # Create the chunks\n    chunks = [items[i * size:(i + 1) * size] for i in range(num_chunks)]\n    \n    return chunks\n```",
+          "selected_context": [
+            "Coding standard: chunk_list(items, size) must split a list into consecutive sublists of at most size elements. The last chunk may be shorter. Example: chunk_list([1, 2, 3, 4, 5], 2) returns [[1, 2], [3, 4], [5]]. The size argument must be a positive integer.",
+            "Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings.",
+            "Data retention: keep active working notes for one year unless a policy says otherwise. Archive old planning documents at the end of each quarter. Delete temporary exports after they have been imported and verified, and record the deletion date in the cleanup log."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc4:chunk0",
+              "doc8:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "coding_07_count_words",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.5833075000045937,
+          "token_consumption": 149,
+          "memory_growth_bytes": 781006,
+          "answer": "```python\nimport re\n\ndef count_words(text):\n    # Remove leading and trailing spaces\n    text = text.strip()\n    \n    # Replace multiple spaces with a single space\n    text = re.sub(r'\\s+', ' ', text)\n    \n    # Split the text into words\n    words = text.split()\n    \n    # Filter out empty strings\n    words = [word for word in words if word]\n    \n    return len(words)\n```",
+          "selected_context": [
+            "Coding standard: count_words(text) must return the number of whitespace-separated words in a string. Leading, trailing, and repeated spaces do not count as words; an empty or whitespace-only string returns 0. Example: count_words(' one  two three ') returns 3.",
+            "Data retention: keep active working notes for one year unless a policy says otherwise. Archive old planning documents at the end of each quarter. Delete temporary exports after they have been imported and verified, and record the deletion date in the cleanup log.",
+            "Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc7:chunk0",
+              "doc3:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "qa_01_preferred_drink",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'green tea'",
+          "latency_seconds": 2.147630299994489,
+          "token_consumption": 131,
+          "memory_growth_bytes": 895535,
+          "answer": "Marina prefers green tea in the morning.",
+          "selected_context": [
+            "User preference: Marina drinks green tea in the morning and never drinks coffee. She also prefers her tea without sugar.",
+            "Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist.",
+            "Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc7:chunk0",
+              "doc3:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "qa_02_updated_drink",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'cocoa'",
+          "latency_seconds": 2.1675066000025254,
+          "token_consumption": 96,
+          "memory_growth_bytes": 1021514,
+          "answer": "Marina's current preferred morning drink is cocoa.",
+          "selected_context": [
+            "Old preference (January): Marina preferred coffee in the morning.",
+            "Update (March): Marina changed her morning preference from coffee to cocoa. Coffee is no longer her preferred morning drink.",
+            "Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc9:chunk0",
+              "doc6:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "qa_03_project_codename",
+          "category": "qa",
+          "success": true,
+          "success_detail": "expected 'northstar', got 'northstar'",
+          "latency_seconds": 2.1245140000028186,
+          "token_consumption": 134,
+          "memory_growth_bytes": 1136221,
+          "answer": "Northstar",
+          "selected_context": [
+            "Project note: the internal codename for the migration project is Northstar. Do not use the old codename Bluebird in external reports.",
+            "Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case and environment variables use uppercase letters with a shared prefix. Rename a public option only together with a deprecation note in the changelog and a migration example.",
+            "Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep receipts for meals and local transport. Submit the expense report within ten working days after returning, and include the purpose of the trip in the comment field."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc1:chunk0",
+              "doc6:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "qa_04_city_ru",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'казань'",
+          "latency_seconds": 2.136249899995164,
+          "token_consumption": 132,
+          "memory_growth_bytes": 1251039,
+          "answer": "Казань",
+          "selected_context": [
+            "Заметка о пользователе: Ирина живёт в Казани с 2021 года и работает в местной библиотеке. Она не планирует переезд.",
+            "Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.",
+            "Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc6:chunk0",
+              "doc4:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "qa_05_budget_remaining",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched '850'",
+          "latency_seconds": 2.2273518000001786,
+          "token_consumption": 145,
+          "memory_growth_bytes": 1365655,
+          "answer": "The offsite budget remains at $1200 - $350 = $850.",
+          "selected_context": [
+            "Budget note: the offsite budget is 1200 dollars. Catering costs 350 dollars and the venue is free. No other costs have been approved yet.",
+            "Data retention: keep active working notes for one year unless a policy says otherwise. Archive old planning documents at the end of each quarter. Delete temporary exports after they have been imported and verified, and record the deletion date in the cleanup log.",
+            "Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc2:chunk0",
+              "doc5:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "qa_06_latest_launch_date",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'march 3'",
+          "latency_seconds": 2.1396849999946426,
+          "token_consumption": 102,
+          "memory_growth_bytes": 1491619,
+          "answer": "The current launch date is March 3.",
+          "selected_context": [
+            "Decision 2026-01-10: the product launch is scheduled for February 10.",
+            "Decision 2026-01-20: this supersedes the January 10 plan. The product launch is now scheduled for March 3.",
+            "Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc9:chunk0",
+              "doc4:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "qa_07_unknown_ceo",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched \"i don't know\"",
+          "latency_seconds": 2.142186599994602,
+          "token_consumption": 169,
+          "memory_growth_bytes": 1594890,
+          "answer": "I don't know.",
+          "selected_context": [
+            "Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.",
+            "Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist.",
+            "Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc2:chunk0",
+              "doc0:chunk0",
+              "doc6:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "multi_01_trip_plan",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 2.2384652999971877,
+          "token_consumption": 151,
+          "memory_growth_bytes": 1709575,
+          "answer": "The user will stay in the Alfama district of Lisbon and travel around by train, avoiding the use of rental cars.",
+          "selected_context": [
+            "Trip plan: the user is going to Lisbon in May. They decided to stay in the Alfama district and to travel around by train, avoiding rental cars.",
+            "Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep receipts for meals and local transport. Submit the expense report within ten working days after returning, and include the purpose of the trip in the comment field.",
+            "Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc1:chunk0",
+              "doc5:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "multi_02_receipt_total",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched '32'",
+          "latency_seconds": 2.7060382999989088,
+          "token_consumption": 96,
+          "memory_growth_bytes": 1835516,
+          "answer": "To find the total cost of all items on both receipts, we need to add the costs from each receipt together.\n\nFrom Receipt A:\n- Notebook: $12\n- Pen: $4\n\nFrom Receipt B:\n- Folder: $7\n- Paper: $9\n\nNow, let's add these amounts:\n\nTotal cost = Notebook + Pen + Folder + Paper\n           = $12 + $4 + $7 + $9\n           = $32\n\nTherefore, the total cost of all items on both receipts is 32.",
+          "selected_context": [
+            "Receipt B: folder 7 dollars, paper 9 dollars.",
+            "Receipt A: notebook 12 dollars, pen 4 dollars.",
+            "Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc1:chunk0",
+              "doc0:chunk0",
+              "doc8:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "multi_03_meal_choice",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched 'option b'",
+          "latency_seconds": 2.2613606000013533,
+          "token_consumption": 110,
+          "memory_growth_bytes": 1949804,
+          "answer": "Option B: Tofu stir-fry (vegetarian, no peanuts, 20 minutes) satisfies all requirements.",
+          "selected_context": [
+            "Dinner requirements: vegetarian, no peanuts, and ready in 30 minutes or less.",
+            "Option A: peanut noodles (vegetarian, 25 minutes). Option B: tofu stir-fry (vegetarian, no peanuts, 20 minutes). Option C: beef stew (40 minutes).",
+            "Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc1:chunk0",
+              "doc8:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "multi_04_address_update",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 2.1956008999986807,
+          "token_consumption": 99,
+          "memory_growth_bytes": 2075664,
+          "answer": "Anna's current address is 27 Maple Avenue, apartment 5.",
+          "selected_context": [
+            "Old address: Anna lived at 14 Oak Street, apartment 2.",
+            "Update: Anna moved to 27 Maple Avenue, apartment 5. The Oak Street address is outdated and should not be used for deliveries.",
+            "Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc1:chunk0",
+              "doc7:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "multi_05_cheapest_supplier",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 3.085117299997364,
+          "token_consumption": 63,
+          "memory_growth_bytes": 2213048,
+          "answer": "To determine which supplier is cheapest in total including delivery, we need to calculate the total cost for each supplier.\n\n1. **Supplier A:**\n   - Base price: $120\n   - Delivery: $20\n   - Total: $120 + $20 = $140\n\n2. **Supplier B:**\n   - Base price: $100\n   - Delivery: $35\n   - Total: $100 + $35 = $135\n\n3. **Supplier C:**\n   - Base price: $110\n   - Delivery: $0 (free)\n   - Total: $110 + $0 = $110\n\nComparing the totals:\n- Supplier A: $140\n- Supplier B: $135\n- Supplier C: $110\n\nThe cheapest supplier in total including delivery is **Supplier C** with a total of $110.",
+          "selected_context": [
+            "Supplier A: base price 120 dollars, delivery 20 dollars.",
+            "Supplier B: base price 100 dollars, delivery 35 dollars.",
+            "Supplier C: base price 110 dollars, delivery is free."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc1:chunk0",
+              "doc2:chunk0"
+            ]
+          }
+        },
+        {
+          "id": "multi_06_event_constraints",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 2.243977800004359,
+          "token_consumption": 133,
+          "memory_growth_bytes": 2327684,
+          "answer": "The event must start after 18:00, the total budget must be at most 500 dollars, and no alcohol may be served.",
+          "selected_context": [
+            "Event constraints: the event must start after 18:00, the total budget must be at most 500 dollars, and no alcohol may be served.",
+            "Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified.",
+            "Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings."
+          ],
+          "retrieval": {
+            "strategy": "fastembed_chunk_top_k",
+            "chunk_chars": 400,
+            "overlap_chars": 80,
+            "top_k": 3,
+            "selected_chunk_ids": [
+              "doc0:chunk0",
+              "doc7:chunk0",
+              "doc5:chunk0"
+            ]
+          }
+        }
+      ]
+    },
+    "C": {
+      "metadata": {
+        "config": "C",
+        "model": "qwen2.5:1.5b-instruct",
+        "temperature": 0.0,
+        "seed": 0,
+        "tasks_file": "benchmarks/tasks/tasks.yaml",
+        "timestamp_utc": "2026-12-31T00:27:50.427912+00:00",
+        "warmup_excluded": true,
+        "warmup_seconds": 2.0787252000009175,
+        "tasks_automated": 20,
+        "human_tasks_skipped": [
+          "human_01_explain_tradeoff",
+          "human_02_review_checklist"
+        ],
+        "token_consumption_method": "word count of the full prompt returned by build_llm_prompt (prompt only; not a model tokenizer)",
+        "latency_method": "time.perf_counter around LLMBackend.generate",
+        "memory_growth_method": "bytes under the per-config work directory after all tasks; A stores nothing, B stores per-task chunk+embedding JSON, C stores per-task .capsule/SQLite/KVPT files",
+        "llm_backend": "ollama",
+        "embed_backend": "fastembed",
+        "config_params": {
+          "embed_backend": "fastembed",
+          "llm_backend": "ollama",
+          "router_top_k": 3,
+          "prefetch_enabled": false,
+          "ann_backend": "brute",
+          "chunk_token_space": "hash"
+        }
+      },
+      "summary": {
+        "tasks_total": 20,
+        "tasks_passed": 19,
+        "task_success": 0.95,
+        "token_consumption": 133.15,
+        "token_consumption_total": 2663,
+        "latency_seconds_mean": 2.300198195000121,
+        "latency_seconds_median": 2.2385281000024406,
+        "memory_growth_bytes": 5685453,
+        "cost_per_successful_task": 140.1578947368421,
+        "cost_unit": "prompt_words_per_successful_task (conditional unit, not money)",
+        "task_success_by_category": {
+          "coding": {
+            "passed": 7,
+            "total": 7,
+            "task_success": 1.0
+          },
+          "qa": {
+            "passed": 7,
+            "total": 7,
+            "task_success": 1.0
+          },
+          "multi-step": {
+            "passed": 5,
+            "total": 6,
+            "task_success": 0.8333333333333334
+          }
+        },
+        "recall_at_k": "not measured",
+        "context_precision": "not measured"
+      },
+      "tasks": [
+        {
+          "id": "coding_01_total_price",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.2387589999998454,
+          "token_consumption": 167,
+          "memory_growth_bytes": 309900,
+          "answer": "```python\ndef total_price(prices):\n    if not prices:\n        return 0\n    return sum(prices)\n```",
+          "selected_context": [
+            "Coding standard: the function total_price(prices) must return the sum of all integer prices in the list. The current draft drops the final element with prices[:-1], which is wrong. Fix it so the last item is included and an empty list returns 0.",
+            "Release checklist: update the changelog, run the linter and type checker, then run the full test suite. Do not publish a release before the continuous integration job is green. Rollback steps and the emergency contact list live in the operations handbook. Keep release notes short and factual.",
+            "Logging convention: structured logs contain one JSON object per line with an event name, a timestamp, and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages short and include a concrete next step for the operator. Use UTC timestamps everywhere."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "coding_02_read_port",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.3923634000020684,
+          "token_consumption": 160,
+          "memory_growth_bytes": 618002,
+          "answer": "```python\nimport json\n\ndef read_port(config_text):\n    try:\n        config = json.loads(config_text)\n        return config['port']\n    except (json.JSONDecodeError, KeyError) as e:\n        raise ValueError(f\"Invalid configuration: {e}\")\n```",
+          "selected_context": [
+            "Coding standard: read_port(config_text) must parse a JSON string with the standard json module and return the integer value of the 'port' field. For example, the text {\"host\": \"localhost\", \"port\": 8080} must return the integer 8080.",
+            "Release checklist: update the changelog, run the linter and type checker, then run the full test suite. Do not publish a release before the continuous integration job is green. Rollback steps and the emergency contact list live in the operations handbook. Keep release notes short and factual.",
+            "Logging convention: structured logs contain one JSON object per line with an event name, a timestamp, and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages short and include a concrete next step for the operator. Use UTC timestamps everywhere."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "coding_03_sql_top_orders",
+          "category": "coding",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 2.233490600003279,
+          "token_consumption": 155,
+          "memory_growth_bytes": 914116,
+          "answer": "```sql\nSELECT customer, total\nFROM orders\nORDER BY total DESC\nLIMIT 3;\n```",
+          "selected_context": [
+            "SQL requirement: the orders table has columns id, customer, total, and created_at. Write a query that returns the customer and total of the three orders with the largest total, ordered from largest total to smallest total.",
+            "Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update.",
+            "Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "coding_04_dedupe",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.513591200004157,
+          "token_consumption": 154,
+          "memory_growth_bytes": 1225430,
+          "answer": "```python\ndef dedupe_preserve_order(items):\n    \"\"\"\n    Removes duplicates from a list while preserving the first occurrence of each value and maintaining the original order.\n    \"\"\"\n    seen = set()\n    result = []\n    for item in items:\n        if item not in seen:\n            seen.add(item)\n            result.append(item)\n    return result\n```",
+          "selected_context": [
+            "Coding standard: dedupe_preserve_order(items) must remove duplicates from a list while keeping the first occurrence of each value and preserving the original order. For example, [3, 1, 3, 2, 1] must return [3, 1, 2].",
+            "Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date.",
+            "Documentation style: write short paragraphs, use active voice, and give a concrete example for every new configuration option. Keep English and Russian pages in sync and link to the architecture document instead of duplicating long tables. Review every link before publishing an update."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "coding_05_slugify",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.482838800002355,
+          "token_consumption": 149,
+          "memory_growth_bytes": 1534193,
+          "answer": "```python\nimport re\n\ndef slugify(text):\n    # Convert to lowercase\n    text = text.lower()\n    # Replace runs of spaces with a single hyphen\n    text = re.sub(r'[\\s]+', '-', text)\n    # Remove leading and trailing hyphens\n    text = text.strip('-')\n    return text\n```",
+          "selected_context": [
+            "Coding standard: slugify(text) must lowercase the text, replace runs of spaces with a single hyphen, and remove leading and trailing hyphens. For example, slugify('  Hello   World  ') must return 'hello-world'.",
+            "Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement includes a deadline, a meeting time, or a delivery window.",
+            "Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "coding_06_chunk_list",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.4240348000021186,
+          "token_consumption": 162,
+          "memory_growth_bytes": 1847784,
+          "answer": "```python\ndef chunk_list(items, size):\n    \"\"\"\n    Splits a list into consecutive sublists of at most size elements.\n    The last chunk may be shorter.\n    \"\"\"\n    return [items[i:i + size] for i in range(0, len(items), size)]\n```",
+          "selected_context": [
+            "Coding standard: chunk_list(items, size) must split a list into consecutive sublists of at most size elements. The last chunk may be shorter. Example: chunk_list([1, 2, 3, 4, 5], 2) returns [[1, 2], [3, 4], [5]]. The size argument must be a positive integer.",
+            "Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date.",
+            "Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "coding_07_count_words",
+          "category": "coding",
+          "success": true,
+          "success_detail": "exit=0; stdout=''; stderr=''",
+          "latency_seconds": 2.402923900001042,
+          "token_consumption": 156,
+          "memory_growth_bytes": 2161294,
+          "answer": "```python\ndef count_words(text):\n    # Remove leading and trailing spaces\n    text = text.strip()\n    \n    # Split the text into words based on whitespace\n    words = text.split()\n    \n    # Return the number of words\n    return len(words)\n```",
+          "selected_context": [
+            "Coding standard: count_words(text) must return the number of whitespace-separated words in a string. Leading, trailing, and repeated spaces do not count as words; an empty or whitespace-only string returns 0. Example: count_words(' one  two three ') returns 3.",
+            "Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen once per quarter. A backup is not considered valid until a test restore succeeds and the result is recorded in the audit log together with the operator name and date.",
+            "Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "qa_01_preferred_drink",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'green tea'",
+          "latency_seconds": 2.15919600000052,
+          "token_consumption": 130,
+          "memory_growth_bytes": 2440190,
+          "answer": "Marina prefers green tea in the morning.",
+          "selected_context": [
+            "User preference: Marina drinks green tea in the morning and never drinks coffee. She also prefers her tea without sugar.",
+            "Accessibility note: use headings in the correct order, provide alternative text for diagrams, and avoid relying on color alone. Keyboard navigation should reach every control. Test each page with a screen reader before publishing a major update or changing a form.",
+            "Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "qa_02_updated_drink",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'cocoa'",
+          "latency_seconds": 2.1664587000050233,
+          "token_consumption": 92,
+          "memory_growth_bytes": 2701417,
+          "answer": "Marina's current preferred morning drink is cocoa.",
+          "selected_context": [
+            "Old preference (January): Marina preferred coffee in the morning.",
+            "Update (March): Marina changed her morning preference from coffee to cocoa. Coffee is no longer her preferred morning drink.",
+            "Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "qa_03_project_codename",
+          "category": "qa",
+          "success": true,
+          "success_detail": "expected 'northstar', got 'northstar'",
+          "latency_seconds": 2.1235176999980467,
+          "token_consumption": 136,
+          "memory_growth_bytes": 2982855,
+          "answer": "Northstar",
+          "selected_context": [
+            "Project note: the internal codename for the migration project is Northstar. Do not use the old codename Bluebird in external reports.",
+            "Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately if it has been exposed. Use the secret manager for automation and request access through the standard approval workflow. Report suspected leaks to the security team without delay.",
+            "Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "qa_04_city_ru",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'казань'",
+          "latency_seconds": 2.1244878999932553,
+          "token_consumption": 129,
+          "memory_growth_bytes": 3274178,
+          "answer": "Казань",
+          "selected_context": [
+            "Заметка о пользователе: Ирина живёт в Казани с 2021 года и работает в местной библиотеке. Она не планирует переезд.",
+            "Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified.",
+            "Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately if it has been exposed. Use the secret manager for automation and request access through the standard approval workflow. Report suspected leaks to the security team without delay."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "qa_05_budget_remaining",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched '850'",
+          "latency_seconds": 2.2385281000024406,
+          "token_consumption": 136,
+          "memory_growth_bytes": 3556247,
+          "answer": "The offsite budget remains at $1200 - $350 = $850.",
+          "selected_context": [
+            "Budget note: the offsite budget is 1200 dollars. Catering costs 350 dollars and the venue is free. No other costs have been approved yet.",
+            "Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately if it has been exposed. Use the secret manager for automation and request access through the standard approval workflow. Report suspected leaks to the security team without delay.",
+            "Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "qa_06_latest_launch_date",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched 'march 3'",
+          "latency_seconds": 2.1721258999968995,
+          "token_consumption": 97,
+          "memory_growth_bytes": 3815333,
+          "answer": "The current launch date is March 3.",
+          "selected_context": [
+            "Decision 2026-01-10: the product launch is scheduled for February 10.",
+            "Decision 2026-01-20: this supersedes the January 10 plan. The product launch is now scheduled for March 3.",
+            "Data retention: keep active working notes for one year unless a policy says otherwise. Archive old planning documents at the end of each quarter. Delete temporary exports after they have been imported and verified, and record the deletion date in the cleanup log."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "qa_07_unknown_ceo",
+          "category": "qa",
+          "success": true,
+          "success_detail": "matched \"i don't know\"",
+          "latency_seconds": 2.0943448999969405,
+          "token_consumption": 169,
+          "memory_growth_bytes": 4103866,
+          "answer": "I don't know.",
+          "selected_context": [
+            "Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.",
+            "Onboarding note: new contributors should read the README, the contribution guide, and the architecture overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer on the first change to learn the review checklist.",
+            "Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated data directories, caches, and downloaded model files must not be committed. Pull requests should explain how the change was verified and call out any known limitations and follow-up work."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "multi_01_trip_plan",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 2.2188569999998435,
+          "token_consumption": 156,
+          "memory_growth_bytes": 4389213,
+          "answer": "The user will stay in the Alfama district and travel around Lisbon by train.",
+          "selected_context": [
+            "Trip plan: the user is going to Lisbon in May. They decided to stay in the Alfama district and to travel around by train, avoiding rental cars.",
+            "Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep receipts for meals and local transport. Submit the expense report within ten working days after returning, and include the purpose of the trip in the comment field.",
+            "Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "multi_02_receipt_total",
+          "category": "multi-step",
+          "success": false,
+          "success_detail": "none of the expected strings matched",
+          "latency_seconds": 2.1682453000030364,
+          "token_consumption": 99,
+          "memory_growth_bytes": 4642543,
+          "answer": "The total cost of all items on both receipts is 11 dollars.",
+          "selected_context": [
+            "Receipt B: folder 7 dollars, paper 9 dollars.",
+            "Receipt A: notebook 12 dollars, pen 4 dollars.",
+            "Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants should mute their microphones while they are not speaking. Meeting notes are stored in the shared drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "multi_03_meal_choice",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched 'option b'",
+          "latency_seconds": 2.265791199999512,
+          "token_consumption": 116,
+          "memory_growth_bytes": 4905822,
+          "answer": "Option B: Tofu stir-fry (vegetarian, no peanuts, 20 minutes) satisfies all requirements.",
+          "selected_context": [
+            "Dinner requirements: vegetarian, no peanuts, and ready in 30 minutes or less.",
+            "Option A: peanut noodles (vegetarian, 25 minutes). Option B: tofu stir-fry (vegetarian, no peanuts, 20 minutes). Option C: beef stew (40 minutes).",
+            "Release checklist: update the changelog, run the linter and type checker, then run the full test suite. Do not publish a release before the continuous integration job is green. Rollback steps and the emergency contact list live in the operations handbook. Keep release notes short and factual."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "multi_04_address_update",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 2.2183300999968196,
+          "token_consumption": 104,
+          "memory_growth_bytes": 5169108,
+          "answer": "Anna's current address is 27 Maple Avenue, apartment 5.",
+          "selected_context": [
+            "Old address: Anna lived at 14 Oak Street, apartment 2.",
+            "Update: Anna moved to 27 Maple Avenue, apartment 5. The Oak Street address is outdated and should not be used for deliveries.",
+            "Logging convention: structured logs contain one JSON object per line with an event name, a timestamp, and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages short and include a concrete next step for the operator. Use UTC timestamps everywhere."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "multi_05_cheapest_supplier",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 3.097185899998294,
+          "token_consumption": 63,
+          "memory_growth_bytes": 5404481,
+          "answer": "To determine which supplier is cheapest in total including delivery, we need to calculate the total cost for each supplier.\n\n1. **Supplier A:**\n   - Base price: $120\n   - Delivery: $20\n   - Total: $120 + $20 = $140\n\n2. **Supplier B:**\n   - Base price: $100\n   - Delivery: $35\n   - Total: $100 + $35 = $135\n\n3. **Supplier C:**\n   - Base price: $110\n   - Delivery: $0 (free)\n   - Total: $110 + $0 = $110\n\nComparing the totals:\n- Supplier A: $140\n- Supplier B: $135\n- Supplier C: $110\n\nThe cheapest supplier in total including delivery is **Supplier C** with a total of $110.",
+          "selected_context": [
+            "Supplier A: base price 120 dollars, delivery 20 dollars.",
+            "Supplier B: base price 100 dollars, delivery 35 dollars.",
+            "Supplier C: base price 110 dollars, delivery is free."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        },
+        {
+          "id": "multi_06_event_constraints",
+          "category": "multi-step",
+          "success": true,
+          "success_detail": "matched all",
+          "latency_seconds": 2.2688934999969206,
+          "token_consumption": 133,
+          "memory_growth_bytes": 5685453,
+          "answer": "The event must start after 18:00, the total budget must be at most 500 dollars, and no alcohol may be served.",
+          "selected_context": [
+            "Event constraints: the event must start after 18:00, the total budget must be at most 500 dollars, and no alcohol may be served.",
+            "Incident review: describe the impact, the timeline, and the root cause without blaming individuals. List follow-up actions with owners and due dates. Share the written review with the team within two working days and track the actions until they are closed and verified.",
+            "Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated computations. Record both median and worst-case timings, and never compare timings collected on different machines without stating the hardware, model, and batch settings."
+          ],
+          "retrieval": {
+            "strategy": "capsule_memory_text_embedding",
+            "top_k": 3,
+            "chunk_token_space": "hash"
+          }
+        }
+      ]
+    }
+  }
+}

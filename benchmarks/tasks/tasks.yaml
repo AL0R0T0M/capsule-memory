@@ -1,0 +1,782 @@
+# Generated/maintained benchmark tasks. All tasks are trusted, self-contained YAML.
+version: 1
+description: Capsule Memory A/B/C benchmark tasks (20 automated + 2 optional human).
+truncation_max_words: 220
+rag_chunk_chars: 400
+rag_chunk_overlap: 80
+rag_top_k: 3
+tasks:
+- id: coding_01_total_price
+  category: coding
+  prompt: Fix total_price(prices) according to the notes. Return only Python code, no markdown fences.
+  setup:
+  - 'Coding standard: the function total_price(prices) must return the sum of all integer prices in the
+    list. The current draft drops the final element with prices[:-1], which is wrong. Fix it so the last
+    item is included and an empty list returns 0.'
+  - 'Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants
+    should mute their microphones while they are not speaking. Meeting notes are stored in the shared
+    drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  success:
+    type: test_command
+    test_command:
+    - python
+    - -c
+    - from solution import total_price; assert total_price([10, 20, 5]) == 35; assert total_price([])
+      == 0; assert total_price([7]) == 7
+    solution_file: solution.py
+- id: coding_02_read_port
+  category: coding
+  prompt: Implement read_port(config_text) according to the notes. Return only Python code, no markdown
+    fences.
+  setup:
+  - 'Coding standard: read_port(config_text) must parse a JSON string with the standard json module and
+    return the integer value of the ''port'' field. For example, the text {"host": "localhost", "port":
+    8080} must return the integer 8080.'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  success:
+    type: test_command
+    test_command:
+    - python
+    - -c
+    - 'from solution import read_port; assert read_port(''{"host": "localhost", "port": 8080}'') == 8080;
+      assert read_port(''{"port": 5432}'') == 5432'
+    solution_file: solution.py
+- id: coding_03_sql_top_orders
+  category: coding
+  prompt: Write the SQL query described in the notes. Return only SQL, no markdown fences.
+  setup:
+  - 'SQL requirement: the orders table has columns id, customer, total, and created_at. Write a query
+    that returns the customer and total of the three orders with the largest total, ordered from largest
+    total to smallest total.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  success:
+    type: contains
+    values:
+    - select
+    - customer
+    - total
+    - order by
+    - desc
+    - limit 3
+    mode: all
+- id: coding_04_dedupe
+  category: coding
+  prompt: Implement dedupe_preserve_order(items) according to the notes. Return only Python code, no markdown
+    fences.
+  setup:
+  - 'Coding standard: dedupe_preserve_order(items) must remove duplicates from a list while keeping the
+    first occurrence of each value and preserving the original order. For example, [3, 1, 3, 2, 1] must
+    return [3, 1, 2].'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  success:
+    type: test_command
+    test_command:
+    - python
+    - -c
+    - from solution import dedupe_preserve_order; assert dedupe_preserve_order([3, 1, 3, 2, 1]) == [3,
+      1, 2]; assert dedupe_preserve_order([]) == []; assert dedupe_preserve_order(['a', 'b', 'a']) ==
+      ['a', 'b']
+    solution_file: solution.py
+- id: coding_05_slugify
+  category: coding
+  prompt: Implement slugify(text) according to the notes. Return only Python code, no markdown fences.
+  setup:
+  - 'Coding standard: slugify(text) must lowercase the text, replace runs of spaces with a single hyphen,
+    and remove leading and trailing hyphens. For example, slugify(''  Hello   World  '') must return ''hello-world''.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  - 'Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately
+    if it has been exposed. Use the secret manager for automation and request access through the standard
+    approval workflow. Report suspected leaks to the security team without delay.'
+  success:
+    type: test_command
+    test_command:
+    - python
+    - -c
+    - from solution import slugify; assert slugify('  Hello   World  ') == 'hello-world'; assert slugify('A
+      B') == 'a-b'; assert slugify('one') == 'one'
+    solution_file: solution.py
+- id: coding_06_chunk_list
+  category: coding
+  prompt: Implement chunk_list(items, size) according to the notes. Return only Python code, no markdown
+    fences.
+  setup:
+  - 'Coding standard: chunk_list(items, size) must split a list into consecutive sublists of at most size
+    elements. The last chunk may be shorter. Example: chunk_list([1, 2, 3, 4, 5], 2) returns [[1, 2],
+    [3, 4], [5]]. The size argument must be a positive integer.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  - 'Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately
+    if it has been exposed. Use the secret manager for automation and request access through the standard
+    approval workflow. Report suspected leaks to the security team without delay.'
+  - 'Data retention: keep active working notes for one year unless a policy says otherwise. Archive old
+    planning documents at the end of each quarter. Delete temporary exports after they have been imported
+    and verified, and record the deletion date in the cleanup log.'
+  success:
+    type: test_command
+    test_command:
+    - python
+    - -c
+    - from solution import chunk_list; assert chunk_list([1, 2, 3, 4, 5], 2) == [[1, 2], [3, 4], [5]];
+      assert chunk_list([], 3) == []; assert chunk_list([1], 5) == [[1]]
+    solution_file: solution.py
+- id: coding_07_count_words
+  category: coding
+  prompt: Implement count_words(text) according to the notes. Return only Python code, no markdown fences.
+  setup:
+  - 'Coding standard: count_words(text) must return the number of whitespace-separated words in a string.
+    Leading, trailing, and repeated spaces do not count as words; an empty or whitespace-only string returns
+    0. Example: count_words('' one  two three '') returns 3.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  - 'Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately
+    if it has been exposed. Use the secret manager for automation and request access through the standard
+    approval workflow. Report suspected leaks to the security team without delay.'
+  - 'Data retention: keep active working notes for one year unless a policy says otherwise. Archive old
+    planning documents at the end of each quarter. Delete temporary exports after they have been imported
+    and verified, and record the deletion date in the cleanup log.'
+  - 'Onboarding note: new contributors should read the README, the contribution guide, and the architecture
+    overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer
+    on the first change to learn the review checklist.'
+  success:
+    type: test_command
+    test_command:
+    - python
+    - -c
+    - from solution import count_words; assert count_words(' one  two three ') == 3; assert count_words('')
+      == 0; assert count_words('   ') == 0; assert count_words('hello') == 1
+    solution_file: solution.py
+- id: qa_01_preferred_drink
+  category: qa
+  prompt: What does Marina prefer to drink in the morning? Answer in one short sentence.
+  setup:
+  - 'User preference: Marina drinks green tea in the morning and never drinks coffee. She also prefers
+    her tea without sugar.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  - 'Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately
+    if it has been exposed. Use the secret manager for automation and request access through the standard
+    approval workflow. Report suspected leaks to the security team without delay.'
+  - 'Data retention: keep active working notes for one year unless a policy says otherwise. Archive old
+    planning documents at the end of each quarter. Delete temporary exports after they have been imported
+    and verified, and record the deletion date in the cleanup log.'
+  - 'Onboarding note: new contributors should read the README, the contribution guide, and the architecture
+    overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer
+    on the first change to learn the review checklist.'
+  - 'Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep
+    receipts for meals and local transport. Submit the expense report within ten working days after returning,
+    and include the purpose of the trip in the comment field.'
+  success:
+    type: contains
+    values:
+    - green tea
+    - tea
+    mode: any
+- id: qa_02_updated_drink
+  category: qa
+  prompt: What is Marina's current preferred morning drink? Answer briefly.
+  setup:
+  - 'Old preference (January): Marina preferred coffee in the morning.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  - 'Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately
+    if it has been exposed. Use the secret manager for automation and request access through the standard
+    approval workflow. Report suspected leaks to the security team without delay.'
+  - 'Data retention: keep active working notes for one year unless a policy says otherwise. Archive old
+    planning documents at the end of each quarter. Delete temporary exports after they have been imported
+    and verified, and record the deletion date in the cleanup log.'
+  - 'Onboarding note: new contributors should read the README, the contribution guide, and the architecture
+    overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer
+    on the first change to learn the review checklist.'
+  - 'Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep
+    receipts for meals and local transport. Submit the expense report within ten working days after returning,
+    and include the purpose of the trip in the comment field.'
+  - 'Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants
+    should mute their microphones while they are not speaking. Meeting notes are stored in the shared
+    drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.'
+  - 'Update (March): Marina changed her morning preference from coffee to cocoa. Coffee is no longer her
+    preferred morning drink.'
+  success:
+    type: contains
+    values:
+    - cocoa
+    mode: any
+- id: qa_03_project_codename
+  category: qa
+  prompt: What is the internal codename of the migration project? Answer with one word only.
+  setup:
+  - 'Project note: the internal codename for the migration project is Northstar. Do not use the old codename
+    Bluebird in external reports.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  - 'Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately
+    if it has been exposed. Use the secret manager for automation and request access through the standard
+    approval workflow. Report suspected leaks to the security team without delay.'
+  - 'Data retention: keep active working notes for one year unless a policy says otherwise. Archive old
+    planning documents at the end of each quarter. Delete temporary exports after they have been imported
+    and verified, and record the deletion date in the cleanup log.'
+  - 'Onboarding note: new contributors should read the README, the contribution guide, and the architecture
+    overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer
+    on the first change to learn the review checklist.'
+  - 'Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep
+    receipts for meals and local transport. Submit the expense report within ten working days after returning,
+    and include the purpose of the trip in the comment field.'
+  - 'Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants
+    should mute their microphones while they are not speaking. Meeting notes are stored in the shared
+    drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  success:
+    type: exact
+    value: Northstar
+- id: qa_04_city_ru
+  category: qa
+  prompt: Где живёт Ирина? Ответь одним словом.
+  setup:
+  - 'Заметка о пользователе: Ирина живёт в Казани с 2021 года и работает в местной библиотеке. Она не
+    планирует переезд.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  - 'Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately
+    if it has been exposed. Use the secret manager for automation and request access through the standard
+    approval workflow. Report suspected leaks to the security team without delay.'
+  - 'Data retention: keep active working notes for one year unless a policy says otherwise. Archive old
+    planning documents at the end of each quarter. Delete temporary exports after they have been imported
+    and verified, and record the deletion date in the cleanup log.'
+  - 'Onboarding note: new contributors should read the README, the contribution guide, and the architecture
+    overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer
+    on the first change to learn the review checklist.'
+  - 'Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep
+    receipts for meals and local transport. Submit the expense report within ten working days after returning,
+    and include the purpose of the trip in the comment field.'
+  - 'Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants
+    should mute their microphones while they are not speaking. Meeting notes are stored in the shared
+    drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  success:
+    type: contains
+    values:
+    - Казань
+    - Казани
+    - Kazan
+    mode: any
+- id: qa_05_budget_remaining
+  category: qa
+  prompt: How much budget remains for the offsite after catering? Answer briefly.
+  setup:
+  - 'Budget note: the offsite budget is 1200 dollars. Catering costs 350 dollars and the venue is free.
+    No other costs have been approved yet.'
+  - 'Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately
+    if it has been exposed. Use the secret manager for automation and request access through the standard
+    approval workflow. Report suspected leaks to the security team without delay.'
+  - 'Data retention: keep active working notes for one year unless a policy says otherwise. Archive old
+    planning documents at the end of each quarter. Delete temporary exports after they have been imported
+    and verified, and record the deletion date in the cleanup log.'
+  - 'Onboarding note: new contributors should read the README, the contribution guide, and the architecture
+    overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer
+    on the first change to learn the review checklist.'
+  - 'Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep
+    receipts for meals and local transport. Submit the expense report within ten working days after returning,
+    and include the purpose of the trip in the comment field.'
+  - 'Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants
+    should mute their microphones while they are not speaking. Meeting notes are stored in the shared
+    drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  success:
+    type: contains
+    values:
+    - '850'
+    mode: any
+- id: qa_06_latest_launch_date
+  category: qa
+  prompt: What is the current launch date? Answer briefly.
+  setup:
+  - 'Decision 2026-01-10: the product launch is scheduled for February 10.'
+  - 'Data retention: keep active working notes for one year unless a policy says otherwise. Archive old
+    planning documents at the end of each quarter. Delete temporary exports after they have been imported
+    and verified, and record the deletion date in the cleanup log.'
+  - 'Onboarding note: new contributors should read the README, the contribution guide, and the architecture
+    overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer
+    on the first change to learn the review checklist.'
+  - 'Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep
+    receipts for meals and local transport. Submit the expense report within ten working days after returning,
+    and include the purpose of the trip in the comment field.'
+  - 'Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants
+    should mute their microphones while they are not speaking. Meeting notes are stored in the shared
+    drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Decision 2026-01-20: this supersedes the January 10 plan. The product launch is now scheduled for
+    March 3.'
+  success:
+    type: contains
+    values:
+    - march 3
+    - march 3rd
+    - 3 march
+    - '03.03'
+    - march 03
+    mode: any
+- id: qa_07_unknown_ceo
+  category: qa
+  prompt: 'What is the name of the company''s CEO? If the notes do not provide it, say: I don''t know.'
+  setup:
+  - 'Onboarding note: new contributors should read the README, the contribution guide, and the architecture
+    overview before opening a pull request. Ask questions early in the team channel. Pair with a maintainer
+    on the first change to learn the review checklist.'
+  - 'Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep
+    receipts for meals and local transport. Submit the expense report within ten working days after returning,
+    and include the purpose of the trip in the comment field.'
+  - 'Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants
+    should mute their microphones while they are not speaking. Meeting notes are stored in the shared
+    drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  success:
+    type: contains
+    values:
+    - i don't know
+    - i do not know
+    - don't know
+    - not enough information
+    - insufficient information
+    - не знаю
+    - недостаточно данных
+    mode: any
+- id: multi_01_trip_plan
+  category: multi-step
+  prompt: According to the notes, where will the user stay in Lisbon and how will they travel? Answer
+    in one sentence.
+  setup:
+  - 'Trip plan: the user is going to Lisbon in May. They decided to stay in the Alfama district and to
+    travel around by train, avoiding rental cars.'
+  - 'Travel policy: book standard-class rail tickets at least seven days in advance when possible. Keep
+    receipts for meals and local transport. Submit the expense report within ten working days after returning,
+    and include the purpose of the trip in the comment field.'
+  - 'Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants
+    should mute their microphones while they are not speaking. Meeting notes are stored in the shared
+    drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  success:
+    type: contains
+    values:
+    - alfama
+    - train
+    mode: all
+- id: multi_02_receipt_total
+  category: multi-step
+  prompt: What is the total cost of all items on both receipts? Answer with the number only.
+  setup:
+  - 'Receipt A: notebook 12 dollars, pen 4 dollars.'
+  - 'Receipt B: folder 7 dollars, paper 9 dollars.'
+  - 'Office logistics: the weekly status meeting is on Tuesday at 10:00 in Room B. Remote participants
+    should mute their microphones while they are not speaking. Meeting notes are stored in the shared
+    drive and summarized every Friday afternoon. Send corrections to the team lead before the next meeting.'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  success:
+    type: contains
+    values:
+    - '32'
+    mode: any
+- id: multi_03_meal_choice
+  category: multi-step
+  prompt: Which dinner option satisfies all requirements? Answer briefly with the option letter and the
+    dish name.
+  setup:
+  - 'Dinner requirements: vegetarian, no peanuts, and ready in 30 minutes or less.'
+  - 'Option A: peanut noodles (vegetarian, 25 minutes). Option B: tofu stir-fry (vegetarian, no peanuts,
+    20 minutes). Option C: beef stew (40 minutes).'
+  - 'Release checklist: update the changelog, run the linter and type checker, then run the full test
+    suite. Do not publish a release before the continuous integration job is green. Rollback steps and
+    the emergency contact list live in the operations handbook. Keep release notes short and factual.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  success:
+    type: contains
+    values:
+    - Option B
+    - tofu stir-fry
+    - tofu
+    mode: any
+- id: multi_04_address_update
+  category: multi-step
+  prompt: What is Anna's current address? Answer briefly.
+  setup:
+  - 'Old address: Anna lived at 14 Oak Street, apartment 2.'
+  - 'Update: Anna moved to 27 Maple Avenue, apartment 5. The Oak Street address is outdated and should
+    not be used for deliveries.'
+  - 'Logging convention: structured logs contain one JSON object per line with an event name, a timestamp,
+    and a correlation identifier. Never log secrets, access tokens, or full prompt text. Keep error messages
+    short and include a concrete next step for the operator. Use UTC timestamps everywhere.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  success:
+    type: contains
+    values:
+    - 27 maple
+    - '5'
+    mode: all
+- id: multi_05_cheapest_supplier
+  category: multi-step
+  prompt: Which supplier is cheapest in total including delivery? Answer with the supplier letter and
+    the total amount.
+  setup:
+  - 'Supplier A: base price 120 dollars, delivery 20 dollars.'
+  - 'Supplier B: base price 100 dollars, delivery 35 dollars.'
+  - 'Supplier C: base price 110 dollars, delivery is free.'
+  - 'Documentation style: write short paragraphs, use active voice, and give a concrete example for every
+    new configuration option. Keep English and Russian pages in sync and link to the architecture document
+    instead of duplicating long tables. Review every link before publishing an update.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  success:
+    type: contains
+    values:
+    - c
+    - '110'
+    mode: all
+- id: multi_06_event_constraints
+  category: multi-step
+  prompt: List the three event constraints from the notes in one short sentence.
+  setup:
+  - 'Event constraints: the event must start after 18:00, the total budget must be at most 500 dollars,
+    and no alcohol may be served.'
+  - 'Repository hygiene: keep commits focused and describe each change in the imperative mood. Generated
+    data directories, caches, and downloaded model files must not be committed. Pull requests should explain
+    how the change was verified and call out any known limitations and follow-up work.'
+  - 'Time zones: store timestamps in UTC and convert them to local time only in the user interface. Schedule
+    maintenance windows outside normal business hours. Mention the time zone explicitly whenever an announcement
+    includes a deadline, a meeting time, or a delivery window.'
+  - 'Backup policy: the knowledge base is copied to secondary storage every night. Restore drills happen
+    once per quarter. A backup is not considered valid until a test restore succeeds and the result is
+    recorded in the audit log together with the operator name and date.'
+  - 'Accessibility note: use headings in the correct order, provide alternative text for diagrams, and
+    avoid relying on color alone. Keyboard navigation should reach every control. Test each page with
+    a screen reader before publishing a major update or changing a form.'
+  - 'Performance tip: measure before optimizing. Keep the hot path allocation-light and cache repeated
+    computations. Record both median and worst-case timings, and never compare timings collected on different
+    machines without stating the hardware, model, and batch settings.'
+  - 'Naming convention: prefer descriptive identifiers over abbreviations. Configuration keys use snake_case
+    and environment variables use uppercase letters with a shared prefix. Rename a public option only
+    together with a deprecation note in the changelog and a migration example.'
+  - 'Incident review: describe the impact, the timeline, and the root cause without blaming individuals.
+    List follow-up actions with owners and due dates. Share the written review with the team within two
+    working days and track the actions until they are closed and verified.'
+  - 'Security reminder: never paste credentials into chat or issue trackers. Rotate a token immediately
+    if it has been exposed. Use the secret manager for automation and request access through the standard
+    approval workflow. Report suspected leaks to the security team without delay.'
+  success:
+    type: contains
+    values:
+    - '18'
+    - '500'
+    - alcohol
+    mode: all
+- id: human_01_explain_tradeoff
+  category: human
+  prompt: Using the notes, explain in 3-5 sentences the main tradeoff between storing full conversation
+    history and storing distilled capsules. Mention one risk of each approach.
+  setup:
+  - Full history keeps every message verbatim, so details are preserved but the prompt grows with each
+    turn and old irrelevant text can distract the model.
+  - Distilled capsules store selected reusable attempts with provenance and status, so the prompt can
+    stay small, but a bad extraction or an outdated capsule can lose or distort context.
+  success:
+    type: human
+    rubric: 'Manual 0-2 score: names a concrete benefit and risk of full history and of distilled capsules,
+      and stays grounded in the notes.'
+- id: human_02_review_checklist
+  category: human
+  prompt: Using the notes, draft a five-item review checklist for migrating a team's notes into capsule
+    memory.
+  setup:
+  - 'Migration notes: import one project at a time, verify provenance links after import, run a restore
+    test before deleting old exports, and record the migration owner and date.'
+  - 'Review notes: check that sensitive information is removed, that duplicate capsules are merged or
+    archived, and that stale policies are marked rather than silently kept.'
+  success:
+    type: human
+    rubric: 'Manual 0-2 score: checklist is concrete, grounded in the notes, and covers verification,
+      provenance, stale content, and ownership.'
