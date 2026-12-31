@@ -231,6 +231,11 @@ def test_entry_validation_and_size_estimate(
         d_kv=4,
         dtype=KvCheckpointDtype.FLOAT16,
     )
+    checkpoint_bf16 = make_kv_checkpoint(
+        capsule_id=capsule_id, chunk_id=0, token_range=TokenRange(0, 3),
+        created_at=T0, n_layers=2, d_kv=4, dtype=KvCheckpointDtype("bfloat16"),
+    )
+    assert estimate_prefetched_size(kv_checkpoints=(checkpoint_bf16,)) == 2 * 3 * 4 * 2 + 256
     size32 = estimate_prefetched_size(kv_checkpoints=(checkpoint,))
     size16 = estimate_prefetched_size(kv_checkpoints=(checkpoint16,))
     assert size16 == 2 * 3 * 4 * 2 + 256

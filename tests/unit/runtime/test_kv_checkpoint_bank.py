@@ -194,7 +194,7 @@ def test_create_validation_errors(make_env) -> None:
     with pytest.raises(ValueError, match="d_kv"):
         env.bank.create(env.cid, 0, CHUNK0, d_kv=0)
     with pytest.raises(ValueError, match="dtype"):
-        env.bank.create(env.cid, 0, CHUNK0, dtype="bfloat16")  # type: ignore[arg-type]
+        env.bank.create(env.cid, 0, CHUNK0, dtype="uint8")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="dtype"):
         env.bank.create(env.cid, 0, CHUNK0, dtype="int8")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="non-empty"):
@@ -215,7 +215,7 @@ def test_constructor_validation_and_from_settings(make_env, tmp_path: Path) -> N
         {"default_n_heads": 0},
         {"default_d_kv": 0},
         {"default_n_layers": True},
-        {"default_dtype": "bfloat16"},
+        {"default_dtype": "uint8"},
         {"default_dtype": "int8"},
     ):
         with pytest.raises(ValueError):

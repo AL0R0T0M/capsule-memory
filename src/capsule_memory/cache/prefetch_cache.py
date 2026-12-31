@@ -31,6 +31,7 @@ DEFAULT_MAX_PREFETCH_BYTES = 256 * 1024 * 1024
 _KV_DTYPE_BYTES: dict[KvCheckpointDtype, int] = {
     KvCheckpointDtype.FLOAT32: 4,
     KvCheckpointDtype.FLOAT16: 2,
+    KvCheckpointDtype.BFLOAT16: 2,
 }
 
 
@@ -40,7 +41,8 @@ def estimate_prefetched_size(
     """Estimate the RAM footprint of a prefetched capsule or its KV checkpoints.
 
     Not exact on purpose: packed token bytes + metadata overhead for a capsule, matrix
-    bytes in the checkpoint's dtype (4 B float32 / 2 B float16) + metadata for checkpoints.
+    bytes in the checkpoint's dtype (4 B float32 / 2 B float16 or bfloat16) + metadata
+    for checkpoints.
     The same function is used for ``put`` and for ``stats`` accounting, so byte counters
     are always consistent with stored entries.
     """

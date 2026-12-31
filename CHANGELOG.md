@@ -15,6 +15,11 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
 ### Added
 
+- Opt-in `bfloat16` storage for ADPT and KVPT (#19): two-byte little-endian
+  values, direct binary64 round-to-nearest-even, finite overflow validation,
+  CLI/Settings selection, and matching KV prefetch size accounting. Existing
+  float32/float16 bytes and defaults, raw content hashes, and format version 1
+  are unchanged for those dtypes; no extra dependencies.
 - `benchmarks/` A/B/C harness (issue #22): 20 automated self-contained tasks (7 coding, 7 QA,
   6 multi-step) plus 2 optional human tasks; `benchmarks/run.py` CLI with
   `--config A|B|C`, `--tasks-file`, `--model`, `--out`, `--seed`; A=last-220-word

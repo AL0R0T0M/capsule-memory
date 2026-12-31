@@ -168,7 +168,7 @@ def test_generate_lora_matrices_validation() -> None:
         generate_lora_matrices(**_spec(alpha=-1.0))
     with pytest.raises(ValueError, match="d_model"):
         generate_lora_matrices(**_spec(d_model=0))
-    for bad_dtype in ("bfloat16", "int8", "float64", ""):
+    for bad_dtype in ("uint8", "int8", "float64", ""):
         with pytest.raises(ValueError, match="dtype"):
             generate_lora_matrices(**_spec(dtype=bad_dtype))
     with pytest.raises(ValueError, match="target_modules"):
@@ -297,7 +297,7 @@ def test_adapter_normalizes_inputs() -> None:
         ({"target_modules": ("q_proj", "q_proj")}, "duplicates"),
         ({"target_modules": (" ",)}, "target_modules"),
         ({"target_modules": "q_proj"}, "list or tuple"),
-        ({"dtype": "bfloat16"}, "dtype"),
+        ({"dtype": "uint8"}, "dtype"),
         ({"dtype": "int8"}, "dtype"),
         ({"dtype": "float64"}, "dtype"),
         ({"dtype": ""}, "dtype"),
@@ -426,7 +426,7 @@ def test_dtype_enum_values_and_pack_helpers() -> None:
     assert AdapterDtype("float16") is AdapterDtype.FLOAT16
     assert AdapterDtype.FLOAT32.value == "float32"
     assert AdapterDtype.FLOAT16.value == "float16"
-    for bad in ("bfloat16", "int8", "float64", ""):
+    for bad in ("uint8", "int8", "float64", ""):
         with pytest.raises(ValueError):
             AdapterDtype(bad)
     matrix = ((1.0, -2.5), (0.0, 3.25))
@@ -448,7 +448,7 @@ def test_dtype_enum_values_and_pack_helpers() -> None:
         unpack_matrix(raw, 2, 2, AdapterDtype.FLOAT16)  # 16 B, float16 expects 8 B
     with pytest.raises(ValueError, match="bytes"):
         unpack_matrix(raw16, 2, 2)  # 8 B, float32 expects 16 B
-    for bad in ("bfloat16", "int8", "float64", ""):
+    for bad in ("uint8", "int8", "float64", ""):
         with pytest.raises(ValueError, match="dtype"):
             pack_matrix(matrix, bad)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="dtype"):

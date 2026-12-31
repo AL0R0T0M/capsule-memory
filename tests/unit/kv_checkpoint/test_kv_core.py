@@ -121,7 +121,7 @@ def test_generate_fake_kv_layer_validation() -> None:
         generate_fake_kv_layer(CAPSULE_ID, 0, 0, (0, 4), D_KV)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="d_kv"):
         generate_fake_kv_layer(CAPSULE_ID, 0, 0, RANGE, 0)
-    for bad_dtype in ("bfloat16", "int8", "float64", ""):
+    for bad_dtype in ("uint8", "int8", "float64", ""):
         with pytest.raises(ValueError, match="dtype"):
             generate_fake_kv_layer(
                 CAPSULE_ID, 0, 0, RANGE, D_KV, dtype=bad_dtype  # type: ignore[arg-type]
@@ -228,7 +228,7 @@ def test_checkpoint_coerces_inputs_and_quantizes_to_float32() -> None:
         ({"n_layers": 0}, "n_layers"),
         ({"n_heads": 0}, "n_heads"),
         ({"d_kv": 0}, "d_kv"),
-        ({"dtype": "bfloat16"}, "dtype"),
+        ({"dtype": "uint8"}, "dtype"),
         ({"dtype": "int8"}, "dtype"),
         ({"dtype": "float64"}, "dtype"),
         ({"dtype": ""}, "dtype"),
@@ -263,7 +263,7 @@ def test_make_kv_checkpoint_validation() -> None:
         ({"n_layers": True}, "n_layers"),
         ({"n_heads": 0}, "n_heads"),
         ({"d_kv": 0}, "d_kv"),
-        ({"dtype": "bfloat16"}, "dtype"),
+        ({"dtype": "uint8"}, "dtype"),
         ({"dtype": "int8"}, "dtype"),
         ({"dtype": "float64"}, "dtype"),
         ({"dtype": ""}, "dtype"),
@@ -317,7 +317,7 @@ def test_dtype_and_pack_helpers() -> None:
     assert KvCheckpointDtype("float16") is KvCheckpointDtype.FLOAT16
     assert KvCheckpointDtype.FLOAT32.value == "float32"
     assert KvCheckpointDtype.FLOAT16.value == "float16"
-    for bad in ("bfloat16", "int8", "float64", ""):
+    for bad in ("uint8", "int8", "float64", ""):
         with pytest.raises(ValueError):
             KvCheckpointDtype(bad)
     matrix = ((1.0, -2.5, 0.25), (0.0, 3.25, -0.5))
@@ -343,7 +343,7 @@ def test_dtype_and_pack_helpers() -> None:
         unpack_layer(raw, 0, 3)
     with pytest.raises(ValueError, match="d_kv"):
         unpack_layer(raw, 2, 0)
-    for bad in ("bfloat16", "int8", "float64", ""):
+    for bad in ("uint8", "int8", "float64", ""):
         with pytest.raises(ValueError, match="dtype"):
             pack_layer(matrix, bad)  # type: ignore[arg-type]
         with pytest.raises(ValueError, match="dtype"):

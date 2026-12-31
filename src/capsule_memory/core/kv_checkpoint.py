@@ -2,21 +2,21 @@
 
 A KV checkpoint covers exactly one chunk of one capsule: for every layer ``0..n_layers-1``
 it stores a fake ``(n_tokens × d_kv)`` matrix (one row per token of the chunk) in ``dtype``
-— ``float32`` (LE, default) or ``float16`` (IEEE 754 binary16, LE via ``struct`` ``'e'``).
+— ``float32`` (LE, default), ``float16`` (IEEE 754 binary16, LE via ``struct`` ``'e'``), or
+``bfloat16`` (LE, directly rounded to nearest-even from Python floats).
 The *structure* (layers, heads, d_kv, token range tied to the chunk) is real so the binary
 format and the index linkage survive into a phase with a real model; the *values* are
 fake: SHAKE-256 from ``(capsule_id, chunk_id, layer_idx, token_range, d_kv)``, uniform in
 ``[-1/√d_kv, +1/√d_kv]`` quantized to the target dtype. The SHAKE seed does not depend on
-``dtype``, so float32 values stay byte-for-byte unchanged; float16 is the same stream
-rounded to binary16. Same inputs -> same matrices and hash.
+``dtype``, so float32 values stay byte-for-byte unchanged; float16 and bfloat16 are the
+same stream rounded to their respective types. Same inputs -> same matrices and hash.
 
 ``content_hash`` = SHA-256 over the canonical JSON
 ``(capsule_id, chunk_id, token_range, n_layers, n_heads, d_kv, dtype)`` plus the packed
 layers in the target dtype (raw bytes; verified before unpacking on read);
 ``checkpoint_id`` and ``created_at`` are not content and are excluded.
 
-TODO(Post-prototype): real KV prefill / real attention weights instead of hash-generated values;
-``bfloat16`` dtype besides float32/float16.
+TODO(Post-prototype): real KV prefill / real attention weights instead of hash-generated values.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import RFC_4122, UUID
 
+from capsule_memory.core._bfloat16 import pack_bfloat16, round_bfloat16, unpack_bfloat16
 from capsule_memory.core.capsule import uuid7
 from capsule_memory.core.chunk import TokenRange
 
@@ -50,11 +51,13 @@ class KvCheckpointDtype(StrEnum):
 
     FLOAT32 = "float32"
     FLOAT16 = "float16"
+    BFLOAT16 = "bfloat16"
 
 
 _DTYPE_ITEM_SIZE: dict[KvCheckpointDtype, int] = {
     KvCheckpointDtype.FLOAT32: 4,
     KvCheckpointDtype.FLOAT16: 2,
+    KvCheckpointDtype.BFLOAT16: 2,
 }
 _DTYPE_STRUCT: dict[KvCheckpointDtype, struct.Struct] = {
     KvCheckpointDtype.FLOAT32: _F32,
@@ -118,6 +121,8 @@ def _require_hash(value: object, field: str = "content_hash") -> str:
 
 def _to_dtype(value: float, dtype: KvCheckpointDtype) -> float:
     """Round a Python float to the nearest value of ``dtype`` (exact binary round-trip)."""
+    if dtype is KvCheckpointDtype.BFLOAT16:
+        return round_bfloat16(value)
     packer = _DTYPE_STRUCT[dtype]
     try:
         return float(packer.unpack(packer.pack(value))[0])
@@ -128,10 +133,12 @@ def _to_dtype(value: float, dtype: KvCheckpointDtype) -> float:
 
 
 def _pack_values(values: list[float], dtype: KvCheckpointDtype) -> bytes:
-    """Pack flat values as little-endian ``dtype`` bytes (float16 in bounded blocks)."""
+    """Pack flat values as little-endian ``dtype`` bytes (16-bit types in bounded blocks)."""
     count = len(values)
     if dtype is KvCheckpointDtype.FLOAT32:
         return struct.pack(f"<{count}f", *values)
+    if dtype is KvCheckpointDtype.BFLOAT16:
+        return pack_bfloat16(values)
     parts: list[bytes] = []
     for start in range(0, count, _F16_BLOCK_ELEMENTS):
         block = values[start : start + _F16_BLOCK_ELEMENTS]
@@ -143,9 +150,11 @@ def _pack_values(values: list[float], dtype: KvCheckpointDtype) -> bytes:
 
 
 def _unpack_values(raw: bytes, count: int, dtype: KvCheckpointDtype) -> list[float]:
-    """Unpack little-endian ``dtype`` bytes into flat floats (float16 in bounded blocks)."""
+    """Unpack little-endian ``dtype`` bytes into flat floats (16-bit types in bounded blocks)."""
     if dtype is KvCheckpointDtype.FLOAT32:
         return list(struct.unpack(f"<{count}f", raw))
+    if dtype is KvCheckpointDtype.BFLOAT16:
+        return unpack_bfloat16(raw)
     values: list[float] = []
     block_bytes = _F16_BLOCK_ELEMENTS * _DTYPE_ITEM_SIZE[KvCheckpointDtype.FLOAT16]
     for start in range(0, len(raw), block_bytes):
@@ -214,7 +223,7 @@ def _content_document(
 
 
 def pack_layer(matrix: LayerMatrix, dtype: KvCheckpointDtype = KvCheckpointDtype.FLOAT32) -> bytes:
-    """Pack a layer matrix row-major as little-endian float32/float16 bytes."""
+    """Pack a layer matrix row-major as little-endian float32/float16/bfloat16 bytes."""
     dtype = _require_dtype(dtype)
     flat = [value for row in matrix for value in row]
     return _pack_values(flat, dtype)
@@ -226,7 +235,7 @@ def unpack_layer(
     d_kv: int,
     dtype: KvCheckpointDtype = KvCheckpointDtype.FLOAT32,
 ) -> LayerMatrix:
-    """Unpack ``n_tokens × d_kv`` little-endian float32/float16 values into a layer."""
+    """Unpack ``n_tokens × d_kv`` little-endian float32/float16/bfloat16 values into a layer."""
     dtype = _require_dtype(dtype)
     n_tokens = _require_int(n_tokens, "n_tokens", minimum=1)
     d_kv = _require_int(d_kv, "d_kv", minimum=1)
@@ -330,7 +339,7 @@ def generate_fake_kv_layer(
     Values are SHAKE-256 derived uniform floats in ``[-1/√d_kv, +1/√d_kv]`` (quantized to
     ``dtype``), seeded by ``(capsule_id, chunk_id, layer_idx, token_range, d_kv)`` — the
     seed does not include ``dtype``, so float32 values stay byte-for-byte unchanged and
-    float16 is the same stream rounded to binary16.
+    float16 and bfloat16 are the same stream rounded to their respective types.
     TODO(Post-prototype): real KV prefill values instead of hash-generated matrices.
     """
     _require_uuid7(capsule_id, "capsule_id")

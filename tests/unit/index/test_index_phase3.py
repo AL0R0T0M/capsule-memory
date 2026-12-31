@@ -96,7 +96,7 @@ def test_adapter_float16_index_roundtrip_and_dtype_validation(
     assert by_name is not None and by_name.dtype == "float16"
     # store rejects unsupported dtype values defensively (no row is written)
     assert row is not None
-    bad = replace(row, adapter_id=uuid7(), name="bad-dtype", dtype="bfloat16")
+    bad = replace(row, adapter_id=uuid7(), name="bad-dtype", dtype="int8")
     with pytest.raises(ValueError, match="dtype"):
         repo.store.insert_adapter(bad)
     assert repo.get_adapter_by_name("bad-dtype") is None

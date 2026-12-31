@@ -10,11 +10,11 @@ Layout (little-endian)::
     CHUNK_TABLE   count:u32 + count × 24 B entry ``"<IQIII"``:
                   chunk_id u32 (0 = A, 1 = B) · data_offset u64 (absolute) ·
                   comp_len u32 · uncomp_len u32 · checksum u32 (CRC32 of the chunk frame)
-    A_FRAME       zstd(A: d_model × rank, float32/float16 LE row-major), separate frame
-    B_FRAME       zstd(B: rank × d_model, float32/float16 LE row-major), separate frame
+    A_FRAME       zstd(A: d_model × rank, float32/float16/bfloat16 LE row-major), separate frame
+    B_FRAME       zstd(B: rank × d_model, float32/float16/bfloat16 LE row-major), separate frame
 
 The element width comes from ``AdapterMeta.dtype`` (stored in META, version stays 1):
-``uncompressed_len`` is ``elements * 4`` for float32 and ``elements * 2`` for float16.
+``uncompressed_len`` is ``elements * 4`` for float32 and ``elements * 2`` for float16/bfloat16.
 Integrity is per section (CRC32 of each compressed frame); ``read_all`` additionally
 verifies ``content_hash`` against the raw decompressed frame bytes before unpacking.
 
@@ -502,7 +502,7 @@ class AdapterReader:
     def read_chunk(self, path: Path, chunk_id: int) -> bytes:
         """Read one chunk: returns its *uncompressed* raw matrix bytes in META's dtype.
 
-        Float32 LE or float16 LE row-major, depending on ``AdapterMeta.dtype`` (the chunk
+        Float32, float16 or bfloat16 LE row-major, depending on ``AdapterMeta.dtype`` (the chunk
         table's ``uncompressed_len`` reflects the width). Only the header, the chunk table
         and the requested chunk frame are read; META and the other chunk frame are never
         read or decompressed.

@@ -66,7 +66,7 @@ def create(
     dtype: AdapterDtype | None = typer.Option(
         None,
         "--dtype",
-        help="Element type of adapter matrices: float32 or float16 (default from settings).",
+        help="Element type of adapter matrices: float32, float16 or bfloat16 (Settings default).",
     ),
     data_dir: Path | None = data_dir_option(),
 ) -> None:

@@ -190,10 +190,12 @@ def test_kv_help() -> None:
     assert "chunk" in create_help.lower() and "--data-dir" in create_help
     assert "capsule" in create_help.lower()
     assert "--dtype" in create_help
-    assert "float16" in create_help and "float32" in create_help
+    assert all(dtype in create_help for dtype in ("float16", "float32", "bfloat16"))
 
 
-def test_kv_create_dtype_flag_float16_invalid_and_env(
+@pytest.mark.parametrize("dtype_name", ["float16", "bfloat16"])
+def test_kv_create_dtype_flag_compact_dtype_invalid_and_env(
+    dtype_name: str,
     prepared: tuple[Path, Capsule], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     data_dir, capsule = prepared
@@ -201,32 +203,32 @@ def test_kv_create_dtype_flag_float16_invalid_and_env(
     data_arg = str(data_dir)
 
     created = _run(
-        "kv", "create", str(cid), "0", "--dtype", "float16", "--data-dir", data_arg
+        "kv", "create", str(cid), "0", "--dtype", dtype_name, "--data-dir", data_arg
     )
     assert created.exit_code == 0, _out(created)
     created_out = _out(created)
-    assert "dtype=float16" in created_out
+    assert f"dtype={dtype_name}" in created_out
     path0 = data_dir / "kv" / f"{cid}.0.kvpt"
     assert path0.exists()
     shown = _run("kv", "show", str(cid), "0", "--data-dir", data_arg)
     assert shown.exit_code == 0, _out(shown)
     shown_out = _out(shown)
-    assert "dtype=float16" in shown_out
-    # 3 tokens * d_kv=64 * 2 bytes (float16) = 384 B per layer
+    assert f"dtype={dtype_name}" in shown_out
+    # 3 tokens * d_kv=64 * 2 bytes (compact dtype) = 384 B per layer
     assert shown_out.count("uncomp_len=384") == 2
 
     invalid = _run(
-        "kv", "create", str(cid), "1", "--dtype", "bfloat16", "--data-dir", data_arg
+        "kv", "create", str(cid), "1", "--dtype", "int8", "--data-dir", data_arg
     )
     assert invalid.exit_code == 2
     invalid_out = _out(invalid)
-    assert "bfloat16" in invalid_out or "invalid value" in invalid_out.lower()
+    assert "int8" in invalid_out or "invalid value" in invalid_out.lower()
     assert not (data_dir / "kv" / f"{cid}.1.kvpt").exists()
 
-    monkeypatch.setenv("CAPSULE_MEMORY_KV_DTYPE", "float16")
+    monkeypatch.setenv("CAPSULE_MEMORY_KV_DTYPE", dtype_name)
     from_env = _run("kv", "create", str(cid), "1", "--data-dir", data_arg)
     assert from_env.exit_code == 0, _out(from_env)
-    assert "dtype=float16" in _out(from_env)
+    assert f"dtype={dtype_name}" in _out(from_env)
     assert (data_dir / "kv" / f"{cid}.1.kvpt").exists()
 
 

@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Опциональный `bfloat16` для ADPT и KVPT (#19): двухбайтовые little-endian
+  значения, прямое округление binary64 к ближайшему с выбором чётного,
+  проверка переполнения, выбор через CLI/Settings и соответствующий учёт
+  размера в KV prefetch. Байты float32/float16, дефолты, хеши сырых данных
+  для прежних типов и версия форматов 1 не меняются; новых зависимостей нет.
 - Harness `benchmarks/` A/B/C (issue #22): 20 автоматических самодостаточных задач
   (7 coding, 7 QA, 6 multi-step) + 2 опциональные human-задачи; CLI `benchmarks/run.py` с
   `--config A|B|C`, `--tasks-file`, `--model`, `--out`, `--seed`; A — усечение до последних
