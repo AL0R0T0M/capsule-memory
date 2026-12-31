@@ -9,7 +9,7 @@ v1.0.0 (прототип закрыт).
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.77%](https://img.shields.io/badge/coverage-96.77%25-brightgreen.svg)](#статус-прототип-закрыт)
+[![Coverage: 96.78%](https://img.shields.io/badge/coverage-96.78%25-brightgreen.svg)](#статус-прототип-закрыт)
 
 > Референсный прототип капсульной памяти для LLM: бинарные капсулы на диске, графовый
 > индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
@@ -295,15 +295,23 @@ Capsule Memory — **закрытый референсный прототип** 
 * **Пост-прототип 0.11.0** — opt-in генерация ответов реальной локальной LLM через
   Ollama (`LLMBackend`, `llm_backend="ollama"`, CLI `llm status`/`generate`; дефолт —
   детерминированный `FakeLLMBackend`; issue #5).
-* **1142 тестов passed, 1 skipped, 9 slow-тестов deselected** в базовом CI (опциональные
+* **1149 тестов passed, 1 skipped, 10 slow-тестов deselected** в базовом CI (опциональные
   extras и модели Ollama не требуются; медленные real-model тесты запускаются через
   `uv run pytest -m slow`; Ollama-тесты пропускаются, если сервер/модель недоступны).
-* **Покрытие 96.77%** (branch coverage; порог — 80%).
-* **61 исходный файл под `mypy --strict`**, плюс `ruff check src tests scripts`.
+* **Покрытие 96.78%** (branch coverage; порог — 80%).
+* **61 исходный файл под `mypy --strict`**, плюс `ruff check src tests scripts benchmarks`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
 * **Версия 1.0.0**; история семантического версионирования — в
   [CHANGELOG.ru.md](CHANGELOG.ru.md).
+
+## Бенчмарк
+
+Воспроизводимый A/B/C-harness (`benchmarks/`, issue #22) сравнивает усечение (A), RAG (B)
+и Capsule Memory (C) на 20 самодостаточных задачах coding/QA/multi-step с одной локальной
+моделью. Первый прогон на 1.5B показал, что retrieval лучше усечения, но Capsule Memory
+не обошла RAG (B 20/20, C 19/20); методология, сырые числа, ограничения и честный
+отрицательный результат — в [docs/BENCHMARK.ru.md](docs/BENCHMARK.ru.md).
 
 ## Что НЕ сделано (честно)
 
@@ -351,9 +359,10 @@ Capsule Memory — **закрытый референсный прототип** 
 ## Структура репозитория
 
 ```text
+benchmarks/              run.py (A/B/C harness), tasks/tasks.yaml; results/ в .gitignore
 config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
-docs/                    ARCHITECTURE.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
-                         PUBLISHING.md
+docs/                    ARCHITECTURE.md / .ru.md, BENCHMARK.md / .ru.md, DETAILED.md,
+                         PHASES.md / .ru.md, PUBLISHING.md, RELEASE_NOTES_1.0.0.md
 examples/                quickstart.py, README.md / README.ru.md
 scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py,
                          check_multilingual_fastembed.py
@@ -387,7 +396,7 @@ make all                                    # lint + typecheck + tests (если
 Базовые команды:
 
 ```bash
-uv run ruff check src tests scripts
+uv run ruff check src tests scripts benchmarks
 uv run mypy --strict src
 uv run pytest -q --cov=capsule_memory --cov-fail-under=80
 ```
@@ -428,9 +437,10 @@ prefill/внимание и обучение LoRA — явные `TODO(Post-prot
 исключаются из ANN до `embedding rebuild`, который заполняет имя новой модели. Строки после
 миграции с <= 0.7.0 имеют `embedding_model = NULL` и тоже требуют rebuild.
 
-**Где точные цифры?** Текущий релиз v1.0.0: 1142 passed, 1 skipped, 9 slow-тестов
-deselected, покрытие 96.77% (branch coverage), `mypy --strict` на 61 исходном файле.
-Исторические метрики Фазы 5 (895 tests / 96.78%) и Фазы 6 (955 tests / 96.66%)
+**Где точные цифры?** Текущий main (v1.0.0 + benchmark harness): 1149 passed, 1 skipped,
+10 slow-тестов deselected, покрытие 96.78% (branch coverage), `mypy --strict` на 61
+исходном файле. Релиз v1.0.0 проверялся на 1142 passed / 96.77%. Исторические метрики
+Фазы 5 (895 tests / 96.78%) и Фазы 6 (955 tests / 96.66%)
 сохранены; итоги ранних фаз описаны качественно в [docs/PHASES.ru.md](docs/PHASES.ru.md).
 
 **Как внести вклад?** См. [CONTRIBUTING.ru.md](CONTRIBUTING.ru.md); good first issues

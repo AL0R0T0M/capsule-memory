@@ -11,6 +11,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 `2026-12-31`). Более ранние фазы 0.1.0–0.5.0 помечены `TBD`, так как исторические даты
 не сохранились.
 
+## [Unreleased]
+
+### Added
+
+- Harness `benchmarks/` A/B/C (issue #22): 20 автоматических самодостаточных задач
+  (7 coding, 7 QA, 6 multi-step) + 2 опциональные human-задачи; CLI `benchmarks/run.py` с
+  `--config A|B|C`, `--tasks-file`, `--model`, `--out`, `--seed`; A — усечение до последних
+  220 слов, B — fastembed chunk RAG (400/80 символов, top-3), C — Capsule Memory
+  `TurnExecutor` с fastembed-текстовым retrieval и генерацией через Ollama; mock-тесты
+  harness в обычном CI и slow smoke-тест с реальной моделью; `benchmarks/results/` в
+  `.gitignore`.
+- `docs/BENCHMARK.md` / `docs/BENCHMARK.ru.md` с методологией, результатами на 1.5B,
+  ограничениями и сырым артефактом `docs/BENCHMARK_RESULTS_1.5B.json`. Первый прогон на 20
+  задачах не показал прироста C над B (B 20/20, C 19/20) — это отражено честно.
+- `pyproject.toml`: `pythonpath = ["."]` для pytest, чтобы пакет `benchmarks` был доступен
+  в CI; lint в CI теперь включает `benchmarks`.
+
+### Changed
+
+- README EN/RU ссылаются на бенчмарк; таблица `TODO(Post-prototype)` больше не содержит
+  реализованный пункт benchmark; таблица good-first-issues в CONTRIBUTING убирает #22 после
+  его закрытия PR бенчмарка; актуальная команда lint включает `benchmarks`.
+
 ## [1.0.0] - 2026-12-31
 
 **Прототип закрыт.** Capsule Memory v1.0.0 — финальный релиз референсного прототипа:

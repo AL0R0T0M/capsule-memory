@@ -21,3 +21,6 @@ embedding-rebuild-demo/
 *.db-shm
 
 .hypothesis/
+
+# Benchmark raw outputs (not committed)
+benchmarks/results/

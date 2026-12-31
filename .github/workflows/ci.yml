@@ -25,7 +25,7 @@ jobs:
         run: uv sync
 
       - name: Lint
-        run: uv run ruff check src tests scripts
+        run: uv run ruff check src tests scripts benchmarks
 
       - name: Type check
         run: uv run mypy --strict src
