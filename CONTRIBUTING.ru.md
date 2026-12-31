@@ -64,6 +64,7 @@ uv run pytest -m slow
 | [#19](https://github.com/AL0R0T0M/capsule-memory/issues/19) — добавить `bfloat16` для ADPT/KVPT | `enhancement`, `good first issue` | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*`, `cli/*` | Small–Medium | `bfloat16` работает end-to-end для обоих форматов; байты float32/float16 не меняются; тесты + доки |
 | [#20](https://github.com/AL0R0T0M/capsule-memory/issues/20) — опциональный `llama_cpp` LLM-бэкенд | `enhancement`, `help wanted` | `core/llm.py`, `runtime/llm*.py`, `config.py`, опциональный extra | Medium–Hard | opt-in бэкенд за опциональным extra; интеграция с `LLMBackend`/`TurnExecutor`; fake-дефолт не меняется; mock + slow-тесты |
 | [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — выделить standalone core-библиотеку | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | core-пакет с минимальными зависимостями и документированным API, обратно совместимые импорты `capsule_memory`, тесты границ импорта |
+| [#25](https://github.com/AL0R0T0M/capsule-memory/issues/25) — Benchmark 2: различающие возможности | `research`, `benchmark`, `help wanted` | `benchmarks/`, `docs/BENCHMARK2*.md` (или раздел в `docs/BENCHMARK*.md`) | Medium–Hard | проверяемые сценарии provenance/GC/NSI/outcome reuse/multi-session, mock-тесты в CI, честные docs/результаты и ограничения |
 
 Research/hard-пункты (#13–#18) перечислены в таблице `TODO(Post-prototype)` и не являются
 good first issues.

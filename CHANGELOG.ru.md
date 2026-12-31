@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - README EN/RU ссылаются на бенчмарк; таблица `TODO(Post-prototype)` больше не содержит
   реализованный пункт benchmark; таблица good-first-issues в CONTRIBUTING убирает #22 после
   его закрытия PR бенчмарка; актуальная команда lint включает `benchmarks`.
+- Docs: уточнены границы Benchmark 1 («Что этот бенчмарк не измеряет») и добавлена
+  ссылка на follow-up #25 (Benchmark 2: различающие возможности); обновлены
+  CONTRIBUTING/ARCHITECTURE.
 
 ## [1.0.0] - 2026-12-31
 

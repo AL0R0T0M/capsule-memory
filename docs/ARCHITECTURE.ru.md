@@ -125,7 +125,10 @@ real-backend. Прототип остаётся закрытым.
 (B) и Capsule Memory (C) на 20 автоматических самодостаточных задачах (+ 2 опциональные
 human-задачи); методология, результаты, сырой артефакт и ограничения — в
 `docs/BENCHMARK.md` / `docs/BENCHMARK.ru.md`. Первый прогон на 1.5B не показал прироста C
-над B (B 20/20, C 19/20); прототип остаётся закрытым.
+над B (B 20/20, C 19/20). Benchmark 1 покрывает только качество retrieval; его границы и
+то, что он не измеряет, перечислены в `docs/BENCHMARK.ru.md` («Что этот бенчмарк не
+измеряет»), а follow-up для provenance/GC/НСИ/outcome reuse/multi-session —
+[issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25). Прототип остаётся закрытым.
 
 ## Диаграмма слоёв
 
@@ -1803,6 +1806,7 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 | Мульти-сигнальный outcome с provenance и temporal validity ([#17](https://github.com/AL0R0T0M/capsule-memory/issues/17)) | Один `Outcome` из одного сигнала не хранит provenance/confidence по сигналам (`task_success`, `answer_quality`, `evidence_quality`, `reproducibility`, `confidence`) и `last_verified_at` / `valid_until`; устаревшие факты выглядят свежими | `runtime/outcome.py`, `runtime/outcome_detector.py`, `core/capsule.py`, `core/status.py`, `format/codec.py`, `index/schema.sql` |
 | Граница доверия: provenance ≠ trust ([#18](https://github.com/AL0R0T0M/capsule-memory/issues/18)) | Provenance говорит, откуда пришёл контент, но не что ему безопасно следовать; недоверенная память может нести prompt injection, устаревшие инструкции или контент другого агента; меток доверия и политики фильтрации пока нет | `core/capsule.py`, `runtime/router.py`, `runtime/executor.py`, `runtime/prefetch.py`, новый модуль trust-политики/аудита |
 | Выделение standalone core-библиотеки ([#21](https://github.com/AL0R0T0M/capsule-memory/issues/21)) | Капсулы/формат/граф/НСИ/GC сейчас поставляются внутри полного пакета с runtime/CLI/опциональными эмбеддингами; выделение — упаковочная работа для переиспользования вне прототипа | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` |
+| Benchmark 2: различающие возможности ([#25](https://github.com/AL0R0T0M/capsule-memory/issues/25)) | Benchmark 1 измеряет только качество retrieval; provenance/GC/lifecycle/НСИ/outcome reuse/multi-session (то, что отличает капсулы от чанкового RAG) не проверялись | `benchmarks/`, `docs/BENCHMARK2*.md` (или отдельный раздел в `docs/BENCHMARK*.md`) |
 
 Примечания: `hnswlib` — optional extra (нет wheel для Windows/cp312), дефолт `faiss-cpu`,
 всегда доступен `BruteForceIndex`, авто-фоллбэк `hnswlib → faiss → brute` (`index/ann.py`).

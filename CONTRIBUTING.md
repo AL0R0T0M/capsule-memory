@@ -63,6 +63,7 @@ issue before starting a large PR.
 | [#19](https://github.com/AL0R0T0M/capsule-memory/issues/19) — add `bfloat16` support for ADPT/KVPT | `enhancement`, `good first issue` | `core/adapter.py`, `core/kv_checkpoint.py`, `format/*`, `cli/*` | Small–Medium | `bfloat16` works end-to-end for both formats; float32/float16 bytes stay unchanged; tests + docs updated |
 | [#20](https://github.com/AL0R0T0M/capsule-memory/issues/20) — optional `llama_cpp` LLM backend | `enhancement`, `help wanted` | `core/llm.py`, `runtime/llm*.py`, `config.py`, optional extra | Medium–Hard | opt-in backend behind an optional extra; `LLMBackend`/`TurnExecutor` integration; fake default unchanged; mock + slow tests |
 | [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — extract standalone core library | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | minimal-dependency core package with documented API, backward-compatible `capsule_memory` imports and import-boundary tests |
+| [#25](https://github.com/AL0R0T0M/capsule-memory/issues/25) — Benchmark 2: differentiating features | `research`, `benchmark`, `help wanted` | `benchmarks/`, `docs/BENCHMARK2*.md` (or a section in `docs/BENCHMARK*.md`) | Medium–Hard | verifiable provenance/GC/NSI/outcome-reuse/multi-session scenarios, mock CI tests, honest docs/results and limitations |
 
 Research/hard items (#13–#18) are tracked in the `TODO(Post-prototype)` table and are not
 good first issues.

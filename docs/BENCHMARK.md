@@ -154,6 +154,31 @@ at this scale.
 - **Two optional human tasks are not in the metrics.** They are included in the task file
   for manual review only.
 
+## What this benchmark does not measure
+
+**Benchmark 1 measures retrieval quality, not the differentiating features of Capsule
+Memory.** It compares A (truncation), B (RAG) and C (Capsule Memory) on 20 single-hop tasks.
+Retrieval beats truncation (A 5/20), but no C-over-B quality gain was measured (B 20/20,
+C 19/20). This does not mean the capsule architecture has no advantage; it means this
+benchmark does not test what distinguishes C from B.
+
+Not measured here:
+
+- **Provenance / dangling / cascade** — B depending on A, archiving/deleting A and detecting
+  the dangling dependency or applying `delete_capsule` cascades.
+- **GC / lifecycle / TTL / archive** — memory growth before/after GC, recall after GC,
+  `archive_transitive` and stale/archived exclusion.
+- **NSI** — merge/rename/split of groups and resolving old capsules to the current name.
+- **Outcome reuse** — repeated tasks reusing `confirmed`/`inferred` capsules.
+- **Multi-session memory** — accumulation and recall across 3–5 sessions.
+- **Prefetch / `attention_ema` / KVPT** — fake or proxy mechanisms in the prototype.
+
+Follow-up: [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) — Benchmark 2: differentiating features (provenance, GC,
+NSI, outcome reuse, multi-session). Until it is run, we cannot claim that Capsule Memory is
+better or faster than RAG; we can only claim that retrieval beats truncation on Benchmark 1.
+“No C-over-B gain was measured” does not mean “there is no gain” — it means Benchmark 1 does
+not check the features that distinguish C from B.
+
 ## Reproduce
 
 Prerequisites: Ollama with `qwen2.5:1.5b-instruct` pulled, and `uv sync --extra fastembed`.
