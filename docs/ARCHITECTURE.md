@@ -126,7 +126,10 @@ Post-prototype benchmark (issue #22): `benchmarks/run.py` compares truncation (A
 and Capsule Memory (C) on 20 automated self-contained tasks (plus 2 optional human
 tasks); methodology, results, raw artifact and limitations are in `docs/BENCHMARK.md` /
 `docs/BENCHMARK.ru.md`. The initial 1.5B run found no C-over-B quality gain (B 20/20,
-C 19/20); the prototype remains closed.
+C 19/20). Benchmark 1 covers retrieval quality only; its scope and the features it does
+not measure are listed in `docs/BENCHMARK.md` (“What this benchmark does not measure”),
+and the follow-up for provenance/GC/NSI/outcome reuse/multi-session is
+[issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25). The prototype remains closed.
 
 ## Layer diagram
 
@@ -1794,6 +1797,7 @@ with the justifications below remain.
 | Multi-signal outcome with provenance and temporal validity ([#17](https://github.com/AL0R0T0M/capsule-memory/issues/17)) | One `Outcome` enum from one signal does not record per-signal provenance/confidence (`task_success`, `answer_quality`, `evidence_quality`, `reproducibility`, `confidence`) or `last_verified_at` / `valid_until`; stale facts can look fresh | `runtime/outcome.py`, `runtime/outcome_detector.py`, `core/capsule.py`, `core/status.py`, `format/codec.py`, `index/schema.sql` |
 | Trust boundary: provenance is not trust ([#18](https://github.com/AL0R0T0M/capsule-memory/issues/18)) | Provenance says where content came from, not that it is safe to follow; untrusted memory can carry prompt injection, stale instructions or cross-agent content; there is no trust label/filtering policy yet | `core/capsule.py`, `runtime/router.py`, `runtime/executor.py`, `runtime/prefetch.py`, new trust policy/audit module |
 | Standalone core library extraction ([#21](https://github.com/AL0R0T0M/capsule-memory/issues/21)) | Capsules/format/graph/NSI/GC currently ship inside the full runtime/CLI/optional-embedding package; extraction is packaging/reuse work beyond the prototype | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` |
+| Benchmark 2: differentiating features ([#25](https://github.com/AL0R0T0M/capsule-memory/issues/25)) | Benchmark 1 measures retrieval quality only; provenance/GC/lifecycle/NSI/outcome reuse/multi-session (the features that distinguish capsules from chunk RAG) were not tested | `benchmarks/`, `docs/BENCHMARK2*.md` (or a separated section in `docs/BENCHMARK*.md`) |
 
 Notes: `hnswlib` is an optional extra (no wheel for Windows/cp312), default is `faiss-cpu`,
 `BruteForceIndex` is always available, auto-fallback `hnswlib → faiss → brute` (`index/ann.py`).

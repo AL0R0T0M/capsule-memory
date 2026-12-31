@@ -156,6 +156,31 @@ retrieval релевантных частей помогают маленько�
 - **Две опциональные human-задачи не входят в метрики.** Они лежат в файле задач только для
   ручной оценки.
 
+## Что этот бенчмарк не измеряет
+
+**Benchmark 1 измеряет качество retrieval, а не различающие возможности Capsule Memory.**
+Он сравнивает A (усечение), B (RAG) и C (Capsule Memory) на 20 одноходовых задачах.
+Retrieval лучше усечения (A 5/20), но прирост качества C над B не измерен (B 20/20,
+C 19/20). Это не значит, что у капсульной архитектуры нет преимущества; это значит, что
+данный бенчмарк не проверяет то, чем C отличается от B.
+
+Здесь не измеряются:
+
+- **Provenance / dangling / cascade** — зависимость B от A, архивация/удаление A и
+  обнаружение висячей зависимости или применение каскадов `delete_capsule`.
+- **GC / lifecycle / TTL / archive** — рост памяти до/после GC, recall после GC,
+  `archive_transitive` и исключение stale/archived капсул.
+- **NSI** — merge/rename/split групп и резолв старых капсул в актуальное имя.
+- **Outcome reuse** — повторные задачи с переиспользованием `confirmed`/`inferred` капсул.
+- **Multi-session память** — накопление и recall через 3–5 сессий.
+- **Prefetch / `attention_ema` / KVPT** — fake- или прокси-механизмы прототипа.
+
+Follow-up: [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) — Benchmark 2: differentiating features (provenance, GC,
+NSI, outcome reuse, multi-session). Пока он не выполнен, нельзя утверждать, что Capsule
+Memory лучше или быстрее RAG; можно утверждать только, что retrieval лучше усечения на
+Benchmark 1. «Прирост C над B не измерен» не значит «его нет» — это значит, что Benchmark 1
+не проверяет то, чем C отличается от B.
+
 ## Воспроизведение
 
 Нужны Ollama с загруженной `qwen2.5:1.5b-instruct` и `uv sync --extra fastembed`.

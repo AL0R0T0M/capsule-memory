@@ -32,6 +32,9 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 - README EN/RU link the benchmark; the `TODO(Post-prototype)` table drops the implemented
   benchmark row; CONTRIBUTING good-first-issues table drops #22 after it is closed by the
   benchmark PR; current baseline lint command includes `benchmarks`.
+- Docs: clarify Benchmark 1 scope ("What this benchmark does not measure") and link
+  follow-up #25 (Benchmark 2: differentiating features); CONTRIBUTING/ARCHITECTURE
+  updated.
 
 ## [1.0.0] - 2026-12-31
 
