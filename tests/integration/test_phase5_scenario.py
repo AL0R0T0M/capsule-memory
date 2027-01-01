@@ -297,7 +297,8 @@ def test_phase5_end_to_end_scenario(
             archived_row = repo.get_capsule(archived_dep.capsule_id)
             assert archived_row is not None
             assert archived_row.content_status is ContentStatus.ARCHIVED
-            # transitive dependents are not followed (TODO(Post-prototype): transitive cascade)
+            # direct-only cascade: transitive dependents are not followed (Phase 6 adds
+            # archive_transitive/strict)
             grandchild_row = repo.get_capsule(grandchild.capsule_id)
             assert grandchild_row is not None
             assert grandchild_row.content_status is ContentStatus.ACTIVE

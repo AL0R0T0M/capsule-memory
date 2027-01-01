@@ -342,10 +342,13 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 Capsule Memory — **закрытый референсный прототип** (feature-релиз v1.1.0 поверх v1.0.0),
 а не production-развёртывание.
 
-* **v1.1.0** — opt-in outcome-aware routing (#28), opt-in предупреждения
-  provenance/NSI/dangling в real-LLM-контексте (#29) и усиленный перепрогон Benchmark 2
-  (21 системная проверка; 60 multi-session + 12 outcome-reuse + 12 provenance/NSI
-  LLM-задач; 3 повтора; ablations; парные cluster bootstrap CI).
+* **v1.1.0** — opt-in outcome-aware routing (#28): `Settings.outcome_aware_routing`
+  (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`, дефолт `False`); opt-in предупреждения
+  provenance/NSI/dangling в real-LLM-контексте (#29):
+  `Settings.include_provenance_in_context` (env
+  `CAPSULE_MEMORY_INCLUDE_PROVENANCE_IN_CONTEXT`, дефолт `False`); и усиленный перепрогон
+  Benchmark 2 (21 системная проверка; 60 multi-session + 12 outcome-reuse + 12
+  provenance/NSI LLM-задач; 3 повтора; ablations; парные cluster bootstrap CI).
 * **v1.0.0** — релиз, закрывающий референсный прототип: включены все шесть фаз и
   пост-прототипные пункты от 0.7.0 до 0.11.0; все issues прототипа закрыты.
 * **6 фаз** — формат капсул/индекс/кэш, НСИ/GC/provenance, банк LoRA/агенты,

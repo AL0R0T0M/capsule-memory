@@ -63,6 +63,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   README/CONTRIBUTING (EN/RU) описывают копирование `.env.example` в `.env` для локальных
   ключей, например `OPENCODE_API_KEY`.
 
+### Changed
+
+- Свежесть документации для v1.1.0: `docs/PUBLISHING.md` (метаданные/About `v1.1.0`,
+  1244 тестов / 96,91% / 64 файла, 4 LLM-бэкенда, Benchmark 2 1.5B/7B/OpenCode Go,
+  честные оговорки), описание About на GitHub; открытый issue #33 (`llm_seed`) добавлен
+  в таблицу `TODO(Post-prototype)` ARCHITECTURE и в CONTRIBUTING (метка `help wanted`);
+  README EN/RU называют `outcome_aware_routing` и `include_provenance_in_context`;
+  обновлены docstring/help, описание маркера `slow` и устаревшие комментарии Phase 5/
+  embedding. Поведение кода не меняется; версия остаётся `1.1.0`.
+
 ## [1.1.0] - 2027-01-01
 
 ### Added

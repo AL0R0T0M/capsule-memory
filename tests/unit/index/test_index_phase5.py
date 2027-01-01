@@ -983,7 +983,8 @@ def test_delete_capsule_cascade_archive_archives_direct_dependents(
     assert archived_after is not None
     assert archived_after.content_status is ContentStatus.ARCHIVED
     assert archived_after.updated_at == T1
-    # transitive dependents are not followed (TODO(Post-prototype): transitive cascade)
+    # direct-only cascade: transitive dependents are not followed (Phase 6 adds
+    # archive_transitive/strict)
     child_row = repo.get_capsule(grandchild.capsule_id)
     assert child_row is not None and child_row.content_status is ContentStatus.ACTIVE
     # ... its PROVENANCE edge to the now archived dependent became dangling on the fly

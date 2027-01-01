@@ -30,7 +30,8 @@ Consequences of the hash mock (document honestly, do not mistake for semantics):
 * the block-wise SHA-256 tokenizer produces identical tokens only for identical text (or
   copies carried through provenance), so in practice hash cosine scores are ~1.0 or ~0.
 
-TODO(Post-prototype): real LLM tokenizer/encoder (and a real multilingual embedding model).
+TODO(Post-prototype): real LLM tokenizer/encoder for chunks (text embeddings already
+support the optional fastembed backend, including multilingual RU + EN models).
 """
 
 from __future__ import annotations

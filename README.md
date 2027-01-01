@@ -332,10 +332,12 @@ uses `POST /openai/v1/chat/completions` with a stable `x-opencode-session` heade
 Capsule Memory is a **closed reference prototype** (v1.1.0 feature release on v1.0.0),
 not a production deployment.
 
-* **v1.1.0** — opt-in outcome-aware routing (#28), opt-in provenance/NSI/dangling
-  warnings in real-LLM context (#29), and the stronger Benchmark 2 rerun (21 system
-  checks; 60 multi-session + 12 outcome-reuse + 12 provenance/NSI LLM tasks; 3 repeats;
-  ablations; paired cluster bootstrap CIs).
+* **v1.1.0** — opt-in outcome-aware routing (#28): `Settings.outcome_aware_routing`
+  (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`, default `False`); opt-in provenance/NSI/
+  dangling warnings in real-LLM context (#29): `Settings.include_provenance_in_context`
+  (env `CAPSULE_MEMORY_INCLUDE_PROVENANCE_IN_CONTEXT`, default `False`); and the stronger
+  Benchmark 2 rerun (21 system checks; 60 multi-session + 12 outcome-reuse + 12
+  provenance/NSI LLM tasks; 3 repeats; ablations; paired cluster bootstrap CIs).
 * **v1.0.0** — release closing the reference prototype: all six phases and the
   post-prototype items from 0.7.0 to 0.11.0 are included; all prototype issues are closed.
 * **6 phases** — capsule format/index/cache, NSI/GC/provenance, LoRA bank/agents, KV

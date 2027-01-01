@@ -50,7 +50,7 @@ pythonpath = ["."]
 addopts = "-ra"
 filterwarnings = ["error"]
 markers = [
-    "slow: optional real-model tests (fastembed ONNX weights and Ollama local LLM; run with `uv run pytest -m slow`)",
+    "slow: optional real-model tests (fastembed ONNX weights, Ollama local LLM, llama_cpp GGUF smoke; OpenCode Go real calls are not in this suite; run with `uv run pytest -m slow`)",
 ]
 
 [tool.coverage.run]

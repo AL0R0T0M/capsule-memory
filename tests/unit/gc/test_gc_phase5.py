@@ -265,7 +265,8 @@ def test_gc_delete_archive_archives_dependents_logs_and_invalidates_cache(
     assert archived_row is not None
     assert archived_row.content_status is ContentStatus.ARCHIVED
     assert archived_row.updated_at == T0
-    # transitive dependent is NOT archived (TODO(Post-prototype): transitive cascade)
+    # direct-only cascade: the transitive dependent is NOT archived (Phase 6 adds
+    # archive_transitive/strict)
     grandchild_row = repo.get_capsule(grandchild.capsule_id)
     assert grandchild_row is not None and grandchild_row.content_status is ContentStatus.ACTIVE
     unrelated_row = repo.get_capsule(unrelated.capsule_id)

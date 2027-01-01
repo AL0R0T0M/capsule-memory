@@ -62,6 +62,16 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   README/CONTRIBUTING (EN/RU) document copying `.env.example` to `.env` for local keys
   such as `OPENCODE_API_KEY`.
 
+### Changed
+
+- Docs freshness for v1.1.0: `docs/PUBLISHING.md` (metadata/About `v1.1.0`, 1244 tests /
+  96.91% / 64 files, 4 LLM backends, Benchmark 2 1.5B/7B/OpenCode Go, honest caveats),
+  GitHub About description; open issue #33 (`llm_seed`) added to the ARCHITECTURE
+  `TODO(Post-prototype)` table and CONTRIBUTING (label `help wanted`); README EN/RU name
+  `outcome_aware_routing` and `include_provenance_in_context`; docstrings/help, `slow`
+  marker description and stale Phase 5/embedding comments refreshed. No code behavior
+  changes; version stays `1.1.0`.
+
 ## [1.1.0] - 2027-01-01
 
 ### Added

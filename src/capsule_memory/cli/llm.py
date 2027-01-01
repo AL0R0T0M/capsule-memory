@@ -2,7 +2,8 @@
 
 Run as ``python -m capsule_memory.cli llm status`` or via the root CLI
 (``python -m capsule_memory.cli llm generate "..."``). The default backend is ``fake``
-(deterministic). ``llm_backend="ollama"`` selects Ollama and ``llama_cpp`` loads a local GGUF.
+(deterministic). ``llm_backend="ollama"`` selects Ollama, ``llama_cpp`` loads a local GGUF,
+and ``opencode_go`` uses the OpenCode Go OpenAI-compatible gateway.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from capsule_memory.runtime.llm import create_llm_backend
 llm_app = typer.Typer(
     add_completion=False,
     help="LLM answer backend: status (availability) and generate (direct smoke); "
-    "fake by default, Ollama and llama_cpp opt-in via settings/env.",
+    "fake by default, Ollama/llama_cpp/opencode_go opt-in via settings/env.",
     no_args_is_help=True,
 )
 
