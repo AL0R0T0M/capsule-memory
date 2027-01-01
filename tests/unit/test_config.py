@@ -65,6 +65,7 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
     assert settings.llm_backend == "fake"
     assert settings.llm_model == "qwen2.5:1.5b-instruct"
     assert settings.llm_base_url == "http://localhost:11434"
+    assert settings.llm_opencode_base_url == "https://opencode.ai/inference/go"
     assert settings.llm_n_ctx == 4096
     assert settings.llm_max_tokens == 512
     assert settings.llm_temperature == 0.0
@@ -119,12 +120,15 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
         ({"adapter_stale_after_days": 0.0}, "greater than 0"),
         ({"embed_backend": "openai"}, "Input should be 'hash' or 'fastembed'"),
         ({"fastembed_model": ""}, "at least 1 character"),
-        ({"llm_backend": "openai"}, "Input should be 'fake' or 'ollama'"),
+        ({"llm_backend": "openai"}, "Input should be 'fake', 'ollama' or 'opencode_go'"),
         ({"llm_model": ""}, "at least 1 character"),
         ({"llm_model": "   "}, "must not be blank"),
         ({"llm_base_url": ""}, "at least 1 character"),
         ({"llm_base_url": "not-a-url"}, "must be an http\\(s\\) URL"),
         ({"llm_base_url": "ftp://localhost:11434"}, "must be an http\\(s\\) URL"),
+        ({"llm_opencode_base_url": ""}, "at least 1 character"),
+        ({"llm_opencode_base_url": "not-a-url"}, "must be an http\\(s\\) URL"),
+        ({"llm_opencode_base_url": "ftp://opencode.ai/inference/go"}, "must be an http\\(s\\) URL"),
         ({"llm_n_ctx": 0}, "greater than or equal to 1"),
         ({"llm_max_tokens": 0}, "greater than or equal to 1"),
         ({"llm_temperature": -0.1}, "greater than or equal to 0"),
@@ -198,6 +202,48 @@ def test_llm_settings_accept_values_and_env_override(
     assert env.llm_base_url == "http://localhost:11435"
     assert (env.llm_n_ctx, env.llm_max_tokens) == (8192, 128)
     assert (env.llm_temperature, env.llm_timeout_seconds) == (0.5, 15.0)
+
+
+def test_opencode_llm_settings_accept_values_and_env_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    direct = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        data_dir=tmp_path,
+        llm_backend="opencode_go",
+        llm_model="deepseek-v4.1-flash",
+        llm_opencode_base_url="https://opencode.ai/inference/go/",
+        llm_max_tokens=256,
+        llm_temperature=0.3,
+        llm_timeout_seconds=45.0,
+    )
+    assert direct.llm_backend == "opencode_go"
+    assert direct.llm_model == "deepseek-v4.1-flash"
+    assert direct.llm_opencode_base_url == "https://opencode.ai/inference/go"
+    assert direct.llm_base_url == "http://localhost:11434"
+    assert (direct.llm_max_tokens, direct.llm_temperature, direct.llm_timeout_seconds) == (
+        256,
+        0.3,
+        45.0,
+    )
+
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_BACKEND", "opencode_go")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_MODEL", "deepseek-v4.1-flash")
+    monkeypatch.setenv(
+        "CAPSULE_MEMORY_LLM_OPENCODE_BASE_URL", "https://opencode.ai/inference/go"
+    )
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_MAX_TOKENS", "128")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_TEMPERATURE", "0.5")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_TIMEOUT_SECONDS", "20")
+    env = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert env.llm_backend == "opencode_go"
+    assert env.llm_model == "deepseek-v4.1-flash"
+    assert env.llm_opencode_base_url == "https://opencode.ai/inference/go"
+    assert (env.llm_max_tokens, env.llm_temperature, env.llm_timeout_seconds) == (
+        128,
+        0.5,
+        20.0,
+    )
 
 
 def test_outcome_aware_routing_accepts_env_override(

@@ -1036,8 +1036,21 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   Реальных вызовов модели в CI нет; slow-тесты пропускаются, если модель недоступна.
 * `runtime/llm.py::create_llm_backend(settings)`: `fake` → `FakeLLMBackend`, `ollama` →
   `OllamaBackend` (`Settings.llm_model`, `llm_base_url`, `llm_n_ctx`, `llm_max_tokens`,
-  `llm_temperature`, `llm_timeout_seconds`). `llama_cpp`/`transformers` не входят
-  (`TODO(Post-prototype)`); Protocol расширяемый.
+  `llm_temperature`, `llm_timeout_seconds`), `opencode_go` → `OpenAICompatBackend`.
+  `llama_cpp`/`transformers` не входят (`TODO(Post-prototype)`); Protocol расширяемый.
+* `OpenAICompatBackend` (`runtime/llm_openai_compat.py`, `backend_name="opencode_go"`):
+  OpenAI-совместимый Chat Completions для подписки OpenCode Go, только stdlib
+  `urllib.request`. Ключ читается из `OPENCODE_API_KEY` во время запроса и передаётся
+  только в `Authorization: Bearer ...`; никогда не хранится, не логируется и не
+  пишется в JSON/docs. Базовый URL — `Settings.llm_opencode_base_url` (дефолт
+  `https://opencode.ai/inference/go`); `check_available()` делает
+  `GET {base}/v1/models` и проверяет id модели, `generate()` — `POST
+  {base}/openai/v1/chat/completions` с сообщениями из `build_llm_prompt`, разделёнными
+  на `system` (инструкции/контекст/warnings) и `user` (запрос), `temperature`,
+  `max_tokens`, `stream: false`, стабильным `x-opencode-session` и явным `User-Agent`.
+  Ошибки → `LLMUnavailableError` (нет ключа, 401/403, 429, 404/model not found,
+  timeout/соединение, битый JSON, пустой ответ) без утечки ключа. Дефолт
+  `llm_backend="fake"` и дефолт `llm_base_url` для Ollama не меняются.
 * `TurnExecutor(..., llm_backend=None)`: по умолчанию `FakeLLMBackend`; реальные бэкенды
   (`backend_name != "fake"`) проверяются `check_available()` в конструкторе (fail-fast,
   repository закрывается при ошибке), а ошибки `generate` пробрасываются как
@@ -1806,7 +1819,10 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 `llm_base_url="http://localhost:11434"` (http/https URL), `llm_n_ctx=4096` (≥ 1),
 `llm_max_tokens=512` (≥ 1), `llm_temperature=0.0` (∈ [0, 2]),
 `llm_timeout_seconds=60.0` (> 0); существующие дефолты не меняются; env-переопределения
-используют префикс `CAPSULE_MEMORY_*`. Issue #28 добавляет
+используют префикс `CAPSULE_MEMORY_*`. OpenCode Go добавляет
+`llm_backend="opencode_go"`, `llm_opencode_base_url="https://opencode.ai/inference/go"`
+(http/https URL; отдельно от дефолта `llm_base_url` для Ollama) и читает ключ только из
+`OPENCODE_API_KEY`. Issue #28 добавляет
 `outcome_aware_routing: bool = False` (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`);
 дефолт сохраняет историческое routing. Issue #29 добавляет
 `include_provenance_in_context: bool = False` (env

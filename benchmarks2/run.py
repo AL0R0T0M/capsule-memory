@@ -58,7 +58,11 @@ from capsule_memory.core.embedding import (
     HashEmbedder,
     hash_tokens,
 )
-from capsule_memory.core.llm import LLMBackend, build_llm_prompt
+from capsule_memory.core.llm import (
+    OPENCODE_GO_BASE_URL,
+    LLMBackend,
+    build_llm_prompt,
+)
 from capsule_memory.core.status import ContentStatus, Outcome
 from capsule_memory.format.writer import CapsuleWriter
 from capsule_memory.gc.gc import GarbageCollector
@@ -71,6 +75,7 @@ from capsule_memory.nsi.seed import seed_nsi
 from capsule_memory.nsi.store import NsiStore
 from capsule_memory.runtime.executor import TurnExecutor, TurnInput
 from capsule_memory.runtime.llm_ollama import OllamaBackend
+from capsule_memory.runtime.llm_openai_compat import OpenAICompatBackend
 from capsule_memory.runtime.outcome import OutcomeTracker
 from capsule_memory.runtime.prefetch import Prefetcher
 
@@ -2180,6 +2185,7 @@ def _run_multi_session_config(
             ),
             "session_count": len(task_set.sessions),
             "note_count": sum(len(session.notes) for session in task_set.sessions),
+            "task_count": len(task_set.tasks),
             "router_top_k": 3,
             "outcome_aware_routing": config_spec.outcome_aware_routing,
             "include_provenance_in_context": config_spec.include_provenance_in_context,
@@ -2688,6 +2694,8 @@ def run_llm_suite(
     workdir: Path,
     model: str = DEFAULT_MODEL,
     backend: LLMBackend | None = None,
+    llm_backend: str = "ollama",
+    llm_opencode_base_url: str = OPENCODE_GO_BASE_URL,
     embed_backend: str = "fastembed",
     embedder: Embedder | None = None,
     base_url: str = "http://localhost:11434",
@@ -2695,6 +2703,8 @@ def run_llm_suite(
     provenance_task_set: ProvenanceTaskSet | None = None,
     scenarios: Sequence[str] = LLM_SCENARIOS,
     repeats: int = DEFAULT_REPEATS,
+    multi_limit: int | None = None,
+    multi_repeats: int | None = None,
     temperature: float = DEFAULT_LLM_TEMPERATURE,
     bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
     bootstrap_seed: int = DEFAULT_BOOTSTRAP_SEED,
@@ -2702,6 +2712,8 @@ def run_llm_suite(
     """Run the selected LLM scenarios with repeats, ablations and bootstrap CIs."""
     if embed_backend not in {"fastembed", "hash"}:
         raise ValueError(f"unknown embed_backend: {embed_backend!r}")
+    if llm_backend not in {"ollama", "opencode_go"}:
+        raise ValueError(f"unknown llm_backend: {llm_backend!r}")
     selected_scenarios = _validate_llm_scenarios(scenarios)
     if "outcome_reuse" in selected_scenarios and outcome_task_set is None:
         raise ValueError("outcome_task_set is required for outcome_reuse")
@@ -2709,28 +2721,64 @@ def run_llm_suite(
         raise ValueError("provenance_task_set is required for provenance_nsi")
     if repeats < 1:
         raise ValueError("repeats must be >= 1")
+    if multi_repeats is not None and multi_repeats < 1:
+        raise ValueError("multi_repeats must be >= 1")
+    if multi_limit is not None and (
+        multi_limit < 1 or multi_limit > len(task_set.tasks)
+    ):
+        raise ValueError(
+            f"multi_limit must be between 1 and {len(task_set.tasks)}, got {multi_limit}"
+        )
     if not 0.0 <= temperature <= 2.0:
         raise ValueError("temperature must be in [0.0, 2.0]")
     if bootstrap_resamples < 1:
         raise ValueError("bootstrap_resamples must be >= 1")
     if backend is None:
-        backend = OllamaBackend(
-            base_url=base_url,
-            model=model,
-            n_ctx=DEFAULT_LLM_N_CTX,
-            max_tokens=DEFAULT_LLM_MAX_TOKENS,
-            temperature=temperature,
-            timeout_seconds=DEFAULT_LLM_TIMEOUT_SECONDS,
-        )
+        if llm_backend == "ollama":
+            backend = OllamaBackend(
+                base_url=base_url,
+                model=model,
+                n_ctx=DEFAULT_LLM_N_CTX,
+                max_tokens=DEFAULT_LLM_MAX_TOKENS,
+                temperature=temperature,
+                timeout_seconds=DEFAULT_LLM_TIMEOUT_SECONDS,
+            )
+        else:
+            backend = OpenAICompatBackend(
+                base_url=llm_opencode_base_url,
+                model=model,
+                max_tokens=DEFAULT_LLM_MAX_TOKENS,
+                temperature=temperature,
+                timeout_seconds=DEFAULT_LLM_TIMEOUT_SECONDS,
+            )
     backend.check_available()
     recording = RecordingBackend(backend)
     scenarios: dict[str, Any] = {}
+    effective_multi_limit = (
+        len(task_set.tasks) if multi_limit is None else multi_limit
+    )
+    effective_multi_repeats = (
+        repeats if multi_repeats is None else multi_repeats
+    )
+    multi_task_set = LLMTaskSet(
+        sessions=task_set.sessions,
+        tasks=task_set.tasks[:effective_multi_limit],
+        chunk_chars=task_set.chunk_chars,
+        chunk_overlap=task_set.chunk_overlap,
+        top_k=task_set.top_k,
+    )
+    scenario_repeats = {
+        "multi_session": effective_multi_repeats,
+        "outcome_reuse": repeats,
+        "provenance_nsi": repeats,
+    }
 
     def _add_scenario(
         scenario: str,
         set_tasks: Sequence[Any],
         runner: Any,
         scenario_task_set: Any,
+        scenario_repeat_count: int,
     ) -> None:
         configs: dict[str, Any] = {}
         for config_spec in SCENARIO_CONFIGS[scenario]:
@@ -2742,7 +2790,7 @@ def run_llm_suite(
                 model=model,
                 embed_backend=embed_backend,
                 embedder=embedder,
-                repeats=repeats,
+                repeats=scenario_repeat_count,
                 temperature=temperature,
                 bootstrap_resamples=bootstrap_resamples,
                 bootstrap_seed=bootstrap_seed,
@@ -2756,7 +2804,7 @@ def run_llm_suite(
                 left,
                 right,
                 task_ids=task_ids,
-                repeats=repeats,
+                repeats=scenario_repeat_count,
                 bootstrap_resamples=bootstrap_resamples,
                 bootstrap_seed=bootstrap_seed,
             )
@@ -2769,9 +2817,10 @@ def run_llm_suite(
     if "multi_session" in selected_scenarios:
         _add_scenario(
             "multi_session",
-            task_set.tasks,
+            multi_task_set.tasks,
             _run_multi_session_config,
-            task_set,
+            multi_task_set,
+            effective_multi_repeats,
         )
     if "outcome_reuse" in selected_scenarios:
         assert outcome_task_set is not None
@@ -2780,6 +2829,7 @@ def run_llm_suite(
             outcome_task_set.tasks,
             _run_outcome_config,
             outcome_task_set,
+            repeats,
         )
     if "provenance_nsi" in selected_scenarios:
         assert provenance_task_set is not None
@@ -2788,10 +2838,21 @@ def run_llm_suite(
             provenance_task_set.tasks,
             _run_provenance_config,
             provenance_task_set,
+            repeats,
         )
+    reduced_multi = (
+        effective_multi_limit < len(task_set.tasks)
+        or effective_multi_repeats != repeats
+    )
     return {
         "metadata": {
             "repeats": repeats,
+            "multi_repeats": effective_multi_repeats,
+            "multi_task_limit": effective_multi_limit,
+            "scenario_repeats": {
+                name: scenario_repeats[name] for name in selected_scenarios
+            },
+            "reduced_multi_session": reduced_multi,
             "temperature": temperature,
             "bootstrap_resamples": bootstrap_resamples,
             "bootstrap_seed": bootstrap_seed,
@@ -2800,6 +2861,11 @@ def run_llm_suite(
             "scenarios": list(selected_scenarios),
             "model": model,
             "embed_backend": embed_backend,
+            "llm_backend": llm_backend,
+            "backend_name": backend.backend_name,
+            "opencode_base_url": (
+                llm_opencode_base_url if llm_backend == "opencode_go" else None
+            ),
             "ablations": {
                 "C_full": "outcome_aware_routing=True + include_provenance_in_context=True",
                 "C_no_outcome": (
@@ -2836,11 +2902,15 @@ def run_benchmark2(
     model: str = DEFAULT_MODEL,
     seed: int = 0,
     backend: LLMBackend | None = None,
+    llm_backend: str = "ollama",
+    llm_opencode_base_url: str = OPENCODE_GO_BASE_URL,
     embedder: Embedder | None = None,
     embed_backend: str = "fastembed",
     workdir: Path | None = None,
     base_url: str = "http://localhost:11434",
     repeats: int = DEFAULT_REPEATS,
+    multi_limit: int | None = None,
+    multi_repeats: int | None = None,
     temperature: float = DEFAULT_LLM_TEMPERATURE,
     bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
     bootstrap_seed: int = DEFAULT_BOOTSTRAP_SEED,
@@ -2850,11 +2920,17 @@ def run_benchmark2(
         raise ValueError(f"suite must be all, system or llm, got {suite!r}")
     if embed_backend not in {"fastembed", "hash"}:
         raise ValueError(f"unknown embed_backend: {embed_backend!r}")
+    if llm_backend not in {"ollama", "opencode_go"}:
+        raise ValueError(f"unknown llm_backend: {llm_backend!r}")
     scenarios = _validate_llm_scenarios(
         tuple(LLM_SCENARIOS) if llm_scenarios is None else tuple(llm_scenarios)
     )
     if repeats < 1:
         raise ValueError("repeats must be >= 1")
+    if multi_repeats is not None and multi_repeats < 1:
+        raise ValueError("multi_repeats must be >= 1")
+    if multi_limit is not None and multi_limit < 1:
+        raise ValueError("multi_limit must be >= 1")
     if not 0.0 <= temperature <= 2.0:
         raise ValueError("temperature must be in [0.0, 2.0]")
     if bootstrap_resamples < 1:
@@ -2881,7 +2957,13 @@ def run_benchmark2(
                 "outcome_tasks_file": _display_path(Path(outcome_tasks_file)),
                 "provenance_tasks_file": _display_path(Path(provenance_tasks_file)),
                 "llm_scenarios": list(scenarios),
+                "llm_backend": llm_backend,
+                "llm_opencode_base_url": (
+                    llm_opencode_base_url if llm_backend == "opencode_go" else None
+                ),
                 "repeats": repeats,
+                "llm_multi_limit": multi_limit,
+                "llm_multi_repeats": multi_repeats,
                 "bootstrap_resamples": bootstrap_resamples,
                 "bootstrap_seed": bootstrap_seed,
                 "timestamp_utc": datetime.now(UTC).isoformat(),
@@ -2914,6 +2996,8 @@ def run_benchmark2(
                 workdir=root,
                 model=model,
                 backend=backend,
+                llm_backend=llm_backend,
+                llm_opencode_base_url=llm_opencode_base_url,
                 embed_backend=embed_backend,
                 embedder=embedder,
                 base_url=base_url,
@@ -2921,6 +3005,8 @@ def run_benchmark2(
                 provenance_task_set=provenance_tasks,
                 scenarios=scenarios,
                 repeats=repeats,
+                multi_limit=multi_limit,
+                multi_repeats=multi_repeats,
                 temperature=temperature,
                 bootstrap_resamples=bootstrap_resamples,
                 bootstrap_seed=bootstrap_seed,
@@ -2957,10 +3043,33 @@ def build_parser() -> argparse.ArgumentParser:
         help="comma-separated subset of multi_session,outcome_reuse,provenance_nsi",
     )
     parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument(
+        "--llm-backend",
+        choices=["ollama", "opencode_go"],
+        default="ollama",
+        help="LLM backend for the benchmark (default: ollama)",
+    )
+    parser.add_argument(
+        "--llm-opencode-base-url",
+        default=OPENCODE_GO_BASE_URL,
+        help="OpenCode Go base URL (used with --llm-backend opencode_go)",
+    )
     parser.add_argument("--out", default=None)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--base-url", default="http://localhost:11434")
     parser.add_argument("--repeats", type=int, default=DEFAULT_REPEATS)
+    parser.add_argument(
+        "--llm-multi-limit",
+        type=int,
+        default=None,
+        help="optional limit of multi-session tasks (reduced run; metadata records it)",
+    )
+    parser.add_argument(
+        "--llm-multi-repeats",
+        type=int,
+        default=None,
+        help="optional repeat count for multi-session only (reduced run)",
+    )
     parser.add_argument("--temperature", type=float, default=DEFAULT_LLM_TEMPERATURE)
     parser.add_argument(
         "--bootstrap-resamples", type=int, default=DEFAULT_BOOTSTRAP_RESAMPLES
@@ -3031,8 +3140,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             llm_scenarios=llm_scenarios,
             model=args.model,
             seed=args.seed,
+            backend=None,
+            llm_backend=args.llm_backend,
+            llm_opencode_base_url=args.llm_opencode_base_url,
             base_url=args.base_url,
             repeats=args.repeats,
+            multi_limit=args.llm_multi_limit,
+            multi_repeats=args.llm_multi_repeats,
             temperature=args.temperature,
             bootstrap_resamples=args.bootstrap_resamples,
             bootstrap_seed=args.bootstrap_seed,

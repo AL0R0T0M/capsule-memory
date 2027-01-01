@@ -11,6 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 коммитов (`2026-12-30`–`2026-12-31`). Более ранние фазы 0.1.0–0.5.0 помечены `TBD`, так как исторические даты
 не сохранились.
 
+## [Unreleased]
+
+### Added
+
+- OpenAI-совместимый Chat Completions backend OpenCode Go (`llm_backend="opencode_go"`):
+  `OpenAICompatBackend` использует только stdlib `urllib`, читает `OPENCODE_API_KEY` из
+  окружения во время запроса (никогда не хранит/не логирует/не коммитит), проверяет
+  доступность через `GET /v1/models` и генерирует через
+  `POST /openai/v1/chat/completions` с `build_llm_prompt` (включая `Warnings:`),
+  разделённым на system/user сообщения, стабильным заголовком `x-opencode-session` и
+  явным `User-Agent`. Понятные `LLMUnavailableError` для отсутствующего ключа,
+  401/403, 429, 404/model-not-found, timeout, ошибок соединения, битого JSON и пустых
+  ответов. Новая настройка `llm_opencode_base_url` (дефолт
+  `https://opencode.ai/inference/go`; существующий дефолт `llm_base_url` для Ollama не
+  меняется), `llm_backend="opencode_go"` поддерживается, дефолт `llm_backend="fake"`
+  сохранён; подключено в `create_llm_backend`. Harness Benchmark 2 получает
+  `--llm-backend opencode_go|ollama`, `--llm-opencode-base-url`, `--llm-multi-limit` и
+  `--llm-multi-repeats` (записываются в metadata для reduced-прогонов). Mock
+  HTTP-тесты; новых зависимостей нет.
+
 ## [1.1.0] - 2027-01-01
 
 ### Added

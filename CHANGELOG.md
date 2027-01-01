@@ -12,6 +12,25 @@ Release dates: `2026-12-28` for 0.6.0 (initial public release), `2026-12-31` for
 Earlier phases 0.1.0–0.5.0 are marked `TBD` because their historical dates were not preserved.
 See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
+## [Unreleased]
+
+### Added
+
+- OpenCode Go OpenAI-compatible Chat Completions backend (`llm_backend="opencode_go"`):
+  `OpenAICompatBackend` uses only stdlib `urllib`, reads `OPENCODE_API_KEY` from the
+  environment at request time (never stored/logged/committed), checks availability via
+  `GET /v1/models`, and generates through `POST /openai/v1/chat/completions` with
+  `build_llm_prompt` (including `Warnings:`) split into system/user messages, a stable
+  `x-opencode-session` header and an explicit `User-Agent`. Clear
+  `LLMUnavailableError` messages for missing key, 401/403, 429, 404/model-not-found,
+  timeout, connection errors, invalid JSON and empty responses. New Settings
+  `llm_opencode_base_url` (default `https://opencode.ai/inference/go`; the existing
+  Ollama `llm_base_url` default is unchanged), `llm_backend="opencode_go"` accepted,
+  `llm_backend="fake"` remains the default; `create_llm_backend` wired. Benchmark 2
+  harness gains `--llm-backend opencode_go|ollama`, `--llm-opencode-base-url`,
+  `--llm-multi-limit` and `--llm-multi-repeats` (recorded in metadata for reduced runs).
+  Mock HTTP tests; no new dependencies.
+
 ## [1.1.0] - 2027-01-01
 
 ### Added

@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from capsule_memory.core.adapter import AdapterDtype
 from capsule_memory.core.kv_checkpoint import KvCheckpointDtype
+from capsule_memory.core.llm import OPENCODE_GO_BASE_URL
 from capsule_memory.core.status import Outcome
 
 # Allowed values of Settings.prefetch_skip_outcomes (Phase 5).
@@ -72,11 +73,14 @@ class Settings(BaseSettings):
     fastembed_model: str = Field(default="BAAI/bge-small-en-v1.5", min_length=1)
 
     # --- 0.11.0: opt-in real local LLM for answer generation -----------------------------
-    # Default remains "fake" (FakeLLMBackend = deterministic Phase 1-6 behavior). Ollama is
-    # the zero-dependency HTTP backend; hash tokens for chunks/ANN are never changed.
-    llm_backend: Literal["fake", "ollama"] = "fake"
+    # Default remains "fake" (FakeLLMBackend = deterministic Phase 1-6 behavior). Ollama and
+    # the opt-in OpenCode Go OpenAI-compatible gateway are zero-dependency HTTP backends;
+    # hash tokens for chunks/ANN are never changed. OPENCODE_API_KEY is read from env only.
+    llm_backend: Literal["fake", "ollama", "opencode_go"] = "fake"
     llm_model: str = Field(default="qwen2.5:1.5b-instruct", min_length=1)
     llm_base_url: str = Field(default="http://localhost:11434", min_length=1)
+    # Separate from llm_base_url so the existing Ollama default stays backward compatible.
+    llm_opencode_base_url: str = Field(default=OPENCODE_GO_BASE_URL, min_length=1)
     llm_n_ctx: int = Field(default=4096, ge=1)
     llm_max_tokens: int = Field(default=512, ge=1)
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
@@ -194,6 +198,15 @@ class Settings(BaseSettings):
         parsed = urlparse(stripped)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ValueError("llm_base_url must be an http(s) URL")
+        return stripped
+
+    @field_validator("llm_opencode_base_url")
+    @classmethod
+    def _valid_llm_opencode_base_url(cls, value: str) -> str:
+        stripped = value.strip().rstrip("/")
+        parsed = urlparse(stripped)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("llm_opencode_base_url must be an http(s) URL")
         return stripped
 
     @field_validator("outcome_positive_keywords", "outcome_negative_keywords")
