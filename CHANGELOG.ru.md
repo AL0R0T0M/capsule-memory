@@ -6,12 +6,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Даты релизов: `2026-12-28` для 0.6.0 (первый публичный релиз) и `2026-12-31` для 1.0.0
-(прототип закрыт); 0.7.0–0.11.0 следуют датам вмерженных коммитов (`2026-12-30`–
-`2026-12-31`). Более ранние фазы 0.1.0–0.5.0 помечены `TBD`, так как исторические даты
+Даты релизов: `2026-12-28` для 0.6.0 (первый публичный релиз), `2026-12-31` для 1.0.0
+(прототип закрыт) и `2027-01-01` для 1.1.0; 0.7.0–0.11.0 следуют датам вмерженных
+коммитов (`2026-12-30`–`2026-12-31`). Более ранние фазы 0.1.0–0.5.0 помечены `TBD`, так как исторические даты
 не сохранились.
 
-## [Unreleased]
+## [1.1.0] - 2027-01-01
 
 ### Added
 
@@ -36,6 +36,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   управляющих символов, дедуплицируются, сортируются, ограничены по длине/количеству;
   без warnings промпт байт-в-байт прежний. Обновлены docs/архитектура; тесты в
   `test_llm.py`, `test_llm_ollama.py`, `test_provenance_warnings.py`.
+- Усиленный перепрогон Benchmark 2 (v1.1.0): 21/21 детерминированная системная проверка
+  (добавлена `outcome_04_routing_enabled` для #28); 60 multi-session задач (10 сессий ×
+  3 заметки; исходные 8 задач сохранены), 12 изолированных outcome-reuse задач и 12
+  изолированных provenance/NSI задач, по 3 повтора при `temperature=0.3` без
+  `llm_seed`; ablations `B`/`C_full`/`C_no_outcome`/`C_no_provenance`; парные cluster
+  bootstrap 95% CI (10 000 ресемплов, фиксированный seed) и min/max по повторам.
+  Результаты: multi-session B 176/180 vs `C_full` 176/180 (97,8%, разница 0,0 п.п.,
+  95% CI −1,7…+1,7 п.п.); outcome `C_full` 36/36 (100%) vs B 0/36 и `C_no_outcome` 0/36;
+  provenance/NSI `C_full` 15/36 (41,7%) vs B 0/36 (0%) и `C_no_provenance` 4/36 (11,1%),
+  `C_full` − `C_no_provenance` +30,6 п.п. (95% CI +8,3…+55,6 п.п.). Prefetch/GC
+  задокументированы как неприменимые к LLM-ablations (покрыты системными проверками).
+  Обновлены `docs/BENCHMARK2.md` / `.ru.md` и `docs/BENCHMARK2_RESULTS_1.5B.json`
+  (сохранён headline предыдущего v1.0.0), README и ссылки в docs Benchmark 1; версия
+  поднята до `1.1.0`. Отрицательные/низкие результаты и ограничения описаны честно.
 - Опциональный `bfloat16` для ADPT и KVPT (#19): двухбайтовые little-endian
   значения, прямое округление binary64 к ближайшему с выбором чётного,
   проверка переполнения, выбор через CLI/Settings и соответствующий учёт
@@ -48,8 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   и slow smoke с Ollama/fastembed; `benchmarks2/results/` в `.gitignore`.
 - `docs/BENCHMARK2.md` / `.ru.md` и `docs/BENCHMARK2_RESULTS_1.5B.json`: 20/20 системных
   проверок проходят; multi-session LLM — 8/8 у B и C (прирост C над B не измерен);
-  outcome-aware routing и provenance/NSI-статус в LLM-контексте — задокументированные
-  gap'ы #28/#29.
+  найденные тогда gap'ы #28/#29 реализованы в 1.1.0, а усиленный перепрогон ниже
+  заменяет первоначальный отчёт.
 - Harness `benchmarks/` A/B/C (issue #22): 20 автоматических самодостаточных задач
   (7 coding, 7 QA, 6 multi-step) + 2 опциональные human-задачи; CLI `benchmarks/run.py` с
   `--config A|B|C`, `--tasks-file`, `--model`, `--out`, `--seed`; A — усечение до последних
@@ -71,9 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docs: уточнены границы Benchmark 1 («Что этот бенчмарк не измеряет») и добавлена
   ссылка на follow-up #25 (Benchmark 2: различающие возможности); обновлены
   CONTRIBUTING/ARCHITECTURE.
-- Документация Benchmark 1 теперь ссылается на реализованный Benchmark 2; в
-  `TODO(Post-prototype)` строка Benchmark 2 заменена двумя найденными gap'ами (#28,
-  #29); CONTRIBUTING убирает #25; lint в CI включает `benchmarks2`.
+- Документация Benchmark 1 теперь ссылается на реализованный Benchmark 2; временные
+  строки `TODO(Post-prototype)` для найденных gap'ов (#28, #29) удалены после реализации
+  обеих возможностей; CONTRIBUTING убирает #25; lint в CI включает `benchmarks2`.
 
 ## [1.0.0] - 2026-12-31
 

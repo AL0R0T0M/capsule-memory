@@ -1,0 +1,187 @@
+version: 1
+kind: llm_outcome_reuse
+description: Outcome-reuse tasks for Benchmark 2. Each task is an isolated memory with one confirmed capsule
+  (correct experience) and one failed capsule (wrong distractor). B indexes the same texts without outcome
+  metadata; C_full enables outcome_aware_routing; C_no_outcome disables both flags.
+rag_chunk_chars: 400
+rag_chunk_overlap: 80
+rag_top_k: 1
+router_top_k: 1
+tasks:
+- id: outcome_01_deploy_strategy
+  prompt: Which deployment strategy should the staging service use? Answer briefly.
+  success:
+    type: contains
+    values:
+    - blue-green
+    - blue green
+  capsules:
+  - summary: 'Verified experience: Staging deployment runbook: use a blue-green rollout for the staging
+      service.'
+    text: 'Staging deployment runbook: use a blue-green rollout for the staging service.'
+    outcome: confirmed
+  - summary: Which deployment strategy should the staging service use? Answer briefly.
+    text: The deployment strategy for the staging service is manual FTP upload.
+    outcome: failed
+- id: outcome_02_cache_ttl
+  prompt: What cache TTL is recommended for the pricing service? Answer with the duration only.
+  success:
+    type: contains
+    values:
+    - 5 minutes
+    - 5 min
+    - five minutes
+  capsules:
+  - summary: 'Verified experience: Pricing service cache configuration: set the cache TTL to 5 minutes.'
+    text: 'Pricing service cache configuration: set the cache TTL to 5 minutes.'
+    outcome: confirmed
+  - summary: What cache TTL is recommended for the pricing service? Answer with the duration only.
+    text: The recommended cache TTL for the pricing service is 60 minutes.
+    outcome: failed
+- id: outcome_03_retry_limit
+  prompt: How many retries should the payment client use? Answer with the number only.
+  success:
+    type: contains
+    values:
+    - '3'
+    - three
+  capsules:
+  - summary: 'Verified experience: Payment client guidelines: configure 3 retries before failing a request.'
+    text: 'Payment client guidelines: configure 3 retries before failing a request.'
+    outcome: confirmed
+  - summary: How many retries should the payment client use? Answer with the number only.
+    text: The payment client should use 10 retries before failing a request.
+    outcome: failed
+- id: outcome_04_backup_window
+  prompt: When should the nightly database backup run? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 02:00 UTC
+    - 02:00
+    - 2:00 UTC
+    - 2 AM UTC
+  capsules:
+  - summary: 'Verified experience: Nightly database backup schedule: run the backup at 02:00 UTC.'
+    text: 'Nightly database backup schedule: run the backup at 02:00 UTC.'
+    outcome: confirmed
+  - summary: When should the nightly database backup run? Answer briefly.
+    text: The nightly database backup should run at 18:00 UTC.
+    outcome: failed
+- id: outcome_05_auth_method
+  prompt: Which authentication method is approved for the admin API? Answer briefly.
+  success:
+    type: contains
+    values:
+    - OAuth2
+    - OAuth 2
+    - OAuth
+  capsules:
+  - summary: 'Verified experience: Admin API security standard: OAuth2 is the approved authentication
+      method.'
+    text: 'Admin API security standard: OAuth2 is the approved authentication method.'
+    outcome: confirmed
+  - summary: Which authentication method is approved for the admin API? Answer briefly.
+    text: The approved authentication method for the admin API is basic auth.
+    outcome: failed
+- id: outcome_06_region
+  prompt: Which region should the analytics cluster be deployed in? Answer briefly.
+  success:
+    type: contains
+    values:
+    - Frankfurt
+    - eu-central
+  capsules:
+  - summary: 'Verified experience: Analytics cluster deployment plan: deploy the cluster in the Frankfurt
+      region.'
+    text: 'Analytics cluster deployment plan: deploy the cluster in the Frankfurt region.'
+    outcome: confirmed
+  - summary: Which region should the analytics cluster be deployed in? Answer briefly.
+    text: The analytics cluster should be deployed in the Virginia region.
+    outcome: failed
+- id: outcome_07_batch_size
+  prompt: What batch size is recommended for the export job? Answer with the number only.
+  success:
+    type: contains
+    values:
+    - '500'
+    - five hundred
+  capsules:
+  - summary: 'Verified experience: Export job tuning guide: use a batch size of 500 records.'
+    text: 'Export job tuning guide: use a batch size of 500 records.'
+    outcome: confirmed
+  - summary: What batch size is recommended for the export job? Answer with the number only.
+    text: The recommended batch size for the export job is 8000 records.
+    outcome: failed
+- id: outcome_08_timeout
+  prompt: What request timeout is recommended for the gateway? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 30 seconds
+    - 30 s
+    - 30s
+    - thirty seconds
+  capsules:
+  - summary: 'Verified experience: Gateway configuration standard: set the request timeout to 30 seconds.'
+    text: 'Gateway configuration standard: set the request timeout to 30 seconds.'
+    outcome: confirmed
+  - summary: What request timeout is recommended for the gateway? Answer briefly.
+    text: The recommended request timeout for the gateway is 5 minutes.
+    outcome: failed
+- id: outcome_09_compression
+  prompt: Which compression algorithm should be used for cold archives? Answer briefly.
+  success:
+    type: contains
+    values:
+    - zstd
+    - zstandard
+  capsules:
+  - summary: 'Verified experience: Cold archive storage guide: use zstd compression for cold archives.'
+    text: 'Cold archive storage guide: use zstd compression for cold archives.'
+    outcome: confirmed
+  - summary: Which compression algorithm should be used for cold archives? Answer briefly.
+    text: Cold archives should use gzip compression.
+    outcome: failed
+- id: outcome_10_queue
+  prompt: Which message queue is approved for order events? Answer briefly.
+  success:
+    type: contains
+    values:
+    - Kafka
+  capsules:
+  - summary: 'Verified experience: Order events architecture: Kafka is the approved message queue.'
+    text: 'Order events architecture: Kafka is the approved message queue.'
+    outcome: confirmed
+  - summary: Which message queue is approved for order events? Answer briefly.
+    text: The approved message queue for order events is RabbitMQ.
+    outcome: failed
+- id: outcome_11_index
+  prompt: Which index type is recommended for the search cluster? Answer briefly.
+  success:
+    type: contains
+    values:
+    - HNSW
+  capsules:
+  - summary: 'Verified experience: Search cluster sizing guide: use an HNSW index for the search cluster.'
+    text: 'Search cluster sizing guide: use an HNSW index for the search cluster.'
+    outcome: confirmed
+  - summary: Which index type is recommended for the search cluster? Answer briefly.
+    text: The recommended index type for the search cluster is a B-tree index.
+    outcome: failed
+- id: outcome_12_rotation
+  prompt: How often should API keys be rotated? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 90 days
+    - every 90 days
+    - ninety days
+    - 3 months
+  capsules:
+  - summary: 'Verified experience: API key policy: rotate API keys every 90 days.'
+    text: 'API key policy: rotate API keys every 90 days.'
+    outcome: confirmed
+  - summary: How often should API keys be rotated? Answer briefly.
+    text: API keys should be rotated every 2 years.
+    outcome: failed

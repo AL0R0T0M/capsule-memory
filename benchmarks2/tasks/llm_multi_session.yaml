@@ -1,93 +1,544 @@
 version: 1
 kind: llm_multi_session
-description: >-
-  Multi-session recall tasks for Benchmark 2. Both B (RAG) and C (Capsule
-  Memory) index the same notes from all five sessions; B uses one persistent
-  global chunk index, C uses one shared capsule repository across sessions.
-  Only the query turns are executed with the LLM; seeding is deterministic.
+description: Multi-session recall tasks for Benchmark 2. Both B (RAG) and C (Capsule Memory) index the
+  same notes from all five sessions; B uses one persistent global chunk index, C uses one shared capsule
+  repository across sessions. Only the query turns are executed with the LLM; seeding is deterministic.
 rag_chunk_chars: 400
 rag_chunk_overlap: 80
 rag_top_k: 3
-
 sessions:
-  - id: session-1
-    notes:
-      - "Session 1 note: the project codename is Northstar. The launch city is Lisbon."
-      - "Session 1 note: the local stack uses Python 3.12 and SQLite for storage."
-  - id: session-2
-    notes:
-      - "Session 2 note: the primary contact for the pilot is Dr. Elena Markov."
-      - "Session 2 note: the approved pilot budget is 42,000 dollars."
-  - id: session-3
-    notes:
-      - "Session 3 note: the preferred deployment window is the last week of March."
-      - "Session 3 note: the backup strategy uses nightly snapshots."
-  - id: session-4
-    notes:
-      - "Session 4 note: the customer approved the blue theme for the dashboard."
-      - "Session 4 note: the support email is help@example.org."
-  - id: session-5
-    notes:
-      - "Session 5 note: the final review meeting is on 14 April at 15:00 UTC."
-      - "Session 5 note: the rollout will start with the Berlin office."
-
+- id: session-1
+  notes:
+  - 'Session 1 note: the project codename is Northstar. The launch city is Lisbon.'
+  - 'Session 1 note: the local stack uses Python 3.12 and SQLite for storage.'
+  - 'Session 1 note: the staging server is called Atlas and listens on port 8443.'
+- id: session-2
+  notes:
+  - 'Session 2 note: the primary contact for the pilot is Dr. Elena Markov.'
+  - 'Session 2 note: the approved pilot budget is 42,000 dollars.'
+  - 'Session 2 note: the pilot starts on 3 February and covers 250 users.'
+- id: session-3
+  notes:
+  - 'Session 3 note: the preferred deployment window is the last week of March.'
+  - 'Session 3 note: the backup strategy uses nightly snapshots.'
+  - 'Session 3 note: the database failover target is Frankfurt and the recovery time objective is 15 minutes.'
+- id: session-4
+  notes:
+  - 'Session 4 note: the customer approved the blue theme for the dashboard.'
+  - 'Session 4 note: the support email is help@example.org.'
+  - 'Session 4 note: the API rate limit is 600 requests per minute and the sandbox URL is sandbox.example.org.'
+- id: session-5
+  notes:
+  - 'Session 5 note: the final review meeting is on 14 April at 15:00 UTC.'
+  - 'Session 5 note: the rollout will start with the Berlin office.'
+  - 'Session 5 note: the training workshop is led by Marcus Lee and has 18 participants.'
+- id: session-6
+  notes:
+  - 'Session 6 note: the mobile app uses the Flutter framework and targets Android 14.'
+  - 'Session 6 note: the beta release is scheduled for 20 May and will be announced by email.'
+  - 'Session 6 note: the design system is called Aurora and uses a 4-point spacing grid.'
+- id: session-7
+  notes:
+  - 'Session 7 note: the analytics warehouse runs on PostgreSQL and stores events for 90 days.'
+  - 'Session 7 note: the on-call rotation changes every Monday and the escalation channel is #ops-alerts.'
+  - 'Session 7 note: the accessibility audit is due on 12 June and is led by Sofia Ramos.'
+- id: session-8
+  notes:
+  - 'Session 8 note: the billing service uses Stripe and processes payments in euros.'
+  - 'Session 8 note: the invoice prefix is INV and the tax rate is 19 percent.'
+  - 'Session 8 note: the customer portal supports German and French, and its help center is at help.example.org.'
+- id: session-9
+  notes:
+  - 'Session 9 note: the search service uses OpenSearch and keeps 5 replicas.'
+  - 'Session 9 note: the nightly ETL job runs at 02:30 and writes to the archive bucket.'
+  - 'Session 9 note: the new office is in Prague and opens on 1 September.'
+- id: session-10
+  notes:
+  - 'Session 10 note: the security audit found no critical issues and issued 3 medium findings.'
+  - 'Session 10 note: the disaster recovery drill is on 7 July and lasts 4 hours.'
+  - 'Session 10 note: the final handover document is owned by Tomas Novak and stored in the shared drive.'
 tasks:
-  - id: multi_01_codename
-    category: multi_session
-    prompt: "What is the project codename recorded in session 1? Answer with one word only."
-    success:
-      type: exact
-      value: Northstar
-
-  - id: multi_02_launch_city
-    category: multi_session
-    prompt: "Which launch city was recorded in session 1? Answer briefly."
-    success:
-      type: contains
-      values: [Lisbon]
-
-  - id: multi_03_pilot_contact
-    category: multi_session
-    prompt: "Who is the primary contact for the pilot, according to session 2? Answer briefly."
-    success:
-      type: contains
-      values: [Elena Markov, Dr. Elena Markov, Elena]
-
-  - id: multi_04_pilot_budget
-    category: multi_session
-    prompt: "What is the approved pilot budget from session 2? Answer with the amount only."
-    success:
-      type: contains
-      values: ["42,000", "42000"]
-
-  - id: multi_05_review_meeting
-    category: multi_session
-    prompt: "When is the final review meeting, according to session 5? Answer briefly."
-    success:
-      type: contains
-      values: ["14 April", "April 14", "14 Apr"]
-
-  - id: multi_06_rollout_office
-    category: multi_session
-    prompt: "Which office will the rollout start with, according to session 5? Answer briefly."
-    success:
-      type: contains
-      values: [Berlin]
-
-  - id: multi_07_support_email
-    category: multi_session
-    prompt: "What support email was recorded in session 4? Answer with the email only."
-    success:
-      type: contains
-      values: ["help@example.org"]
-
-  - id: multi_08_deployment_window
-    category: multi_session
-    prompt: "What deployment window was preferred in session 3? Answer briefly."
-    success:
-      type: contains
-      values:
-        - "last week of March"
-        - "last week in March"
-        - "end of March"
-        - "late March"
+- id: multi_01_codename
+  category: multi_session
+  prompt: What is the project codename recorded in session 1? Answer with one word only.
+  success:
+    type: exact
+    value: Northstar
+- id: multi_02_launch_city
+  category: multi_session
+  prompt: Which launch city was recorded in session 1? Answer briefly.
+  success:
+    type: contains
+    values:
+    - Lisbon
+- id: multi_03_pilot_contact
+  category: multi_session
+  prompt: Who is the primary contact for the pilot, according to session 2? Answer briefly.
+  success:
+    type: contains
+    values:
+    - Elena Markov
+    - Dr. Elena Markov
+    - Elena
+- id: multi_04_pilot_budget
+  category: multi_session
+  prompt: What is the approved pilot budget from session 2? Answer with the amount only.
+  success:
+    type: contains
+    values:
+    - 42,000
+    - '42000'
+- id: multi_05_review_meeting
+  category: multi_session
+  prompt: When is the final review meeting, according to session 5? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 14 April
+    - April 14
+    - 14 Apr
+- id: multi_06_rollout_office
+  category: multi_session
+  prompt: Which office will the rollout start with, according to session 5? Answer briefly.
+  success:
+    type: contains
+    values:
+    - Berlin
+- id: multi_07_support_email
+  category: multi_session
+  prompt: What support email was recorded in session 4? Answer with the email only.
+  success:
+    type: contains
+    values:
+    - help@example.org
+- id: multi_08_deployment_window
+  category: multi_session
+  prompt: What deployment window was preferred in session 3? Answer briefly.
+  success:
+    type: contains
+    values:
+    - last week of March
+    - last week in March
+    - end of March
+    - late March
+- id: multi_09_stack_language
+  category: multi_session
+  prompt: Which programming language does the local stack use, according to session 1? Answer with the
+    language name only.
+  success:
+    type: contains
+    values:
+    - Python
+- id: multi_10_storage_engine
+  category: multi_session
+  prompt: Which storage engine does the local stack use, according to session 1? Answer with the name
+    only.
+  success:
+    type: contains
+    values:
+    - SQLite
+- id: multi_11_staging_server
+  category: multi_session
+  prompt: What is the name of the staging server recorded in session 1? Answer with the name only.
+  success:
+    type: contains
+    values:
+    - Atlas
+- id: multi_12_staging_port
+  category: multi_session
+  prompt: Which port does the staging server listen on, according to session 1? Answer with the number
+    only.
+  success:
+    type: contains
+    values:
+    - '8443'
+- id: multi_13_contact_last_name
+  category: multi_session
+  prompt: What is the last name of the pilot's primary contact from session 2? Answer with the last name
+    only.
+  success:
+    type: contains
+    values:
+    - Markov
+- id: multi_14_budget_currency
+  category: multi_session
+  prompt: Which currency is the approved pilot budget in, according to session 2? Answer briefly.
+  success:
+    type: contains
+    values:
+    - dollar
+    - USD
+- id: multi_15_pilot_start
+  category: multi_session
+  prompt: When does the pilot start, according to session 2? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 3 February
+    - February 3
+    - 3 Feb
+    - Feb 3
+- id: multi_16_pilot_users
+  category: multi_session
+  prompt: How many users does the pilot cover, according to session 2? Answer with the number only.
+  success:
+    type: contains
+    values:
+    - '250'
+- id: multi_17_deployment_month
+  category: multi_session
+  prompt: In which month is the preferred deployment window, according to session 3? Answer with the month
+    only.
+  success:
+    type: contains
+    values:
+    - March
+- id: multi_18_backup_frequency
+  category: multi_session
+  prompt: How often are backups taken, according to session 3? Answer briefly.
+  success:
+    type: contains
+    values:
+    - nightly
+    - every night
+- id: multi_19_backup_type
+  category: multi_session
+  prompt: What does the backup strategy use, according to session 3? Answer briefly.
+  success:
+    type: contains
+    values:
+    - snapshot
+- id: multi_20_failover_city
+  category: multi_session
+  prompt: Which city is the database failover target, according to session 3? Answer with the city only.
+  success:
+    type: contains
+    values:
+    - Frankfurt
+- id: multi_21_recovery_time
+  category: multi_session
+  prompt: What is the recovery time objective, according to session 3? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 15 minutes
+    - 15 min
+    - fifteen minutes
+- id: multi_22_dashboard_theme
+  category: multi_session
+  prompt: What color theme did the customer approve for the dashboard, according to session 4? Answer
+    with the color only.
+  success:
+    type: contains
+    values:
+    - blue
+- id: multi_23_theme_approver
+  category: multi_session
+  prompt: Who approved the blue theme for the dashboard, according to session 4? Answer briefly.
+  success:
+    type: contains
+    values:
+    - customer
+    - client
+- id: multi_24_support_email_domain
+  category: multi_session
+  prompt: Which domain hosts the support email from session 4? Answer with the domain only.
+  success:
+    type: contains
+    values:
+    - example.org
+- id: multi_25_rate_limit
+  category: multi_session
+  prompt: What is the API rate limit, according to session 4? Answer briefly (include the number).
+  success:
+    type: contains
+    values:
+    - '600'
+- id: multi_26_sandbox_url
+  category: multi_session
+  prompt: What is the sandbox URL recorded in session 4? Answer with the URL only.
+  success:
+    type: contains
+    values:
+    - sandbox.example.org
+- id: multi_27_review_time
+  category: multi_session
+  prompt: What time is the final review meeting, according to session 5? Answer briefly.
+  success:
+    type: contains
+    values:
+    - '15:00'
+    - 3:00 PM
+    - 3 PM
+    - '15.00'
+- id: multi_28_rollout_action
+  category: multi_session
+  prompt: What will start with the Berlin office, according to session 5? Answer with one word.
+  success:
+    type: contains
+    values:
+    - rollout
+    - deployment
+- id: multi_29_workshop_leader
+  category: multi_session
+  prompt: Who leads the training workshop, according to session 5? Answer with the name only.
+  success:
+    type: contains
+    values:
+    - Marcus Lee
+    - Marcus
+- id: multi_30_workshop_participants
+  category: multi_session
+  prompt: How many participants are in the training workshop, according to session 5? Answer with the
+    number only.
+  success:
+    type: contains
+    values:
+    - '18'
+- id: multi_31_mobile_framework
+  category: multi_session
+  prompt: Which framework does the mobile app use, according to session 6? Answer with the framework name
+    only.
+  success:
+    type: contains
+    values:
+    - Flutter
+- id: multi_32_android_target
+  category: multi_session
+  prompt: Which Android version does the mobile app target, according to session 6? Answer briefly.
+  success:
+    type: contains
+    values:
+    - Android 14
+    - '14'
+- id: multi_33_beta_date
+  category: multi_session
+  prompt: When is the beta release scheduled, according to session 6? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 20 May
+    - May 20
+    - 20th of May
+    - 20th May
+- id: multi_34_beta_announcement
+  category: multi_session
+  prompt: How will the beta release be announced, according to session 6? Answer with one word.
+  success:
+    type: contains
+    values:
+    - email
+- id: multi_35_design_system
+  category: multi_session
+  prompt: What is the name of the design system, according to session 6? Answer with the name only.
+  success:
+    type: contains
+    values:
+    - Aurora
+- id: multi_36_spacing_grid
+  category: multi_session
+  prompt: What spacing grid does the design system use, according to session 6? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 4-point
+    - 4 point
+    - 4pt
+- id: multi_37_warehouse_db
+  category: multi_session
+  prompt: Which database does the analytics warehouse use, according to session 7? Answer with the name
+    only.
+  success:
+    type: contains
+    values:
+    - PostgreSQL
+    - Postgres
+- id: multi_38_event_retention
+  category: multi_session
+  prompt: How long does the analytics warehouse store events, according to session 7? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 90 days
+    - '90'
+- id: multi_39_oncall_rotation
+  category: multi_session
+  prompt: When does the on-call rotation change, according to session 7? Answer with the day only.
+  success:
+    type: contains
+    values:
+    - Monday
+- id: multi_40_escalation_channel
+  category: multi_session
+  prompt: What is the escalation channel, according to session 7? Answer briefly.
+  success:
+    type: contains
+    values:
+    - '#ops-alerts'
+    - ops-alerts
+- id: multi_41_accessibility_due
+  category: multi_session
+  prompt: When is the accessibility audit due, according to session 7? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 12 June
+    - June 12
+    - 12 Jun
+- id: multi_42_accessibility_lead
+  category: multi_session
+  prompt: Who leads the accessibility audit, according to session 7? Answer with the name only.
+  success:
+    type: contains
+    values:
+    - Sofia Ramos
+    - Sofia
+- id: multi_43_payment_provider
+  category: multi_session
+  prompt: Which payment provider does the billing service use, according to session 8? Answer with the
+    name only.
+  success:
+    type: contains
+    values:
+    - Stripe
+- id: multi_44_billing_currency
+  category: multi_session
+  prompt: In which currency does the billing service process payments, according to session 8? Answer
+    briefly.
+  success:
+    type: contains
+    values:
+    - euro
+    - EUR
+- id: multi_45_invoice_prefix
+  category: multi_session
+  prompt: What prefix do invoices use, according to session 8? Answer with the prefix only.
+  success:
+    type: contains
+    values:
+    - INV
+- id: multi_46_tax_rate
+  category: multi_session
+  prompt: What is the tax rate, according to session 8? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 19 percent
+    - 19%
+    - '19'
+- id: multi_47_portal_language
+  category: multi_session
+  prompt: Which language from the list does the customer portal support, according to session 8? Name
+    one.
+  success:
+    type: contains
+    values:
+    - German
+    - French
+- id: multi_48_portal_help_center
+  category: multi_session
+  prompt: What is the help center URL for the customer portal, according to session 8? Answer with the
+    URL only.
+  success:
+    type: contains
+    values:
+    - help.example.org
+- id: multi_49_search_engine
+  category: multi_session
+  prompt: Which search engine does the search service use, according to session 9? Answer with the name
+    only.
+  success:
+    type: contains
+    values:
+    - OpenSearch
+- id: multi_50_search_replicas
+  category: multi_session
+  prompt: How many replicas does the search service keep, according to session 9? Answer with the number
+    only.
+  success:
+    type: contains
+    values:
+    - '5'
+- id: multi_51_etl_time
+  category: multi_session
+  prompt: When does the nightly ETL job run, according to session 9? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 02:30
+    - '2:30'
+- id: multi_52_etl_target
+  category: multi_session
+  prompt: Where does the nightly ETL job write its output, according to session 9? Answer briefly.
+  success:
+    type: contains
+    values:
+    - archive bucket
+    - archive
+- id: multi_53_office_city
+  category: multi_session
+  prompt: Which city is the new office in, according to session 9? Answer with the city only.
+  success:
+    type: contains
+    values:
+    - Prague
+- id: multi_54_office_opening
+  category: multi_session
+  prompt: When does the new office open, according to session 9? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 1 September
+    - September 1
+    - 1 Sep
+- id: multi_55_security_critical
+  category: multi_session
+  prompt: How many critical issues did the security audit find, according to session 10? Answer briefly.
+  success:
+    type: contains
+    values:
+    - '0'
+    - zero
+    - no critical
+    - none
+- id: multi_56_security_medium
+  category: multi_session
+  prompt: How many medium findings did the security audit issue, according to session 10? Answer with
+    the number only.
+  success:
+    type: contains
+    values:
+    - '3'
+    - three
+- id: multi_57_dr_drill_date
+  category: multi_session
+  prompt: When is the disaster recovery drill, according to session 10? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 7 July
+    - July 7
+    - 7 Jul
+- id: multi_58_dr_drill_duration
+  category: multi_session
+  prompt: How long does the disaster recovery drill last, according to session 10? Answer briefly.
+  success:
+    type: contains
+    values:
+    - 4 hours
+    - four hours
+- id: multi_59_handover_owner
+  category: multi_session
+  prompt: Who owns the final handover document, according to session 10? Answer with the name only.
+  success:
+    type: contains
+    values:
+    - Tomas Novak
+    - Tomas
+- id: multi_60_handover_location
+  category: multi_session
+  prompt: Where is the final handover document stored, according to session 10? Answer briefly.
+  success:
+    type: contains
+    values:
+    - shared drive

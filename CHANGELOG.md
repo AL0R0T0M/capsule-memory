@@ -6,12 +6,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Release dates: `2026-12-28` for 0.6.0 (initial public release) and `2026-12-31` for 1.0.0
-(prototype closed); 0.7.0–0.11.0 follow their merged commits (`2026-12-30`–`2026-12-31`).
+Release dates: `2026-12-28` for 0.6.0 (initial public release), `2026-12-31` for 1.0.0
+(prototype closed) and `2027-01-01` for 1.1.0; 0.7.0–0.11.0 follow their merged commits
+(`2026-12-30`–`2026-12-31`).
 Earlier phases 0.1.0–0.5.0 are marked `TBD` because their historical dates were not preserved.
 See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
-## [Unreleased]
+## [1.1.0] - 2027-01-01
 
 ### Added
 
@@ -35,6 +36,20 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   newlines/control characters, deduplicated, sorted, length/count-bounded; without
   warnings the prompt is byte-for-byte identical to the previous one. Docs/architecture
   updated; tests in `test_llm.py`, `test_llm_ollama.py`, `test_provenance_warnings.py`.
+- Stronger Benchmark 2 rerun (v1.1.0): 21/21 deterministic system checks (adds
+  `outcome_04_routing_enabled` for #28); 60 multi-session tasks (10 sessions × 3 notes;
+  the original 8 tasks are preserved), 12 isolated outcome-reuse tasks and 12 isolated
+  provenance/NSI tasks, each run 3 times at `temperature=0.3` without `llm_seed`;
+  ablations `B`/`C_full`/`C_no_outcome`/`C_no_provenance`; paired cluster bootstrap 95%
+  CIs (10,000 resamples, fixed seed) and per-repeat min/max. Results: multi-session
+  B 176/180 vs `C_full` 176/180 (97.8%, diff 0.0 pp, 95% CI −1.7…+1.7 pp); outcome
+  `C_full` 36/36 (100%) vs B 0/36 and `C_no_outcome` 0/36; provenance/NSI `C_full` 15/36
+  (41.7%) vs B 0/36 (0%) and `C_no_provenance` 4/36 (11.1%), `C_full` − `C_no_provenance`
+  +30.6 pp (95% CI +8.3…+55.6 pp). Prefetch/GC are documented as not applicable to LLM
+  ablations (covered by system checks). `docs/BENCHMARK2.md` / `.ru.md` and
+  `docs/BENCHMARK2_RESULTS_1.5B.json` updated (previous v1.0.0 headline kept), README and
+  Benchmark 1 docs links updated; version bumped to `1.1.0`. Negative/low results and
+  limitations are documented honestly.
 - Opt-in `bfloat16` storage for ADPT and KVPT (#19): two-byte little-endian
   values, direct binary64 round-to-nearest-even, finite overflow validation,
   CLI/Settings selection, and matching KV prefetch size accounting. Existing
@@ -47,8 +62,8 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   Ollama/fastembed smoke; `benchmarks2/results/` ignored.
 - `docs/BENCHMARK2.md` / `.ru.md` and `docs/BENCHMARK2_RESULTS_1.5B.json`: 20/20 system
   checks pass; multi-session LLM is 8/8 for both B and C (no C-over-B gain measured);
-  outcome-aware routing and provenance/NSI status in LLM context are documented gaps
-  tracked in #28/#29.
+  the gaps found then (#28/#29) are implemented in 1.1.0 and the stronger rerun below
+  replaces the initial report.
 - `benchmarks/` A/B/C harness (issue #22): 20 automated self-contained tasks (7 coding, 7 QA,
   6 multi-step) plus 2 optional human tasks; `benchmarks/run.py` CLI with
   `--config A|B|C`, `--tasks-file`, `--model`, `--out`, `--seed`; A=last-220-word
@@ -69,9 +84,9 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 - Docs: clarify Benchmark 1 scope ("What this benchmark does not measure") and link
   follow-up #25 (Benchmark 2: differentiating features); CONTRIBUTING/ARCHITECTURE
   updated.
-- Benchmark 1 docs now link the implemented Benchmark 2; `TODO(Post-prototype)` replaces
-  the Benchmark 2 row with the two gaps found by it (#28, #29); CONTRIBUTING drops #25;
-  CI lint includes `benchmarks2`.
+- Benchmark 1 docs now link the implemented Benchmark 2; the temporary
+  `TODO(Post-prototype)` rows for the gaps found by it (#28, #29) were removed after both
+  features landed; CONTRIBUTING drops #25; CI lint includes `benchmarks2`.
 
 ## [1.0.0] - 2026-12-31
 

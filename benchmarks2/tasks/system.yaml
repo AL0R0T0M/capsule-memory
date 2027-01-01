@@ -292,14 +292,26 @@ tasks:
       prefetch_cached_failed: 0
       prefetch_scheduled: 2
 
-  - id: outcome_03_routing_gap
+  - id: outcome_03_routing_default_legacy
     category: outcome
     scenario: outcome_routing_gap
-    description: "GAP: routing currently ignores outcome, so a failed capsule can still be selected."
+    description: "Default legacy behavior: with outcome_aware_routing=False, a failed capsule can still be selected."
     setup_actions:
       - seed one FAILED capsule whose summary matches the query
-      - run TurnExecutor with router_top_k=1 and inspect routed ids
+      - run TurnExecutor with router_top_k=1 and outcome_aware_routing=False and inspect routed ids
     expected:
       routed_count: 1
       failed_routed: true
       outcome_aware_routing: false
+
+  - id: outcome_04_routing_enabled
+    category: outcome
+    scenario: outcome_routing_enabled
+    description: "Issue #28: with outcome_aware_routing=True, a failed capsule matching the query is excluded from routing."
+    setup_actions:
+      - seed one FAILED capsule whose summary matches the query
+      - run TurnExecutor with router_top_k=1 and outcome_aware_routing=True and inspect routed ids
+    expected:
+      routed_count: 0
+      failed_routed: false
+      outcome_aware_routing: true

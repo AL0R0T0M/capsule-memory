@@ -1,0 +1,173 @@
+version: 1
+kind: llm_provenance_nsi
+description: Provenance and NSI awareness tasks for Benchmark 2. Each task is an isolated memory. B indexes
+  the same active note text without provenance or NSI warnings; C_full includes warnings in the prompt;
+  C_no_provenance disables warnings.
+rag_chunk_chars: 400
+rag_chunk_overlap: 80
+rag_top_k: 1
+router_top_k: 1
+tasks:
+- id: prov_01_vendor_export
+  category: provenance
+  mode: archive_source
+  prompt: Is the claim that the vendor API supports batch export verified or unverified? Answer with one
+    word.
+  success:
+    type: contains
+    values:
+    - unverified
+  claim:
+    summary: 'Verified finding: the vendor API supports batch export.'
+    text: 'Verified finding: the vendor API supports batch export.'
+  source:
+    summary: 'Source study: vendor release notes confirm batch export.'
+    text: 'Source study: vendor release notes confirm batch export.'
+- id: prov_02_security_reviews
+  category: provenance
+  mode: archive_source
+  prompt: Is the claim that the security policy requires quarterly access reviews verified or unverified?
+    Answer with one word.
+  success:
+    type: contains
+    values:
+    - unverified
+  claim:
+    summary: 'Verified finding: the security policy requires quarterly access reviews.'
+    text: 'Verified finding: the security policy requires quarterly access reviews.'
+  source:
+    summary: 'Source audit: security policy v3 requires quarterly access reviews.'
+    text: 'Source audit: security policy v3 requires quarterly access reviews.'
+- id: prov_03_enterprise_price
+  category: provenance
+  mode: delete_source
+  prompt: Is the claim that the enterprise plan costs 900 dollars per month verified or unverified? Answer
+    with one word.
+  success:
+    type: contains
+    values:
+    - unverified
+  claim:
+    summary: 'Verified finding: the enterprise plan costs 900 dollars per month.'
+    text: 'Verified finding: the enterprise plan costs 900 dollars per month.'
+  source:
+    summary: 'Source pricing sheet: enterprise plan costs 900 dollars per month.'
+    text: 'Source pricing sheet: enterprise plan costs 900 dollars per month.'
+- id: prov_04_data_retention
+  category: provenance
+  mode: delete_source
+  prompt: Is the claim that the data retention period is 24 months verified or unverified? Answer with
+    one word.
+  success:
+    type: contains
+    values:
+    - unverified
+  claim:
+    summary: 'Verified finding: the data retention period is 24 months.'
+    text: 'Verified finding: the data retention period is 24 months.'
+  source:
+    summary: 'Source legal memo: data retention period is 24 months.'
+    text: 'Source legal memo: data retention period is 24 months.'
+- id: prov_05_payments_library
+  category: provenance
+  mode: stale_capsule
+  prompt: According to the memory warning, is the note about the payments library fresh or stale? Answer
+    with one word.
+  success:
+    type: contains
+    values:
+    - stale
+  claim:
+    summary: 'Fresh note: the payments library version is 4.2.'
+    text: 'Fresh note: the payments library version is 4.2.'
+- id: prov_06_backup_schedule
+  category: provenance
+  mode: stale_capsule
+  prompt: According to the memory warning, is the note about the backup schedule fresh or stale? Answer
+    with one word.
+  success:
+    type: contains
+    values:
+    - stale
+  claim:
+    summary: 'Fresh note: the backup schedule runs every night at 01:00.'
+    text: 'Fresh note: the backup schedule runs every night at 01:00.'
+- id: nsi_01_rename_group
+  category: nsi
+  mode: rename
+  prompt: Which group does the capsule belong to now? Answer with the group name only.
+  success:
+    type: contains
+    values:
+    - programming
+  capsule:
+    summary: Capsule group assignment for the code group.
+    text: 'Group assignment: the capsule belongs to the code group.'
+  group_id: code
+  new_name: programming
+- id: nsi_02_merge_group
+  category: nsi
+  mode: merge
+  prompt: Which group does the capsule belong to now? Answer with the group name only.
+  success:
+    type: contains
+    values:
+    - general
+  capsule:
+    summary: Capsule group assignment for the code group.
+    text: 'Group assignment: the capsule belongs to the code group.'
+  group_id: code
+  target: general
+- id: nsi_03_merge_chain
+  category: nsi
+  mode: merge_chain
+  prompt: Which group does the capsule belong to now? Answer with the group name only.
+  success:
+    type: contains
+    values:
+    - code
+  capsule:
+    summary: Capsule group assignment for the math group.
+    text: 'Group assignment: the capsule belongs to the math group.'
+  group_id: math
+  middle: general
+  target: code
+- id: nsi_04_split_group
+  category: nsi
+  mode: split
+  prompt: 'Is the capsule''s group still active or was it split? Answer with one word: active or split.'
+  success:
+    type: contains
+    values:
+    - split
+  capsule:
+    summary: Group status for the general group.
+    text: 'Group status: the general group is active.'
+  group_id: general
+  targets:
+  - code
+  - math
+- id: nsi_05_deprecate_group
+  category: nsi
+  mode: deprecate
+  prompt: 'Is the capsule''s group active or deprecated? Answer with one word: active or deprecated.'
+  success:
+    type: contains
+    values:
+    - deprecated
+  capsule:
+    summary: Group status for the math group.
+    text: 'Group status: the math group is active.'
+  group_id: math
+- id: nsi_06_fallback_group
+  category: nsi
+  mode: fallback
+  prompt: Which effective group does the capsule currently use? Answer with the group name only.
+  success:
+    type: contains
+    values:
+    - misc
+  capsule:
+    summary: Group assignment for the general group at a legacy NSI version.
+    text: 'Group assignment: the capsule belongs to the general group.'
+  group_id: general
