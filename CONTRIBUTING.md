@@ -80,6 +80,8 @@ good first issues.
 6. Add an entry under `## [Unreleased]` in both `CHANGELOG.md` and `CHANGELOG.ru.md`.
 7. Open the PR using the template; CI runs ruff, `mypy --strict src` and pytest with the
    coverage gate.
+8. Never commit secrets: `.env` and `.env.*` are gitignored — copy `.env.example` to `.env`
+   for local keys such as `OPENCODE_API_KEY`.
 
 ## Code style
 

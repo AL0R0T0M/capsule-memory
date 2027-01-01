@@ -83,6 +83,9 @@ routing, KV checkpoints, prefetch, GC, cascading delete and isolated Phase 6 blo
 [docs/DETAILED.md](docs/DETAILED.md) for the full technical tour and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete design.
 
+Local keys: `.env` and `.env.*` are ignored by git. Copy `.env.example` to `.env` and fill
+in local values (for example `OPENCODE_API_KEY`); never commit real keys.
+
 ## How it works (short)
 
 1. **Capsule** — one successful attempt stored as a binary `.capsule` file (header, meta,

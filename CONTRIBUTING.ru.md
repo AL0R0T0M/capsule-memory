@@ -81,6 +81,8 @@ good first issues.
 6. Добавьте запись в `## [Unreleased]` в обоих `CHANGELOG.md` и `CHANGELOG.ru.md`.
 7. Откройте PR по шаблону; CI запускает ruff, `mypy --strict src` и pytest с порогом
    покрытия.
+8. Никогда не коммитьте секреты: `.env` и `.env.*` игнорируются git — скопируйте
+   `.env.example` в `.env` для локальных ключей, например `OPENCODE_API_KEY`.
 
 ## Стиль кода
 

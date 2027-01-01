@@ -57,6 +57,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frontier OpenAI/Anthropic API остаются `not measured (no API key/budget provided)`.
   `docs/BENCHMARK2_RESULTS_1.5B.json` и Benchmark 1 не тронуты.
 
+### Security
+
+- `.env` и `.env.*` игнорируются git, добавлен `.env.example` только с плейсхолдерами;
+  README/CONTRIBUTING (EN/RU) описывают копирование `.env.example` в `.env` для локальных
+  ключей, например `OPENCODE_API_KEY`.
+
 ## [1.1.0] - 2027-01-01
 
 ### Added
