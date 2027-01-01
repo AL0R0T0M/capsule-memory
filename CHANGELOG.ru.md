@@ -15,6 +15,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Опциональный in-process GGUF backend `llama_cpp` (#20):
+  `Settings.llm_backend="llama_cpp"`, `llm_model_path` (путь к GGUF),
+  `llm_n_gpu_layers` (дефолт 0, ge=-1), ленивый импорт `llama-cpp-python` через
+  опциональный extra `llama-cpp` (`uv sync --extra llama-cpp`; обязательной зависимости
+  нет), `LlamaCppBackend` в `runtime/llm_llama_cpp.py`, `check_available()`/`generate()`
+  с общим промптом + warnings и понятными подсказками `LLMUnavailableError`; дефолт
+  `llm_backend="fake"` не изменён; mock + slow smoke-тесты; обновлены README EN/RU,
+  ARCHITECTURE TODO и CONTRIBUTING; файловая persistence нативного состояния
+  (`state_save_file`/`state_load_file`) отложена в #38 (in-memory
+  `save_state`/`load_state` удалены как неиспользуемые).
 - OpenAI-совместимый Chat Completions backend OpenCode Go (`llm_backend="opencode_go"`):
   `OpenAICompatBackend` использует только stdlib `urllib`, читает `OPENCODE_API_KEY` из
   окружения во время запроса (никогда не хранит/не логирует/не коммитит), проверяет

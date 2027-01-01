@@ -64,6 +64,8 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
     # 0.11.0: opt-in real local LLM (default fake keeps deterministic behavior)
     assert settings.llm_backend == "fake"
     assert settings.llm_model == "qwen2.5:1.5b-instruct"
+    assert settings.llm_model_path is None
+    assert settings.llm_n_gpu_layers == 0
     assert settings.llm_base_url == "http://localhost:11434"
     assert settings.llm_opencode_base_url == "https://opencode.ai/inference/go"
     assert settings.llm_n_ctx == 4096
@@ -120,7 +122,10 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
         ({"adapter_stale_after_days": 0.0}, "greater than 0"),
         ({"embed_backend": "openai"}, "Input should be 'hash' or 'fastembed'"),
         ({"fastembed_model": ""}, "at least 1 character"),
-        ({"llm_backend": "openai"}, "Input should be 'fake', 'ollama' or 'opencode_go'"),
+        (
+            {"llm_backend": "openai"},
+            "Input should be 'fake', 'ollama', 'llama_cpp' or 'opencode_go'",
+        ),
         ({"llm_model": ""}, "at least 1 character"),
         ({"llm_model": "   "}, "must not be blank"),
         ({"llm_base_url": ""}, "at least 1 character"),
@@ -130,6 +135,7 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
         ({"llm_opencode_base_url": "not-a-url"}, "must be an http\\(s\\) URL"),
         ({"llm_opencode_base_url": "ftp://opencode.ai/inference/go"}, "must be an http\\(s\\) URL"),
         ({"llm_n_ctx": 0}, "greater than or equal to 1"),
+        ({"llm_n_gpu_layers": -2}, "greater than or equal to -1"),
         ({"llm_max_tokens": 0}, "greater than or equal to 1"),
         ({"llm_temperature": -0.1}, "greater than or equal to 0"),
         ({"llm_temperature": 2.1}, "less than or equal to 2"),
@@ -202,6 +208,33 @@ def test_llm_settings_accept_values_and_env_override(
     assert env.llm_base_url == "http://localhost:11435"
     assert (env.llm_n_ctx, env.llm_max_tokens) == (8192, 128)
     assert (env.llm_temperature, env.llm_timeout_seconds) == (0.5, 15.0)
+
+
+def test_llama_cpp_settings_accept_values_and_env_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    direct_model = tmp_path / "direct.gguf"
+    direct = Settings(  # type: ignore[call-arg]
+        _env_file=None,
+        data_dir=tmp_path,
+        llm_backend="llama_cpp",
+        llm_model_path=direct_model,
+        llm_n_gpu_layers=-1,
+    )
+    assert direct.llm_backend == "llama_cpp"
+    assert direct.llm_model_path == direct_model
+    assert direct.llm_n_gpu_layers == -1
+    assert direct.llm_model == "qwen2.5:1.5b-instruct"
+    assert direct.llm_base_url == "http://localhost:11434"
+
+    env_model = tmp_path / "env.gguf"
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_BACKEND", "llama_cpp")
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_MODEL_PATH", str(env_model))
+    monkeypatch.setenv("CAPSULE_MEMORY_LLM_N_GPU_LAYERS", "12")
+    env = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert env.llm_backend == "llama_cpp"
+    assert env.llm_model_path == env_model
+    assert env.llm_n_gpu_layers == 12
 
 
 def test_opencode_llm_settings_accept_values_and_env_override(

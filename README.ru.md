@@ -9,7 +9,7 @@ v1.1.0 (прототип закрыт в v1.0.0).
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.89%](https://img.shields.io/badge/coverage-96.89%25-brightgreen.svg)](#статус-прототип-закрыт)
+[![Coverage: 96.91%](https://img.shields.io/badge/coverage-96.91%25-brightgreen.svg)](#статус-прототип-закрыт)
 
 > Референсный прототип капсульной памяти для LLM: бинарные капсулы на диске, графовый
 > индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
@@ -207,6 +207,32 @@ uv run python scripts/check_multilingual_fastembed.py
   альтернативы: `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` (768
   размерностей, ~1 ГБ) и `intfloat/multilingual-e5-large` (1024, ~2.24 ГБ, нужны префиксы).
 
+## Локальная модель GGUF через llama.cpp
+
+Укажите путь к своему файлу GGUF. Сервер не нужен.
+
+```bash
+uv sync --extra llama-cpp
+export CAPSULE_MEMORY_LLM_BACKEND=llama_cpp
+export CAPSULE_MEMORY_LLM_MODEL_PATH=/path/to/model.gguf
+uv run --extra llama-cpp capsule-memory llm status
+uv run --extra llama-cpp capsule-memory llm generate "What is a capsule?"
+```
+
+По умолчанию используется CPU (`llm_n_gpu_layers=0`). Для сборки с GPU задайте число
+выгружаемых слоёв в `CAPSULE_MEMORY_LLM_N_GPU_LAYERS` (0, 1, …, -1; `-1` — все слои); путь к
+модели — `CAPSULE_MEMORY_LLM_MODEL_PATH` (`Settings.llm_model_path`). При ошибке загрузки
+возвращается `LLMUnavailableError` с подсказками. Бэкенд fake остаётся вариантом по
+умолчанию.
+
+> **Примечание о сборке:** `llama-cpp-python` — только **опциональный** extra (`uv sync
+> --extra llama-cpp`); обычный `uv sync`/CI его не устанавливает. В `uv.lock` это sdist
+> (~79 МБ, без wheel), поэтому установка extra может потребовать C/C++ toolchain — на
+> Windows MSVC Build Tools; GPU-сборка зависит от выбранного wheel/backend
+> `llama-cpp-python`. Файловая persistence нативного состояния (`state_save_file`/
+> `state_load_file`) пока не реализована; см.
+> [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38).
+
 ## Реальная локальная LLM (Ollama)
 
 `llm_backend="fake"` остаётся дефолтом: детерминированный `FakeLLMBackend` не требует модели
@@ -224,7 +250,8 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 
 В PowerShell используйте `$env:CAPSULE_MEMORY_LLM_BACKEND = "ollama"` и т.д. или
 `Settings(llm_backend="ollama", llm_model=...)`. Настройки: `llm_backend` (`fake` | `ollama` |
-`opencode_go`), `llm_model` (`qwen2.5:1.5b-instruct` по умолчанию), `llm_base_url`
+`llama_cpp` | `opencode_go`), `llm_model` (`qwen2.5:1.5b-instruct` по умолчанию),
+`llm_model_path` (путь к GGUF, по умолчанию `None`), `llm_n_gpu_layers` (0), `llm_base_url`
 (`http://localhost:11434`), `llm_opencode_base_url` (`https://opencode.ai/inference/go`),
 `llm_n_ctx` (4096), `llm_max_tokens` (512), `llm_temperature`
 (0.0, диапазон 0–2), `llm_timeout_seconds` (60). Для 8 ГБ VRAM: модели 1.5B–3B комфортны,
@@ -235,8 +262,9 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 опускается: fake-капсулы/trace не меняются). Недоступный сервер/модель поднимает
 `LLMUnavailableError` с подсказкой `ollama serve` / `ollama pull <model>` — тихого fallback
 на fake нет. По-прежнему fake/неизменно: KV-чекпоинты (`.kvpt`), прокси `attention_ema`
-(реальное внимание — TODO), веса/композиция LoRA; `llama.cpp`/`transformers` не входят
-(`LLMBackend` расширяемый). Медленные тесты: `uv run pytest -m slow` — Ollama-тесты
+(реальное внимание — TODO), веса/композиция LoRA; `transformers`-бэкенд не входит
+(`LLMBackend` расширяемый; опциональный `llama_cpp` описан выше). Медленные тесты:
+`uv run pytest -m slow` — Ollama-тесты
 пропускаются с понятной причиной, если сервер/модель недоступны; базовый CI их не запускает
 и не требует установки Ollama.
 
@@ -326,11 +354,12 @@ Capsule Memory — **закрытый референсный прототип** 
 * **Пост-прототип 0.11.0** — opt-in генерация ответов реальной локальной LLM через
   Ollama (`LLMBackend`, `llm_backend="ollama"`, CLI `llm status`/`generate`; дефолт —
   детерминированный `FakeLLMBackend`; issue #5).
-* **1233 тестов passed, 1 skipped, 11 slow-тестов deselected** в базовом CI (опциональные
+* **1244 тестов passed, 1 skipped, 12 slow-тестов deselected** в базовом CI (опциональные
   extras и модели Ollama не требуются; медленные real-model тесты запускаются через
-  `uv run pytest -m slow`; Ollama-тесты пропускаются, если сервер/модель недоступны).
-* **Покрытие 96.89%** (branch coverage; порог — 80%).
-* **63 исходных файла под `mypy --strict`**, плюс `ruff check src tests scripts benchmarks benchmarks2`.
+  `uv run pytest -m slow`; тесты опциональных backend'ов пропускаются, если пакет/модель
+  недоступны).
+* **Покрытие 96.91%** (branch coverage; порог — 80%).
+* **64 исходных файла под `mypy --strict`**, плюс `ruff check src tests scripts benchmarks benchmarks2`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
 * **Версия 1.1.0**; история семантического версионирования — в
@@ -371,7 +400,8 @@ Follow-up прогоны в том же отчёте: полный **`qwen2.5:7b
 Это прототип; следующие пункты осознанно вне его скоупа и помечены `TODO(Post-prototype)`
 (обоснования — в таблице архитектуры):
 
-* другие real-LLM бэкенды (`llama.cpp`/`transformers`) и реальный prefill; реальные
+* `transformers`-бэкенд и реальный prefill (опциональный `llama_cpp` GGUF-бэкенд доступен
+  через `uv sync --extra llama-cpp`); реальные
   KV-значения (fake-слои SHAKE-256) и реальное внимание для `attention_ema`; реальный
   токенизатор для чанков/токенов ANN (hash-токены остаются);
 * реальное обучение/веса LoRA и реальная композиция матриц (только fake-применение);
@@ -492,8 +522,8 @@ prefill/внимание и обучение LoRA — явные `TODO(Post-prot
 исключаются из ANN до `embedding rebuild`, который заполняет имя новой модели. Строки после
 миграции с <= 0.7.0 имеют `embedding_model = NULL` и тоже требуют rebuild.
 
-**Где точные цифры?** Текущий main (v1.1.0): 1233 passed, 1 skipped, 11 slow-тестов
-deselected, покрытие 96.89% (branch coverage), `mypy --strict` на 63 исходных файлах.
+**Где точные цифры?** Текущий main (v1.1.0): 1244 passed, 1 skipped, 12 slow-тестов
+deselected, покрытие 96.91% (branch coverage), `mypy --strict` на 64 исходных файлах.
 Релиз v1.0.0 проверялся на 1142 passed / 96.77%. Исторические метрики
 Фазы 5 (895 tests / 96.78%) и Фазы 6 (955 tests / 96.66%)
 сохранены; итоги ранних фаз описаны качественно в [docs/PHASES.ru.md](docs/PHASES.ru.md).

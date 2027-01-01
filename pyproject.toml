@@ -21,6 +21,9 @@ dependencies = [
 hnswlib = ["hnswlib>=0.8.0"]
 # Phase 5: real semantic text embeddings (ONNX, CPU). Optional: uv sync --extra fastembed.
 fastembed = ["fastembed>=0.3"]
+llama-cpp = [
+    "llama-cpp-python>=0.3.0",
+]
 
 [project.scripts]
 capsule-memory = "capsule_memory.cli.app:main"

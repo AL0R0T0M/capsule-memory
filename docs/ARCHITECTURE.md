@@ -1041,8 +1041,10 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
 * `runtime/llm.py::create_llm_backend(settings)`: `fake` → `FakeLLMBackend`, `ollama` →
   `OllamaBackend` (`Settings.llm_model`, `llm_base_url`, `llm_n_ctx`,
   `llm_max_tokens`, `llm_temperature`, `llm_timeout_seconds`), `opencode_go` →
-  `OpenAICompatBackend`. `llama_cpp`/`transformers` are not included
-  (`TODO(Post-prototype)`); the Protocol is extensible.
+  `OpenAICompatBackend`, `llama_cpp` → `LlamaCppBackend` (lazy import of
+  `runtime/llm_llama_cpp.py`). `transformers` is not included (`TODO(Post-prototype)`)
+  and file-based native llama.cpp state persistence is deferred to #38; the Protocol is
+  extensible.
 * `OpenAICompatBackend` (`runtime/llm_openai_compat.py`, `backend_name="opencode_go"`):
   OpenAI-compatible Chat Completions for the OpenCode Go subscription, stdlib
   `urllib.request` only. The key is read from `OPENCODE_API_KEY` at request time and sent
@@ -1056,6 +1058,17 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   404/model not found, timeout/connection, invalid JSON, empty response) without leaking
   the key. Default `llm_backend="fake"` and the Ollama `llm_base_url` default are
   unchanged.
+* `LlamaCppBackend` (`runtime/llm_llama_cpp.py`, opt-in `llm_backend="llama_cpp"`,
+  optional extra `llama-cpp`, lazy import of `llama_cpp`): `llm_model_path` points to a
+  local GGUF file; `check_available()` validates the path, imports `llama_cpp` and loads
+  the model once with `llm_n_ctx` and `llm_n_gpu_layers` (`0` CPU default, `-1` all GPU
+  layers). `generate()` uses the shared prompt (`build_llm_prompt`, including warnings),
+  `llm_temperature` and `llm_max_tokens`; missing path/package, load failures, malformed
+  completions and empty text raise `LLMUnavailableError` with hints (`uv sync --extra
+  llama-cpp`, `CAPSULE_MEMORY_LLM_MODEL_PATH`, GGUF/memory). KVPT stores capsule hash
+  tokens and is unrelated to native llama.cpp state; file persistence
+  (`state_save_file`/`state_load_file`) is tracked in #38. No real model call in CI; the
+  slow test skips without the optional package or a GGUF file.
 * `TurnExecutor(..., llm_backend=None)`: default `FakeLLMBackend`; real backends (by
   `backend_name != "fake"`) are checked with `check_available()` at construction (fail-fast,
   repository closed on error) and `generate` errors propagate as `LLMUnavailableError`
@@ -1815,7 +1828,11 @@ generation settings: `llm_backend: Literal["fake", "ollama"] = "fake"`,
 `llm_model="qwen2.5:1.5b-instruct"` (non-blank), `llm_base_url="http://localhost:11434"`
 (http/https URL), `llm_n_ctx=4096` (≥ 1), `llm_max_tokens=512` (≥ 1),
 `llm_temperature=0.0` (∈ [0, 2]), `llm_timeout_seconds=60.0` (> 0); existing defaults
-are unchanged; env overrides use the `CAPSULE_MEMORY_*` prefix. OpenCode Go adds
+are unchanged; env overrides use the `CAPSULE_MEMORY_*` prefix. `llama_cpp` adds
+`llm_backend="llama_cpp"`, `llm_model_path: Path | None = None` (env
+`CAPSULE_MEMORY_LLM_MODEL_PATH`), `llm_n_gpu_layers: int = 0` (`ge=-1`; env
+`CAPSULE_MEMORY_LLM_N_GPU_LAYERS`) and optional extra `llama-cpp` (`llama-cpp-python>=0.3.0`;
+no mandatory dependency). OpenCode Go adds
 `llm_backend="opencode_go"`, `llm_opencode_base_url="https://opencode.ai/inference/go"`
 (http/https URL; separate from Ollama's `llm_base_url` default), and reads the key from
 `OPENCODE_API_KEY` only. Issue #28 adds
@@ -1846,7 +1863,7 @@ with the justifications below remain.
 |---|---|---|
 | Semantic capsule boundary detector | Capsule boundaries are the token threshold of `SlidingBuffer`; semantic segmentation requires a real LLM/trainable classifier and noticeably complicates determinism; `rotate_on_confirmed` was not added | `buffer/sliding.py`, `runtime/executor.py::_rotate` |
 | NSI auto-clustering | NSI is a manual append-only dictionary with seed/CLI/resolver; auto-clustering requires an ML model and merge/rename policies, not needed to validate the mechanics of groups/agents | `nsi/` (TODO in docs) |
-| Other real LLM backends (`llama_cpp`/`transformers`) ([#20](https://github.com/AL0R0T0M/capsule-memory/issues/20)) | 0.11.0 adds opt-in Ollama generation over stdlib HTTP (`llm_backend="ollama"`); `FakeLLMBackend` remains the deterministic default for CI/demo; other backends/GPU-specific tuning are post-prototype | `core/llm.py`, `runtime/llm_ollama.py` |
+| `transformers` and native state files | Optional `llama_cpp` GGUF backend is implemented (#20); `transformers` remains post-prototype. Persistent native llama.cpp state (`state_save_file`/`state_load_file`, versioned model/context checks) is tracked in [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38) | `runtime/llm.py`, `runtime/llm_llama_cpp.py` |
 | MoE | Not related to capsule memory mechanics; requires a real MoE model and expert router | — |
 | Real attention for `attention_ema` ([#14](https://github.com/AL0R0T0M/capsule-memory/issues/14)) | Requires real attention weights from the LLM; the prototype uses a proxy EMA by access | `cache/slice_cache.py`, `cache/eviction.py` |
 | Real KV values (prefill/attention) instead of SHAKE-256 fake layers ([#13](https://github.com/AL0R0T0M/capsule-memory/issues/13)) | Requires a real model; the KVPT structure and demand-load policy are validated on fake layers | `core/kv_checkpoint.py`, `format/kv_checkpoint.py` |

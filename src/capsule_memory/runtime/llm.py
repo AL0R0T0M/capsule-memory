@@ -9,7 +9,7 @@ from capsule_memory.runtime.llm_openai_compat import OpenAICompatBackend
 
 
 def create_llm_backend(settings: Settings) -> LLMBackend:
-    """Build the LLM backend selected by ``settings.llm_backend``.
+    """Build the fake, Ollama or llama.cpp backend selected by ``settings.llm_backend``.
 
     ``fake`` (default) -> deterministic :class:`FakeLLMBackend`; ``ollama`` ->
     :class:`OllamaBackend` (``Settings.llm_*``); ``opencode_go`` ->
@@ -21,6 +21,10 @@ def create_llm_backend(settings: Settings) -> LLMBackend:
     backend = settings.llm_backend
     if backend == "fake":
         return FakeLLMBackend()
+    if backend == "llama_cpp":
+        from capsule_memory.runtime.llm_llama_cpp import LlamaCppBackend
+
+        return LlamaCppBackend(settings)
     if backend == "ollama":
         return OllamaBackend(
             base_url=settings.llm_base_url,

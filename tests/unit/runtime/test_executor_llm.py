@@ -308,3 +308,18 @@ def test_real_backend_generate_error_does_not_fall_back_to_fake(
         with pytest.raises(LLMUnavailableError, match="ollama connection dropped"):
             executor.execute(TurnInput("привет"))
         assert len(backend.calls) == 1
+
+
+def test_llama_cpp_turn(make_settings, tmp_path, monkeypatch):
+    import sys
+    from unittest.mock import Mock
+
+    model = tmp_path / "local.gguf"
+    model.touch()
+    module = Mock()
+    module.Llama.return_value.create_completion.return_value = {"choices": [{"text": "hello"}]}
+    monkeypatch.setitem(sys.modules, "llama_cpp", module)
+    settings = _settings(make_settings, tmp_path, llm_backend="llama_cpp", llm_model_path=model)
+    with TurnExecutor(settings) as executor:
+        out = executor.execute(TurnInput("greeting"))
+        assert (out.answer, out.llm_backend, out.llm_model) == ("hello", "llama_cpp", model.name)

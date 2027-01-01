@@ -75,8 +75,11 @@ class Settings(BaseSettings):
     # --- 0.11.0: opt-in real local LLM for answer generation -----------------------------
     # Default remains "fake" (FakeLLMBackend = deterministic Phase 1-6 behavior). Ollama and
     # the opt-in OpenCode Go OpenAI-compatible gateway are zero-dependency HTTP backends;
-    # hash tokens for chunks/ANN are never changed. OPENCODE_API_KEY is read from env only.
-    llm_backend: Literal["fake", "ollama", "opencode_go"] = "fake"
+    # llama_cpp is an optional in-process GGUF backend; hash tokens for chunks/ANN are never
+    # changed. OPENCODE_API_KEY is read from env only.
+    llm_backend: Literal["fake", "ollama", "llama_cpp", "opencode_go"] = "fake"
+    llm_model_path: Path | None = None
+    llm_n_gpu_layers: int = Field(default=0, ge=-1)
     llm_model: str = Field(default="qwen2.5:1.5b-instruct", min_length=1)
     llm_base_url: str = Field(default="http://localhost:11434", min_length=1)
     # Separate from llm_base_url so the existing Ollama default stays backward compatible.

@@ -16,6 +16,15 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
 ### Added
 
+- Optional in-process GGUF generation via `llama_cpp` (#20):
+  `Settings.llm_backend="llama_cpp"`, `llm_model_path` (GGUF path), `llm_n_gpu_layers`
+  (default 0, ge=-1), lazy import of `llama-cpp-python` through the optional extra
+  `llama-cpp` (`uv sync --extra llama-cpp`; no mandatory dependency), `LlamaCppBackend` in
+  `runtime/llm_llama_cpp.py`, `check_available()`/`generate()` with the shared prompt +
+  warnings and clear `LLMUnavailableError` hints; default `llm_backend="fake"` unchanged;
+  mock + slow smoke tests; README EN/RU, ARCHITECTURE TODO and CONTRIBUTING updated;
+  persistent native state files (`state_save_file`/`state_load_file`) deferred to #38
+  (in-memory `save_state`/`load_state` helpers were dropped as unused).
 - OpenCode Go OpenAI-compatible Chat Completions backend (`llm_backend="opencode_go"`):
   `OpenAICompatBackend` uses only stdlib `urllib`, reads `OPENCODE_API_KEY` from the
   environment at request time (never stored/logged/committed), checks availability via

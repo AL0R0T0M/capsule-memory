@@ -61,7 +61,6 @@ uv run pytest -m slow
 
 | Issue | Метки | Область / где | Размер | Критерий готовности |
 |---|---|---|---|---|
-| [#20](https://github.com/AL0R0T0M/capsule-memory/issues/20) — опциональный `llama_cpp` LLM-бэкенд | `enhancement`, `help wanted` | `core/llm.py`, `runtime/llm*.py`, `config.py`, опциональный extra | Medium–Hard | opt-in бэкенд за опциональным extra; интеграция с `LLMBackend`/`TurnExecutor`; fake-дефолт не меняется; mock + slow-тесты |
 | [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — выделить standalone core-библиотеку | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | core-пакет с минимальными зависимостями и документированным API, обратно совместимые импорты `capsule_memory`, тесты границ импорта |
 
 Research/hard-пункты (#13–#18) перечислены в таблице `TODO(Post-prototype)` и не являются
