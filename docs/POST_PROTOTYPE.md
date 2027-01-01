@@ -97,6 +97,10 @@ Benchmark 2 with three levels:
 - **L3 — operational:** restart/restore, cache and persistence behaviour, backup/restore,
   retry/timeout and redaction checks for the production-lite runtime.
 
+Harness status: `benchmarks3/` (adapters, dataset loaders/sampling, judge, L2 tasks, CLI,
+mock tests) is implemented on `post-prototype` (`2.0.0.dev0`, `feat/benchmarks3-harness`);
+reduced L1/L2/L3 results and `docs/BENCHMARK3_RESULTS.json` follow in the results PR.
+
 Benchmark 1 and Benchmark 2 artifacts (`docs/BENCHMARK_RESULTS_1.5B.json`,
 `docs/BENCHMARK2_RESULTS_*.json`) are frozen and are not rewritten by Benchmark 3.
 
@@ -237,6 +241,11 @@ Benchmark 2 на трёх уровнях:
   Benchmark 2.
 - **L3 — операционные:** restart/restore, поведение кэшей и персистентности, backup/restore,
   проверки retry/timeout и redaction для production-lite runtime.
+
+Статус harness: `benchmarks3/` (адаптеры, загрузчики/сэмплирование датасетов, judge,
+L2-задачи, CLI, mock-тесты) реализован в `post-prototype` (`2.0.0.dev0`,
+`feat/benchmarks3-harness`); reduced-результаты L1/L2/L3 и `docs/BENCHMARK3_RESULTS.json`
+— в PR результатов.
 
 Артефакты Benchmark 1 и Benchmark 2 (`docs/BENCHMARK_RESULTS_1.5B.json`,
 `docs/BENCHMARK2_RESULTS_*.json`) заморожены и не перезаписываются Benchmark 3.

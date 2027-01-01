@@ -378,7 +378,7 @@ v1.1.0.
   `uv run pytest -m slow`; тесты опциональных backend'ов пропускаются, если пакет/модель
   недоступны).
 * **Покрытие 96.91%** (branch coverage; порог — 80%).
-* **64 исходных файла под `mypy --strict`**, плюс `ruff check src tests scripts benchmarks benchmarks2`.
+* **64 исходных файла под `mypy --strict`**, плюс `ruff check src tests scripts benchmarks benchmarks2 benchmarks3`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
 * **Версия 1.1.0**; история семантического версионирования — в
@@ -463,9 +463,11 @@ Follow-up прогоны в том же отчёте: полный **`qwen2.5:7b
 ```text
 benchmarks/              run.py (Benchmark 1 A/B/C harness), tasks/tasks.yaml; results/ в .gitignore
 benchmarks2/             run.py (Benchmark 2 system + multi-session LLM), tasks/; results/ ignored
+benchmarks3/             run.py (Benchmark 3 API L1/L2/L3), adapters/, datasets/ (cache ignored), tasks/
 config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
 docs/                    ARCHITECTURE.md / .ru.md, BENCHMARK.md / .ru.md,
-                         BENCHMARK2.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
+                         BENCHMARK2.md / .ru.md, BENCHMARK3.md / .ru.md, DETAILED.md,
+                         PHASES.md / .ru.md,
                          POST_PROTOTYPE.md, PUBLISHING.md, RELEASE_NOTES_1.0.0.md,
                          RELEASE_NOTES_1.1.0.md
 examples/                quickstart.py, README.md / README.ru.md
@@ -501,7 +503,7 @@ make all                                    # lint + typecheck + tests (если
 Базовые команды:
 
 ```bash
-uv run ruff check src tests scripts benchmarks benchmarks2
+uv run ruff check src tests scripts benchmarks benchmarks2 benchmarks3
 uv run mypy --strict src
 uv run pytest -q --cov=capsule_memory --cov-fail-under=80
 ```

@@ -27,6 +27,8 @@ embedding-rebuild-demo/
 .env.*
 !.env.example
 
-# Benchmark raw outputs (not committed)
+# Benchmark raw outputs and downloaded datasets (not committed)
 benchmarks/results/
 benchmarks2/results/
+benchmarks3/results/
+benchmarks3/datasets/cache/

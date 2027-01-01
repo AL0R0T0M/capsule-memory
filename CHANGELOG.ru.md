@@ -35,6 +35,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   на fake KV/prefill; CLI `kv show` поддерживает v2; mock + slow-тесты (GGUF slow-тест
   пропускается без модели), docs EN/RU. Схема SQLite не меняется; нативная persistence
   `state_save_file`/`state_load_file` остаётся в #38.
+- Harness Benchmark 3 (`benchmarks3/`, API-модели L1/L2/L3; `2.0.0.dev0`): CLI с resume
+  (`run.py`), загрузчики/сэмплирование L1 для LongMemEval (500 вопросов, 30 `_abs`
+  abstention) и LoCoMo (10 диалогов, 446 adversarial; BEAM — `not measured (budget)`),
+  reduced-сэмплирование по умолчанию; синтетические L2-задачи (provenance, GC, NSI,
+  outcome reuse, trust boundary; `synthetic; not comparable to public leaderboards`);
+  адаптеры Capsule Memory (с `C_full`/ablations и admin-операциями), FullContext,
+  NaiveRAG (BM25 + dense RRF), truncation и lazy-заглушки конкурентов (Mem0/Zep/Letta/
+  Cognee, `not measured (no key/SDK)` без ключей/SDK; новых обязательных или
+  опциональных зависимостей нет); общий OpenCode Go чат-клиент (`OPENCODE_API_KEY` только
+  из env), judge с детерминированными проверками + одним/двумя LLM-judge, парный
+  cluster bootstrap CI, L3-метрики (латентность p50/p95, токены/usage, память, API-
+  вызовы; USD-стоимость — `not measured` на подписке). JSONL-чекпоинт с остановкой на
+  429/auth и resume, санитизированный отчёт, gitignored `benchmarks3/results/` и кэш
+  датасетов, офлайн mock-тесты + slow live smoke (skip без ключа/датасета),
+  `docs/BENCHMARK3.md`/`.ru.md` с методологией (результаты/`docs/BENCHMARK3_RESULTS.json`
+  — в PR результатов), CI ruff включает `benchmarks3`.
 
 ## [1.1.0] - 2027-01-01
 
