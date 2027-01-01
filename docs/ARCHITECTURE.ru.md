@@ -140,8 +140,13 @@ provenance/NSI-статусе в real-LLM-контексте
 multi-session B 176/180 vs `C_full` 176/180 (разница 0,0 п.п., 95% CI −1,7…+1,7 п.п.);
 outcome-reuse `C_full` 36/36 vs B и `C_no_outcome` 0/36; provenance/NSI `C_full` 15/36
 (41,7%) vs B 0/36 и `C_no_provenance` 4/36 (11,1%) (`C_full` − `C_no_provenance`
-+30,6 п.п., 95% CI +8,3…+55,6 п.п.). Отрицательные/низкие результаты и ограничения
-приведены в `docs/BENCHMARK2.md`; прототип остаётся закрытым.
++30,6 п.п., 95% CI +8,3…+55,6 п.п.). Follow-up **7B full** (`qwen2.5:7b-instruct`,
+100% GPU) и **OpenCode Go reduced** (`deepseek-v4.1-flash`): multi-session паритет
+(180/180 и 60/60, разница 0,0 п.п.), outcome-reuse +100 п.п., но общий provenance/NSI
+остаётся низким (7B 44,4% = NSI 83,3% / provenance 5,6%; Go 50,0% = NSI 83,3% /
+provenance 16,7%; Go `C_full` − `C_no_provenance` +50,0 п.п., CI +25,0…+75,0);
+frontier OpenAI/Anthropic API не измерялись (нет ключа/бюджета). Отрицательные/низкие
+результаты и ограничения приведены в `docs/BENCHMARK2.md`; прототип остаётся закрытым.
 
 ## Диаграмма слоёв
 
@@ -1036,13 +1041,34 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   Реальных вызовов модели в CI нет; slow-тесты пропускаются, если модель недоступна.
 * `runtime/llm.py::create_llm_backend(settings)`: `fake` → `FakeLLMBackend`, `ollama` →
   `OllamaBackend` (`Settings.llm_model`, `llm_base_url`, `llm_n_ctx`, `llm_max_tokens`,
-  `llm_temperature`, `llm_timeout_seconds`).
-* `llama_cpp` → `LlamaCppBackend` (`runtime/llm_llama_cpp.py`). Модель загружается один раз при проверке доступности. Настройки `llm_model_path` и
-  `llm_n_gpu_layers` задают путь к GGUF и число слоёв на GPU. Используются общий
-  промпт, `llm_n_ctx`, `llm_temperature` и `llm_max_tokens`. Методы `save_state()` и
-  `load_state()` работают в памяти с доверенным снимком той же модели и контекста.
-  KVPT содержит хеш-токены капсул. Для `state_save_file` и `state_load_file` нужен
-  отдельный формат с проверкой версии, модели и контекста.
+  `llm_temperature`, `llm_timeout_seconds`), `opencode_go` → `OpenAICompatBackend`,
+  `llama_cpp` → `LlamaCppBackend` (ленивый импорт `runtime/llm_llama_cpp.py`).
+  `transformers` не входит (`TODO(Post-prototype)`), файловая persistence нативного
+  состояния llama.cpp отложена в #38; Protocol расширяемый.
+* `OpenAICompatBackend` (`runtime/llm_openai_compat.py`, `backend_name="opencode_go"`):
+  OpenAI-совместимый Chat Completions для подписки OpenCode Go, только stdlib
+  `urllib.request`. Ключ читается из `OPENCODE_API_KEY` во время запроса и передаётся
+  только в `Authorization: Bearer ...`; никогда не хранится, не логируется и не
+  пишется в JSON/docs. Базовый URL — `Settings.llm_opencode_base_url` (дефолт
+  `https://opencode.ai/inference/go`); `check_available()` делает
+  `GET {base}/v1/models` и проверяет id модели, `generate()` — `POST
+  {base}/openai/v1/chat/completions` с сообщениями из `build_llm_prompt`, разделёнными
+  на `system` (инструкции/контекст/warnings) и `user` (запрос), `temperature`,
+  `max_tokens`, `stream: false`, стабильным `x-opencode-session` и явным `User-Agent`.
+  Ошибки → `LLMUnavailableError` (нет ключа, 401/403, 429, 404/model not found,
+  timeout/соединение, битый JSON, пустой ответ) без утечки ключа. Дефолт
+  `llm_backend="fake"` и дефолт `llm_base_url` для Ollama не меняются.
+* `LlamaCppBackend` (`runtime/llm_llama_cpp.py`, opt-in `llm_backend="llama_cpp"`,
+  опциональный extra `llama-cpp`, ленивый импорт `llama_cpp`): `llm_model_path` — путь к
+  локальному GGUF-файлу; `check_available()` проверяет путь, импортирует `llama_cpp` и
+  один раз загружает модель с `llm_n_ctx` и `llm_n_gpu_layers` (дефолт `0` — CPU, `-1` —
+  все слои на GPU). `generate()` использует общий промпт (`build_llm_prompt`, включая
+  warnings), `llm_temperature` и `llm_max_tokens`; отсутствие пути/пакета, ошибки
+  загрузки, битые completion и пустой текст → `LLMUnavailableError` с подсказками
+  (`uv sync --extra llama-cpp`, `CAPSULE_MEMORY_LLM_MODEL_PATH`, GGUF/память). KVPT хранит
+  hash-токены капсул и не связан с нативным состоянием llama.cpp; файловая persistence
+  (`state_save_file`/`state_load_file`) отслеживается в #38. В CI реальный вызов модели
+  не выполняется; slow-тест пропускается без optional-пакета или GGUF-файла.
 * `TurnExecutor(..., llm_backend=None)`: по умолчанию `FakeLLMBackend`; реальные бэкенды
   (`backend_name != "fake"`) проверяются `check_available()` в конструкторе (fail-fast,
   repository закрывается при ошибке), а ошибки `generate` пробрасываются как
@@ -1811,7 +1837,14 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 `llm_base_url="http://localhost:11434"` (http/https URL), `llm_n_ctx=4096` (≥ 1),
 `llm_max_tokens=512` (≥ 1), `llm_temperature=0.0` (∈ [0, 2]),
 `llm_timeout_seconds=60.0` (> 0); существующие дефолты не меняются; env-переопределения
-используют префикс `CAPSULE_MEMORY_*`. Issue #28 добавляет
+используют префикс `CAPSULE_MEMORY_*`. `llama_cpp` добавляет
+`llm_backend="llama_cpp"`, `llm_model_path: Path | None = None` (env
+`CAPSULE_MEMORY_LLM_MODEL_PATH`), `llm_n_gpu_layers: int = 0` (`ge=-1`; env
+`CAPSULE_MEMORY_LLM_N_GPU_LAYERS`) и опциональный extra `llama-cpp`
+(`llama-cpp-python>=0.3.0`; обязательной зависимости нет). OpenCode Go добавляет
+`llm_backend="opencode_go"`, `llm_opencode_base_url="https://opencode.ai/inference/go"`
+(http/https URL; отдельно от дефолта `llm_base_url` для Ollama) и читает ключ только из
+`OPENCODE_API_KEY`. Issue #28 добавляет
 `outcome_aware_routing: bool = False` (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`);
 дефолт сохраняет историческое routing. Issue #29 добавляет
 `include_provenance_in_context: bool = False` (env
@@ -1839,7 +1872,7 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 |---|---|---|
 | Семантический детектор границ капсулы | Границы капсулы — порог токенов `SlidingBuffer`; семантическая сегментация требует реальной LLM/обучаемого классификатора и заметно усложняет детерминизм; `rotate_on_confirmed` не добавлялся | `buffer/sliding.py`, `runtime/executor.py::_rotate` |
 | Автокластеризация НСИ | НСИ — ручной append-only словарь с seed/CLI/резолвером; авто-кластеризация требует ML-модели и политики слияний/переименований, не нужна для проверки механики групп/агентов | `nsi/` (TODO в доках) |
-| `transformers` | Остаётся в планах. Поддержка GGUF добавлена в #20. | `runtime/llm.py` |
+| `transformers` и файлы нативного состояния | Опциональный `llama_cpp` GGUF-бэкенд реализован (#20); `transformers` остаётся post-prototype. Файловая persistence нативного состояния llama.cpp (`state_save_file`/`state_load_file`, версия/проверка модели и контекста) отслеживается в [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38) | `runtime/llm.py`, `runtime/llm_llama_cpp.py` |
 | MoE | Не относится к механике капсульной памяти; требует реальной MoE-модели и роутера экспертов | — |
 | Реальное внимание для `attention_ema` ([#14](https://github.com/AL0R0T0M/capsule-memory/issues/14)) | Нужны реальные attention weights из LLM; в прототипе прокси-EMA по доступу | `cache/slice_cache.py`, `cache/eviction.py` |
 | Реальные KV-значения (prefill/attention) вместо SHAKE-256 fake-слоёв ([#13](https://github.com/AL0R0T0M/capsule-memory/issues/13)) | Нужна реальная модель; структура KVPT и политика demand-load проверены на fake-слоях | `core/kv_checkpoint.py`, `format/kv_checkpoint.py` |

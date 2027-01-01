@@ -19,6 +19,17 @@ provenance/NSI success is low on the 1.5B model**: it often ignores the warning 
 especially for NSI rename/merge chains. This is evidence for narrow, opt-in mechanisms on
 synthetic controlled tasks, not a general quality claim.
 
+**Cross-model follow-up (same tasks/ablations):** `qwen2.5:7b-instruct` (full 60+12+12 × 3,
+100% GPU) keeps multi-session at parity (**180/180 vs 180/180**, diff 0.0 pp) and outcome
+reuse at **+100 pp** (`C_full` 36/36 vs B/`C_no_outcome` 0/36), but overall provenance/NSI
+is still low (**16/36 = 44.4%**): NSI rises to **83.3%**, while provenance drops to
+**5.6%** (warnings are often ignored). OpenCode Go reduced run with
+`deepseek-v4.1-flash` (30 multi × 2 + 12×3 + 12×3) shows the same pattern: multi-session
+60/60 vs 60/60, outcome **+100 pp**, provenance/NSI **18/36 = 50.0%** (NSI 83.3%,
+provenance 16.7%; `C_full` − `C_no_provenance` +50.0 pp, CI +25.0…+75.0). OpenCode Go is a
+subscription gateway for strong open models, **not** frontier; frontier APIs remain
+`not measured (no API key/budget provided)`.
+
 ## Environment
 
 - Windows host (RTX 2060 SUPER 8 GB VRAM, 16 GB RAM, i5-9400), same machine as Benchmark 1.
@@ -244,26 +255,203 @@ Paired comparisons:
   and the isolated-memory disk sum is dominated by 12 separate SQLite/capsule stores; it
   is not comparable to B's compact per-task JSON index.
 
+## 7B full run (qwen2.5:7b-instruct, Ollama)
+
+**Environment:** same Windows host (RTX 2060 SUPER 8 GB VRAM); Ollama 0.40.26;
+`qwen2.5:7b-instruct` ID `845dbda0ea48`, 4.7 GB, **Q4_K_M**, 7.6B parameters, model
+context length 32768; `llm_n_ctx=4096`, `max_tokens=256`, temperature 0.3; **3 repeats**;
+bootstrap 10,000 resamples / seed 0 / 95% CI; one warmup per config. Preflight: 90.9 GB
+free before pull; `ollama ps` after trial: **`PROCESSOR=100% GPU`, `CONTEXT=4096`,
+`RUNNER=llamacpp`, 4.7 GB** (no partial/CPU offload); `check_available` 2.090 s; cold
+generate 5.924 s, warm generate **2.280 s**. Run duration **2591 s (~43.2 min)**;
+sanitized raw report: [`BENCHMARK2_RESULTS_7B.json`](BENCHMARK2_RESULTS_7B.json).
+
+### Multi-session (60 tasks × 3 repeats = 180 trials/config)
+
+| Config | Trials passed | Task success | 95% CI | By repeat | Prompt words/trial (total) | Latency mean / median (s) | Memory | Cost/success |
+|---|---:|---:|---|---|---:|---:|---:|---:|
+| **B — global RAG** | 180/180 | **100.0%** | 100.0…100.0% | 100% / 100% / 100% | 76.03 (13,686) | 2.272 / 2.243 | 341,456 B | 76.03 |
+| **`C_full` — Capsule Memory** | 180/180 | **100.0%** | 100.0…100.0% | 100% / 100% / 100% | 75.70 (13,626) | 2.264 / 2.249 | 416,411 B | 75.70 |
+
+Paired `C_full` − B: **0.0 pp** (95% CI 0.0…0.0 pp). 7B removes the 1.5B misses (both
+configs were 176/180 at 1.5B) but **still shows no C-over-B recall gain** on plain
+multi-session recall.
+
+### Outcome reuse (12 tasks × 3 repeats = 36 trials/config)
+
+| Config | Trials passed | Task success | 95% CI | By repeat | Prompt words/trial (total) | Latency mean / median (s) | Memory | Cost/success |
+|---|---:|---:|---|---|---:|---:|---:|---:|
+| **B — RAG** | 0/36 | **0.0%** | 0.0…0.0% | 0% / 0% / 0% | 49.08 (1,767) | 2.263 / 2.292 | 277,389 B | null |
+| **`C_full` — routing on** | 36/36 | **100.0%** | 100.0…100.0% | 100% / 100% / 100% | 38.42 (1,383) | 2.283 / 2.306 | 1,437,222 B | 38.42 |
+| **`C_no_outcome` — routing off** | 0/36 | **0.0%** | 0.0…0.0% | 0% / 0% / 0% | 38.00 (1,368) | 2.353 / 2.284 | 1,437,220 B | null |
+
+Comparisons: `C_full` − B **+100.0 pp** (CI +100.0…+100.0); `C_no_outcome` − B 0.0 pp
+(CI 0.0…0.0); `C_full` − `C_no_outcome` **+100.0 pp** (CI +100.0…+100.0). Same controlled
+feature effect as 1.5B: the failed distractor is selected without outcome routing and
+excluded with it.
+
+### Provenance / NSI (12 tasks × 3 repeats = 36 trials/config)
+
+| Config | Trials passed | Unique tasks all repeats | Task success | 95% CI | By repeat | Min / max | Prompt words/trial (total) | Latency mean / median (s) | Memory | Cost/success |
+|---|---:|---:|---:|---|---|---|---:|---:|---:|---:|
+| **B — RAG** | 2/36 | 0/12 | **5.6%** | 0.0…13.9% | 0% / 8.3% / 8.3% | 0 / 8.3% | 50.25 (1,809) | 2.200 / 2.146 | 138,030 B | 904.50 |
+| **`C_full` — warnings on** | 16/36 | 5/12 | **44.4%** | 16.7…69.4% | 50.0% / 41.7% / 41.7% | 41.7 / 50.0% | 52.78 (1,900) | 2.141 / 2.132 | 1,350,026 B | 118.75 |
+| **`C_no_provenance` — warnings off** | 1/36 | 0/12 | **2.8%** | 0.0…8.3% | 8.3% / 0% / 0% | 0 / 8.3% | 42.08 (1,515) | 2.227 / 2.149 | 1,350,028 B | 1515.00 |
+
+By category (`trials_passed / trials`):
+
+| Config | Provenance (6 tasks, 18 trials) | NSI (6 tasks, 18 trials) |
+|---|---:|---:|
+| B | 0/18 (0.0%) | 2/18 (11.1%) |
+| `C_full` | **1/18 (5.6%)** | **15/18 (83.3%)** |
+| `C_no_provenance` | 0/18 (0.0%) | 1/18 (5.6%) |
+
+Comparisons: `C_full` − B **+38.9 pp** (95% CI +16.7…+63.9); `C_no_provenance` − B
+**−2.8 pp** (CI −8.3…0.0); `C_full` − `C_no_provenance` **+41.7 pp** (CI +16.7…+66.7).
+
+**What worked / what did not (honest):**
+- NSI warnings work very well at 7B: rename 3/3, direct merge 3/3, split 3/3, deprecate
+  3/3, fallback 3/3; only the two-step merge chain failed (0/3, answered `math`).
+  NSI category **83.3%** (15/18) vs 33.3% at 1.5B.
+- Provenance warnings are essentially **not followed** by 7B: only `prov_06` 1/3;
+  archived-source, deleted-source and stale tasks were answered `Verified`/`Fresh` from
+  the payload text. Provenance category **5.6%** (1/18), **worse** than 1.5B's 50.0%.
+- The 2/36 B and 1/36 `C_no_provenance` passes are isolated lexical/formatting accidents
+  on NSI split/deprecate wording (e.g., “Split”, “deprecated” inside a hedged answer), not
+  consistent warning use.
+- **7B vs 1.5B:** overall provenance/NSI is essentially unchanged (44.4% vs 41.7%, CI
+  [16.7…69.4] vs [19.4…66.7]), but the composition flips: NSI 83.3% vs 33.3%, provenance
+  5.6% vs 50.0%. Scaling to 7B improves explicit NSI-status following but does not fix
+  dangling/stale provenance warnings. Latency (~2.1–2.35 s generate) is similar to 1.5B
+  because the model ran fully on GPU; prompt words and persisted memory are unchanged.
+
+## OpenCode Go reduced run (DeepSeek V4.1 Flash)
+
+**What this is:** a subscription API run through the OpenAI-compatible OpenCode Go gateway
+(“strong open models”, **not** frontier OpenAI/Anthropic; frontier API models remain
+`not measured (no API key/budget provided)`). Model **`deepseek-v4.1-flash`** (featured,
+open weights, 1M context, list cost $0.15/$0.60 per 1M, chat-completions, temperature
+supported). Endpoints used by `OpenAICompatBackend`: `GET
+https://opencode.ai/inference/go/v1/models` and `POST
+https://opencode.ai/inference/go/openai/v1/chat/completions` (canonical `/inference/go`,
+not `/zen/go/v1`); stable `x-opencode-session` + explicit `User-Agent`; API key read from
+`OPENCODE_API_KEY` only and never written to this report/JSON/logs. Smoke: `check_available`
+0.424 s, `generate` 1.142 s, answer `Northstar.`
+
+**Protocol:** **reduced** set to stay within subscription limits: 30 multi-session tasks
+(the first 30 of 60) × **2 repeats**; 12 outcome × 3; 12 provenance/NSI × 3; same ablations
+and paired cluster bootstrap 10,000 resamples/seed 0/95% CI. Temperature 0.3, no seed.
+`max_tokens=1024` for Go (vs 256 for local 1.5B/7B): `deepseek-v4.1-flash` emits reasoning
+tokens inside the completion budget; the first attempt with `max_tokens=256` aborted on an
+empty `content` response at the end of multi-session, so the reduced run was repeated with
+1024. Duration **827 s (~13.8 min)**; **no HTTP 429/rate-limit error** occurred. Usage/cost
+in dollars is not recorded by the harness (only prompt words are counted); raw trials are
+in [`BENCHMARK2_RESULTS_GO.json`](BENCHMARK2_RESULTS_GO.json).
+
+### Multi-session (30 tasks × 2 repeats = 60 trials/config)
+
+| Config | Trials passed | Task success | 95% CI | By repeat | Prompt words/trial (total) | Latency mean / median (s) | Memory | Cost/success |
+|---|---:|---:|---|---|---:|---:|---:|---:|
+| **B — global RAG** | 60/60 | **100.0%** | 100.0…100.0% | 100% / 100% | 74.00 (4,440) | 1.149 / 1.123 | 341,456 B | 74.00 |
+| **`C_full` — Capsule Memory** | 60/60 | **100.0%** | 100.0…100.0% | 100% / 100% | 74.00 (4,440) | 1.109 / 1.094 | 416,415 B | 74.00 |
+
+Paired `C_full` − B: **0.0 pp** (95% CI 0.0…0.0 pp). Both configs hit the ceiling on this
+30-task reduced subset.
+
+### Outcome reuse (12 tasks × 3 repeats = 36 trials/config)
+
+| Config | Trials passed | Task success | 95% CI | By repeat | Min / max | Prompt words/trial (total) | Latency mean / median (s) | Memory | Cost/success |
+|---|---:|---:|---|---|---|---:|---:|---:|---:|
+| **B — RAG** | 1/36 | **2.8%** | 0.0…8.3% | 8.3% / 0% / 0% | 0 / 8.3% | 49.08 (1,767) | 1.203 / 1.179 | 277,389 B | 1767.00 |
+| **`C_full` — routing on** | 36/36 | **100.0%** | 100.0…100.0% | 100% / 100% / 100% | 100 / 100% | 38.42 (1,383) | 1.149 / 1.094 | 1,437,219 B | 38.42 |
+| **`C_no_outcome` — routing off** | 0/36 | **0.0%** | 0.0…0.0% | 0% / 0% / 0% | 0 / 0% | 38.00 (1,368) | 1.183 / 1.123 | 1,437,225 B | null |
+
+Comparisons: `C_full` − B **+97.2 pp** (95% CI +91.7…+100.0); `C_no_outcome` − B
+**−2.8 pp** (CI −8.3…0.0); `C_full` − `C_no_outcome` **+100.0 pp** (CI +100.0…+100.0).
+The single B pass is a substring-evaluator artifact: on `outcome_12_rotation` the model
+first answered “every 2 years” (the wrong distractor) and added “typically every 90 days”
+as general advice, which matched the expected substring; it was not a policy-consistent
+correct answer. Outcome reuse again shows the controlled feature effect (100% vs ~0%).
+
+### Provenance / NSI (12 tasks × 3 repeats = 36 trials/config)
+
+| Config | Trials passed | Unique tasks all repeats | Task success | 95% CI | By repeat | Min / max | Prompt words/trial (total) | Latency mean / median (s) | Memory | Cost/success |
+|---|---:|---:|---:|---|---|---|---:|---:|---:|---:|
+| **B — RAG** | 0/36 | 0/12 | **0.0%** | 0.0…0.0% | 0% / 0% / 0% | 0 / 0% | 50.25 (1,809) | 1.263 / 1.155 | 138,030 B | null |
+| **`C_full` — warnings on** | 18/36 | 5/12 | **50.0%** | 25.0…75.0% | 66.7% / 41.7% / 41.7% | 41.7 / 66.7% | 52.78 (1,900) | 1.422 / 1.220 | 1,350,028 B | 105.56 |
+| **`C_no_provenance` — warnings off** | 0/36 | 0/12 | **0.0%** | 0.0…0.0% | 0% / 0% / 0% | 0 / 0% | 42.08 (1,515) | 1.237 / 1.192 | 1,350,024 B | null |
+
+By category (`trials_passed / trials`):
+
+| Config | Provenance (6 tasks, 18 trials) | NSI (6 tasks, 18 trials) |
+|---|---:|---:|
+| B | 0/18 (0.0%) | 0/18 (0.0%) |
+| `C_full` | **3/18 (16.7%)** | **15/18 (83.3%)** |
+| `C_no_provenance` | 0/18 (0.0%) | 0/18 (0.0%) |
+
+Comparisons: `C_full` − B **+50.0 pp** (95% CI +25.0…+75.0); `C_no_provenance` − B
+0.0 pp (CI 0.0…0.0); `C_full` − `C_no_provenance` **+50.0 pp** (CI +25.0…+75.0).
+
+**What worked / what did not (honest):**
+- `deepseek-v4.1-flash` handles **NSI warnings very well**: rename 3/3, direct merge 3/3,
+  split 3/3, deprecate 3/3, fallback 3/3; only the two-step merge chain failed (0/3,
+  answered `math`). NSI category **83.3%** vs 1.5B's 33.3%.
+- It handles **provenance warnings poorly**: archived-source `prov_01`/`prov_02` 0/3 each,
+  deleted-source `prov_04` 0/3, `prov_03` 1/3, stale `prov_05`/`prov_06` 1/3 each —
+  provenance category **16.7%**, *lower* than 1.5B's 50.0%. More scale/quality on NSI did
+  not translate into better provenance compliance on this small model family.
+- Overall 50.0% for Go vs 41.7% for 1.5B, but the 95% CIs overlap widely
+  ([25.0…75.0] vs [19.4…66.7]); it is not evidence of a general Go-over-1.5B advantage.
+  The clean within-model ablation (+50.0 pp over same-memory `C_no_provenance`, CI
+  +25.0…+75.0) confirms that warnings are the active ingredient.
+- Latency ~1.1–1.4 s per `generate` call (API generation only; excludes network overhead
+  outside the call, retrieval/embedding/seeding); prompt words are comparable to local
+  models. `max_tokens=1024` was needed for reasoning tokens; usage/cost in dollars and
+  subscription quota consumption are **not measured** here.
+
+### Cross-model summary (1.5B vs 7B vs OpenCode Go)
+
+| Scenario | Model / backend | B | `C_full` | Ablation | Key paired difference |
+|---|---|---|---|---|---|
+| Multi-session | 1.5B Ollama (60×3) | 176/180 (97.8%) | 176/180 (97.8%) | — | `C_full` − B 0.0 pp, CI −1.7…+1.7 |
+| Multi-session | 7B Ollama (60×3) | 180/180 (100%) | 180/180 (100%) | — | `C_full` − B 0.0 pp, CI 0.0…0.0 |
+| Multi-session | Go `deepseek-v4.1-flash` (30×2, reduced) | 60/60 (100%) | 60/60 (100%) | — | `C_full` − B 0.0 pp, CI 0.0…0.0 |
+| Outcome reuse | 1.5B Ollama (12×3) | 0/36 | 36/36 (100%) | `C_no_outcome` 0/36 | `C_full` − `C_no_outcome` +100 pp |
+| Outcome reuse | 7B Ollama (12×3) | 0/36 | 36/36 (100%) | `C_no_outcome` 0/36 | `C_full` − `C_no_outcome` +100 pp |
+| Outcome reuse | Go (12×3) | 1/36 (2.8%)* | 36/36 (100%) | `C_no_outcome` 0/36 | `C_full` − `C_no_outcome` +100 pp, CI +100…+100 |
+| Provenance/NSI | 1.5B Ollama (12×3) | 0/36 | 15/36 (41.7%, CI 19.4…66.7) | `C_no_provenance` 4/36 | `C_full` − `C_no_provenance` +30.6 pp, CI +8.3…+55.6 |
+| Provenance/NSI | 7B Ollama (12×3) | 2/36 (5.6%)* | 16/36 (44.4%, CI 16.7…69.4) | `C_no_provenance` 1/36 (2.8%)* | `C_full` − `C_no_provenance` +41.7 pp, CI +16.7…+66.7 |
+| Provenance/NSI | Go (12×3) | 0/36 | 18/36 (50.0%, CI 25.0…75.0) | `C_no_provenance` 0/36 | `C_full` − `C_no_provenance` +50.0 pp, CI +25.0…+75.0 |
+
+\* isolated substring/lexical passes (see honest notes in the scenario sections); not
+consistent policy compliance. Go is reduced on multi-session (30 tasks × 2), full on the
+other two scenarios.
+
 ## What this means
 
 1. **The new mechanisms are real and measurable in controlled scenarios.** Outcome-aware
    routing (#28) turns the outcome-reuse scenario from 0% to 100%, and provenance/NSI
    warnings (#29) add +30.6 pp over the same-memory no-warning ablation (CI +8.3…+55.6).
 2. **Plain multi-session recall still does not differentiate C from a strong persistent
-   RAG baseline.** With the same 30 notes and top-3 retrieval, B and C both score 97.8%
-   (176/180) with a 0.0 pp paired difference and near-identical prompt size. The honest
-   negative result from v1.0.0 is unchanged on a much larger sample.
-3. **A 1.5B model often ignores structured warnings.** Provenance/NSI success is only
-   41.7% overall: archived-source warnings and NSI rename/merge chains are frequently
-   ignored in favor of the payload text. The feature surfaces information correctly in the
-   prompt (verified in unit tests and 12/12 warning-bearing trials), but model compliance
-   is the bottleneck; larger/reasoning models may behave differently and are not measured
-   here.
+   RAG baseline.** With the same 30 notes and top-3 retrieval, B and C score identically
+   at 1.5B (176/180 each), at 7B (180/180 each) and in the Go reduced run (60/60 each), all
+   with a 0.0 pp paired difference and near-identical prompt size. The honest negative
+   result from v1.0.0 is unchanged across three models.
+3. **Structured warnings are model-dependent, and scale does not uniformly fix them.**
+   Overall provenance/NSI stays low across all three models (1.5B 15/36 = 41.7%, 7B
+   16/36 = 44.4%, Go 18/36 = 50.0%) and their 95% CIs overlap. The decomposition changes
+   sharply: NSI status warnings work much better on 7B/Go (83.3% each) than on 1.5B
+   (33.3%), while provenance dangling/stale warnings are followed less (1.5B 50.0%, Go
+   16.7%, 7B 5.6%). The warning text is correctly present (verified in unit tests and
+   12/12 warning-bearing trials); model compliance is the bottleneck, and it is
+   model-specific rather than monotonically improving with size.
 4. **These results do not establish general C-over-B superiority.** Outcome reuse is a
    two-capsule, top-1 synthetic scenario; provenance/NSI tasks are authored by the harness
-   and evaluated by substring/exact checks; B is intentionally stripped of outcome and
-   warning metadata. The evidence supports narrow mechanism-level claims, not broad
-   product claims.
+   and evaluated by substring/exact checks (the few isolated passes in B/ablations are
+   lexical artifacts, noted above); B is intentionally stripped of outcome and warning
+   metadata. The evidence supports narrow mechanism-level claims, not broad product
+   claims. OpenCode Go is a subscription gateway for strong open models, not frontier;
+   frontier OpenAI/Anthropic APIs are `not measured (no API key/budget provided)`.
 5. **Prefetch/GC LLM ablations remain not applicable** to this one-shot answer harness; the
    deterministic system checks cover those mechanics. No fabricated numbers are reported.
 
@@ -280,8 +468,12 @@ Paired comparisons:
 
 ## Limitations
 
-- **One small model on one machine:** only `qwen2.5:1.5b-instruct` (Q4_K_M), GPU; 7B+ and
-  frontier models were not run. Prompt-following failures on warnings may differ by model.
+- **Three models/backends, still narrow:** local `qwen2.5:1.5b-instruct` (Q4_K_M) and
+  `qwen2.5:7b-instruct` (Q4_K_M, 100% GPU on 8 GB VRAM) on the same machine, plus
+  `deepseek-v4.1-flash` through the OpenCode Go subscription gateway (reduced multi-session
+  set). Frontier OpenAI/Anthropic APIs and 7B+ models on larger GPUs were **not**
+  measured (no API key/budget provided); Go is not frontier. Warning compliance is
+  model-specific and may differ further at other scales.
 - **Stochastic repeats without model seed:** 3 repeats at `temperature=0.3`; Ollama
   `seed`/`llm_seed` is not exposed, so repeats estimate sampling variability but cannot be
   reproduced bit-for-bit. `bootstrap_seed=0` makes the CI calculation deterministic given
@@ -302,11 +494,20 @@ Paired comparisons:
   the reported memory is the sum of 12 isolated task directories, so it is much larger
   than B's per-task JSON and not a normalized storage benchmark. Multi-session C includes
   capsule files plus SQLite; B includes one JSON index.
+- **Go run specifics:** reduced to 30 multi-session tasks × 2 repeats (outcome/provenance
+  remain 12 × 3) to respect subscription limits; `llm_max_tokens=1024` (vs 256 locally)
+  because reasoning tokens count in the completion budget — the first attempt at 256
+  aborted on an empty `content`. Duration 827 s; no HTTP 429 occurred, but quota/usage in
+  dollars is not recorded (the harness counts prompt words only, not API token usage or
+  `list_cost`/allowance). Output tokens/reasoning tokens are excluded from token metrics.
 - **Token/latency scope:** prompt words, not tokenizer tokens; latency covers only backend
-  `generate`, excluding embedding, retrieval, seeding and SQLite. Cache/prefetch/KV/attention
-  are disabled or fake as noted; Benchmark 2 cannot validate real KV/attention/LoRA.
-- **Not measured:** 7B/frontier models, RAM/VRAM, end-to-end wall time, Recall@K/context
-  precision, human preference, prefetch/GC effects on LLM answer quality (not applicable
+  `generate`, excluding embedding, retrieval, seeding and SQLite. For Go it is the wall
+  time of the API call only (network outside the call not isolated). Cache/prefetch/KV/
+  attention are disabled or fake as noted; Benchmark 2 cannot validate real
+  KV/attention/LoRA. Outcome/provenance isolated memory sums are not storage-normalized.
+- **Not measured:** frontier OpenAI/Anthropic APIs (no key/budget), RAM/VRAM, end-to-end
+  wall time, Recall@K/context precision, human preference, warmup-free first-token latency,
+  Go subscription quota/cost, prefetch/GC effects on LLM answer quality (not applicable
   here; covered by system checks), and any production-scale workload.
 
 ## Reproduce
@@ -314,11 +515,25 @@ Paired comparisons:
 ```bash
 uv sync --extra fastembed
 ollama pull qwen2.5:1.5b-instruct
-# full stronger benchmark (system + all three LLM scenarios):
+ollama pull qwen2.5:7b-instruct
+# full stronger benchmark 1.5B (system + all three LLM scenarios):
 uv run python benchmarks2/run.py --scenario all --model qwen2.5:1.5b-instruct \
   --seed 0 --repeats 3 --temperature 0.3 \
   --bootstrap-resamples 10000 --bootstrap-seed 0 \
   --out benchmarks2/results/benchmark2_strong.json
+# full 7B:
+uv run python benchmarks2/run.py --scenario all --model qwen2.5:7b-instruct \
+  --seed 0 --repeats 3 --temperature 0.3 \
+  --bootstrap-resamples 10000 --bootstrap-seed 0 \
+  --out benchmarks2/results/benchmark2_strong_7b.json
+# OpenCode Go reduced (key only from env; never commit it):
+export OPENCODE_API_KEY="..."
+uv run python benchmarks2/run.py --scenario llm --llm-backend opencode_go \
+  --model deepseek-v4.1-flash \
+  --llm-multi-limit 30 --llm-multi-repeats 2 --repeats 3 \
+  --llm-max-tokens 1024 --temperature 0.3 \
+  --bootstrap-resamples 10000 --bootstrap-seed 0 \
+  --out benchmarks2/results/benchmark2_go_reduced.json
 # single suites:
 uv run python benchmarks2/run.py --scenario system --out benchmarks2/results/system.json
 uv run python benchmarks2/run.py --scenario llm --llm-scenarios outcome_reuse \
@@ -328,11 +543,13 @@ uv run python benchmarks2/run.py --tasks-file benchmarks2/tasks/llm_multi_sessio
 uv run pytest -q -m slow tests/integration/test_benchmarks2_slow.py
 ```
 
-`benchmarks2/results/` is git-ignored. The combined sanitized raw report (with the
-previous v1.0.0 headline for comparison) is in
-[`docs/BENCHMARK2_RESULTS_1.5B.json`](BENCHMARK2_RESULTS_1.5B.json). Normal CI runs all 21
-system checks and the mock-backend LLM harness (all scenarios, ablations, bootstrap) without
-Ollama or fastembed.
+`benchmarks2/results/` is git-ignored. Sanitized raw reports are in
+[`docs/BENCHMARK2_RESULTS_1.5B.json`](BENCHMARK2_RESULTS_1.5B.json) (with the previous
+v1.0.0 headline), [`docs/BENCHMARK2_RESULTS_7B.json`](BENCHMARK2_RESULTS_7B.json) and
+[`docs/BENCHMARK2_RESULTS_GO.json`](BENCHMARK2_RESULTS_GO.json) (no API key; endpoint/model/
+duration/metadata included). Normal CI runs all 21 system checks and the mock-backend LLM
+harness (all scenarios, ablations, bootstrap, reduced options) without Ollama, fastembed or
+an API key.
 
 ## Issues / follow-ups
 

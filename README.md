@@ -7,7 +7,7 @@ Capsule-based context memory for LLMs: indexable artifacts with provenance, grap
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.82%](https://img.shields.io/badge/coverage-96.82%25-brightgreen.svg)](#status-prototype-closed)
+[![Coverage: 96.89%](https://img.shields.io/badge/coverage-96.89%25-brightgreen.svg)](#status-prototype-closed)
 
 > Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
 > a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
@@ -232,9 +232,10 @@ uv run python -m capsule_memory.cli llm generate "Explain capsule memory in one 
 ```
 
 In PowerShell use `$env:CAPSULE_MEMORY_LLM_BACKEND = "ollama"` etc., or
-`Settings(llm_backend="ollama", llm_model=...)`. Settings: `llm_backend` (`fake` | `ollama`),
-`llm_model` (`qwen2.5:1.5b-instruct` by default), `llm_base_url`
-(`http://localhost:11434`), `llm_n_ctx` (4096), `llm_max_tokens` (512), `llm_temperature`
+`Settings(llm_backend="ollama", llm_model=...)`. Settings: `llm_backend` (`fake` | `ollama` |
+`opencode_go`), `llm_model` (`qwen2.5:1.5b-instruct` by default), `llm_base_url`
+(`http://localhost:11434`), `llm_opencode_base_url` (`https://opencode.ai/inference/go`),
+`llm_n_ctx` (4096), `llm_max_tokens` (512), `llm_temperature`
 (0.0, range 0–2), `llm_timeout_seconds` (60). For 8 GB VRAM: 1.5B–3B models fit comfortably;
 7B Q4 is tight (keep `llm_n_ctx=4096`). `TurnExecutor` sends human-readable history and
 retrieved capsule answers to the backend; capsule/chunk tokens stay **hash** tokens
@@ -247,6 +248,26 @@ proxy (real attention is a TODO), LoRA weights/composition; `llama.cpp`/`transfo
 backends are not included (`LLMBackend` is extensible). Slow tests: `uv run pytest -m slow` —
 Ollama tests skip with a clear reason when the server/model is unavailable; baseline CI
 never runs them and needs no Ollama install.
+
+### OpenCode Go (optional OpenAI-compatible backend)
+
+`llm_backend="opencode_go"` uses the OpenCode Go subscription gateway through the same
+stdlib-`urllib` `LLMBackend` protocol (`OpenAICompatBackend`). Put the API key in the
+environment only — it is read from `OPENCODE_API_KEY` at request time and never stored in
+the repository, logs or JSON/docs:
+
+```bash
+export OPENCODE_API_KEY="..."  # keep secret; never commit
+export CAPSULE_MEMORY_LLM_BACKEND=opencode_go
+export CAPSULE_MEMORY_LLM_MODEL=deepseek-v4.1-flash
+uv run python -m capsule_memory.cli llm generate "Explain capsule memory in one sentence."
+```
+
+`llm_opencode_base_url` defaults to `https://opencode.ai/inference/go` and is separate
+from Ollama's `llm_base_url`; availability is checked via `GET /v1/models` and generation
+uses `POST /openai/v1/chat/completions` with a stable `x-opencode-session` header.
+`llm_backend="fake"` remains the default; missing key/401/429/timeout/model errors raise
+`LLMUnavailableError` with hints.
 
 ## What's interesting (vs RAG / KV-swap / tiered cache)
 
@@ -313,11 +334,11 @@ not a production deployment.
 * **Post-prototype 0.11.0** — opt-in real local LLM generation via Ollama (`LLMBackend`,
   `llm_backend="ollama"`, CLI `llm status`/`generate`; default stays deterministic
   `FakeLLMBackend`; issue #5).
-* **1211 tests passed, 1 skipped, 11 slow tests deselected** in the CI baseline (optional
+* **1233 tests passed, 1 skipped, 11 slow tests deselected** in the CI baseline (optional
   extras and Ollama models are not required; slow real-model tests run with
   `uv run pytest -m slow`; Ollama tests skip when the server/model is unavailable).
-* **96.82% coverage** (branch coverage; gate is 80%).
-* **62 source files under `mypy --strict`**, plus `ruff check src tests scripts benchmarks benchmarks2`.
+* **96.89% coverage** (branch coverage; gate is 80%).
+* **63 source files under `mypy --strict`**, plus `ruff check src tests scripts benchmarks benchmarks2`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
 * **Version 1.1.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
@@ -339,6 +360,17 @@ on **12 isolated provenance/NSI tasks × 3 repeats** `C_full` (warnings in conte
 scores **15/36 (41.7%)** vs **0/36** for B and **4/36 (11.1%)** for `C_no_provenance`
 (`C_full` − `C_no_provenance` +30.6 pp, 95% CI +8.3…+55.6 pp). Both opt-in flags (#28,
 #29) default `False`; negative/low results and limitations are documented honestly.
+
+Follow-up runs in the same report: full **`qwen2.5:7b-instruct`** (Ollama, Q4_K_M,
+100% GPU) keeps multi-session at **180/180 vs 180/180** (diff 0.0 pp) and outcome at
+**+100 pp**, with provenance/NSI **16/36 (44.4%)** — NSI 83.3%, provenance 5.6%; a reduced
+**OpenCode Go** run on `deepseek-v4.1-flash` (30 multi × 2 + 12×3 + 12×3, strong open
+models via subscription — not frontier) gives multi **60/60 vs 60/60**, outcome **+100 pp**,
+provenance/NSI **18/36 (50.0%)** — NSI 83.3%, provenance 16.7%; `C_full` − `C_no_provenance`
+**+50.0 pp** (95% CI +25.0…+75.0). Raw artifacts:
+[`docs/BENCHMARK2_RESULTS_7B.json`](docs/BENCHMARK2_RESULTS_7B.json) and
+[`docs/BENCHMARK2_RESULTS_GO.json`](docs/BENCHMARK2_RESULTS_GO.json) (no API key stored).
+Frontier OpenAI/Anthropic APIs are `not measured (no API key/budget provided)`.
 
 ## What's NOT done (honest)
 
@@ -464,8 +496,8 @@ stored `embedding_model`: startup logs `*_embeddings_model_mismatch`, vectors ar
 from the ANN until `embedding rebuild` fills the new model name. Rows migrated from
 <= 0.7.0 have `embedding_model = NULL` and also require a rebuild.
 
-**Where are the exact numbers?** Current main (v1.1.0): 1211 passed, 1 skipped, 11 slow
-tests deselected, 96.82% branch coverage, `mypy --strict` on 62 source files. The v1.0.0
+**Where are the exact numbers?** Current main (v1.1.0): 1233 passed, 1 skipped, 11 slow
+tests deselected, 96.89% branch coverage, `mypy --strict` on 63 source files. The v1.0.0
 release was verified at 1142 passed / 96.77%. Historical Phase 5
 (895 tests / 96.78%) and Phase 6 (955 tests / 96.66%) metrics are preserved;
 earlier phase outcomes are described qualitatively in [docs/PHASES.md](docs/PHASES.md).
