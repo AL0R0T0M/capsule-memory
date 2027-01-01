@@ -13,67 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- Опциональный in-process GGUF backend `llama_cpp` (#20):
-  `Settings.llm_backend="llama_cpp"`, `llm_model_path` (путь к GGUF),
-  `llm_n_gpu_layers` (дефолт 0, ge=-1), ленивый импорт `llama-cpp-python` через
-  опциональный extra `llama-cpp` (`uv sync --extra llama-cpp`; обязательной зависимости
-  нет), `LlamaCppBackend` в `runtime/llm_llama_cpp.py`, `check_available()`/`generate()`
-  с общим промптом + warnings и понятными подсказками `LLMUnavailableError`; дефолт
-  `llm_backend="fake"` не изменён; mock + slow smoke-тесты; обновлены README EN/RU,
-  ARCHITECTURE TODO и CONTRIBUTING; файловая persistence нативного состояния
-  (`state_save_file`/`state_load_file`) отложена в #38 (in-memory
-  `save_state`/`load_state` удалены как неиспользуемые).
-- OpenAI-совместимый Chat Completions backend OpenCode Go (`llm_backend="opencode_go"`):
-  `OpenAICompatBackend` использует только stdlib `urllib`, читает `OPENCODE_API_KEY` из
-  окружения во время запроса (никогда не хранит/не логирует/не коммитит), проверяет
-  доступность через `GET /v1/models` и генерирует через
-  `POST /openai/v1/chat/completions` с `build_llm_prompt` (включая `Warnings:`),
-  разделённым на system/user сообщения, стабильным заголовком `x-opencode-session` и
-  явным `User-Agent`. Понятные `LLMUnavailableError` для отсутствующего ключа,
-  401/403, 429, 404/model-not-found, timeout, ошибок соединения, битого JSON и пустых
-  ответов. Новая настройка `llm_opencode_base_url` (дефолт
-  `https://opencode.ai/inference/go`; существующий дефолт `llm_base_url` для Ollama не
-  меняется), `llm_backend="opencode_go"` поддерживается, дефолт `llm_backend="fake"`
-  сохранён; подключено в `create_llm_backend`. Harness Benchmark 2 получает
-  `--llm-backend opencode_go|ollama`, `--llm-opencode-base-url`, `--llm-multi-limit` и
-  `--llm-multi-repeats` (записываются в metadata для reduced-прогонов). Mock
-  HTTP-тесты; новых зависимостей нет.
-- Расширенное доказательство Benchmark 2 (v1.1.0, только docs/benchmark; версия не
-  бампается): **7B full** `qwen2.5:7b-instruct` (Ollama Q4_K_M, 100% GPU, preflight/warm
-  2,28 с, 21/21 системная проверка; 60×3 + 12×3 + 12×3): multi-session B и `C_full` по
-  180/180 (100%; разница 0,0 п.п.), outcome `C_full` 36/36 vs B/`C_no_outcome` 0/36,
-  provenance/NSI `C_full` 16/36 (44,4%; NSI 83,3%, provenance 5,6%) vs B 2/36 и
-  `C_no_provenance` 1/36 (`C_full` − `C_no_provenance` +41,7 п.п., CI +16,7…+66,7).
-  **OpenCode Go reduced** `deepseek-v4.1-flash` (30 multi × 2 + 12×3 + 12×3;
-  `max_tokens=1024` из-за reasoning-токенов; 827 с; без 429): multi 60/60 vs 60/60,
-  outcome `C_full` 36/36 vs B 1/36 (substring-артефакт)/`C_no_outcome` 0/36,
-  provenance/NSI `C_full` 18/36 (50,0%; NSI 83,3%, provenance 16,7%) vs
-  B/`C_no_provenance` 0/36 (`C_full` − `C_no_provenance` +50,0 п.п., CI +25,0…+75,0).
-  Добавлена опция harness `--llm-max-tokens`; обновлены `docs/BENCHMARK2.md`/`.ru.md`
-  (секции 7B и OpenCode Go, кросс-модельная сводка); новые санитизированные артефакты
-  `docs/BENCHMARK2_RESULTS_7B.json` и `docs/BENCHMARK2_RESULTS_GO.json` (без API-ключа);
-  frontier OpenAI/Anthropic API остаются `not measured (no API key/budget provided)`.
-  `docs/BENCHMARK2_RESULTS_1.5B.json` и Benchmark 1 не тронуты.
-
-### Security
-
-- `.env` и `.env.*` игнорируются git, добавлен `.env.example` только с плейсхолдерами;
-  README/CONTRIBUTING (EN/RU) описывают копирование `.env.example` в `.env` для локальных
-  ключей, например `OPENCODE_API_KEY`.
-
-### Changed
-
-- Свежесть документации для v1.1.0: `docs/PUBLISHING.md` (метаданные/About `v1.1.0`,
-  1244 тестов / 96,91% / 64 файла, 4 LLM-бэкенда, Benchmark 2 1.5B/7B/OpenCode Go,
-  честные оговорки), описание About на GitHub; открытый issue #33 (`llm_seed`) добавлен
-  в таблицу `TODO(Post-prototype)` ARCHITECTURE и в CONTRIBUTING (метка `help wanted`);
-  README EN/RU называют `outcome_aware_routing` и `include_provenance_in_context`;
-  обновлены docstring/help, описание маркера `slow` и устаревшие комментарии Phase 5/
-  embedding. Поведение кода не меняется; версия остаётся `1.1.0`.
-
 ## [1.1.0] - 2027-01-01
+
+**Feature-релиз поверх v1.0.0.** Сохраняет все шесть фаз и пост-прототипную работу от
+0.7.0 до 0.11.0 (мультиязычный `fastembed`, метаданные `embedding_model` и калибровка
+outcome, `archive_transitive`, `float16` для ADPT/KVPT, opt-in Ollama) и добавляет
+перечисленное ниже.
 
 ### Added
 
@@ -138,6 +83,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   задачах не показал прироста C над B (B 20/20, C 19/20) — это отражено честно.
 - `pyproject.toml`: `pythonpath = ["."]` для pytest, чтобы пакет `benchmarks` был доступен
   в CI; lint в CI теперь включает `benchmarks`.
+- Опциональный in-process GGUF backend `llama_cpp` (#20):
+  `Settings.llm_backend="llama_cpp"`, `llm_model_path` (путь к GGUF),
+  `llm_n_gpu_layers` (дефолт 0, ge=-1), ленивый импорт `llama-cpp-python` через
+  опциональный extra `llama-cpp` (`uv sync --extra llama-cpp`; обязательной зависимости
+  нет), `LlamaCppBackend` в `runtime/llm_llama_cpp.py`, `check_available()`/`generate()`
+  с общим промптом + warnings и понятными подсказками `LLMUnavailableError`; дефолт
+  `llm_backend="fake"` не изменён; mock + slow smoke-тесты; обновлены README EN/RU,
+  ARCHITECTURE TODO и CONTRIBUTING; файловая persistence нативного состояния
+  (`state_save_file`/`state_load_file`) отложена в #38 (in-memory
+  `save_state`/`load_state` удалены как неиспользуемые).
+- OpenAI-совместимый Chat Completions backend OpenCode Go (`llm_backend="opencode_go"`):
+  `OpenAICompatBackend` использует только stdlib `urllib`, читает `OPENCODE_API_KEY` из
+  окружения во время запроса (никогда не хранит/не логирует/не коммитит), проверяет
+  доступность через `GET /v1/models` и генерирует через
+  `POST /openai/v1/chat/completions` с `build_llm_prompt` (включая `Warnings:`),
+  разделённым на system/user сообщения, стабильным заголовком `x-opencode-session` и
+  явным `User-Agent`. Понятные `LLMUnavailableError` для отсутствующего ключа,
+  401/403, 429, 404/model-not-found, timeout, ошибок соединения, битого JSON и пустых
+  ответов. Новая настройка `llm_opencode_base_url` (дефолт
+  `https://opencode.ai/inference/go`; существующий дефолт `llm_base_url` для Ollama не
+  меняется), `llm_backend="opencode_go"` поддерживается, дефолт `llm_backend="fake"`
+  сохранён; подключено в `create_llm_backend`. Harness Benchmark 2 получает
+  `--llm-backend opencode_go|ollama`, `--llm-opencode-base-url`, `--llm-multi-limit` и
+  `--llm-multi-repeats` (записываются в metadata для reduced-прогонов). Mock
+  HTTP-тесты; новых зависимостей нет.
+- Расширенное доказательство Benchmark 2 (v1.1.0, только docs/benchmark; версия не
+  бампается): **7B full** `qwen2.5:7b-instruct` (Ollama Q4_K_M, 100% GPU, preflight/warm
+  2,28 с, 21/21 системная проверка; 60×3 + 12×3 + 12×3): multi-session B и `C_full` по
+  180/180 (100%; разница 0,0 п.п.), outcome `C_full` 36/36 vs B/`C_no_outcome` 0/36,
+  provenance/NSI `C_full` 16/36 (44,4%; NSI 83,3%, provenance 5,6%) vs B 2/36 и
+  `C_no_provenance` 1/36 (`C_full` − `C_no_provenance` +41,7 п.п., CI +16,7…+66,7).
+  **OpenCode Go reduced** `deepseek-v4.1-flash` (30 multi × 2 + 12×3 + 12×3;
+  `max_tokens=1024` из-за reasoning-токенов; 827 с; без 429): multi 60/60 vs 60/60,
+  outcome `C_full` 36/36 vs B 1/36 (substring-артефакт)/`C_no_outcome` 0/36,
+  provenance/NSI `C_full` 18/36 (50,0%; NSI 83,3%, provenance 16,7%) vs
+  B/`C_no_provenance` 0/36 (`C_full` − `C_no_provenance` +50,0 п.п., CI +25,0…+75,0).
+  Добавлена опция harness `--llm-max-tokens`; обновлены `docs/BENCHMARK2.md`/`.ru.md`
+  (секции 7B и OpenCode Go, кросс-модельная сводка); новые санитизированные артефакты
+  `docs/BENCHMARK2_RESULTS_7B.json` и `docs/BENCHMARK2_RESULTS_GO.json` (без API-ключа);
+  frontier OpenAI/Anthropic API остаются `not measured (no API key/budget provided)`.
+  `docs/BENCHMARK2_RESULTS_1.5B.json` и Benchmark 1 не тронуты.
 
 ### Changed
 
@@ -150,6 +136,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Документация Benchmark 1 теперь ссылается на реализованный Benchmark 2; временные
   строки `TODO(Post-prototype)` для найденных gap'ов (#28, #29) удалены после реализации
   обеих возможностей; CONTRIBUTING убирает #25; lint в CI включает `benchmarks2`.
+- Свежесть документации для v1.1.0: `docs/PUBLISHING.md` (метаданные/About `v1.1.0`,
+  1244 тестов / 96,91% / 64 файла, 4 LLM-бэкенда, Benchmark 2 1.5B/7B/OpenCode Go,
+  честные оговорки), описание About на GitHub; открытый issue #33 (`llm_seed`) добавлен
+  в таблицу `TODO(Post-prototype)` ARCHITECTURE и в CONTRIBUTING (метка `help wanted`);
+  README EN/RU называют `outcome_aware_routing` и `include_provenance_in_context`;
+  обновлены docstring/help, описание маркера `slow` и устаревшие комментарии Phase 5/
+  embedding. Поведение кода не меняется; версия остаётся `1.1.0`.
+- Оформлен GitHub Release `v1.1.0` с `docs/RELEASE_NOTES_1.1.0.md` (EN + RU) и
+  обновлённым `docs/PUBLISHING.md` (Latest GitHub Release `v1.1.0`); тег `v1.1.0`
+  указывает на этот релизный коммит.
+
+### Security
+
+- `.env` и `.env.*` игнорируются git, добавлен `.env.example` только с плейсхолдерами;
+  README/CONTRIBUTING (EN/RU) описывают копирование `.env.example` в `.env` для локальных
+  ключей, например `OPENCODE_API_KEY`.
 
 ## [1.0.0] - 2026-12-31
 

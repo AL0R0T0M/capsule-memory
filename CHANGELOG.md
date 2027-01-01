@@ -14,65 +14,12 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
 ## [Unreleased]
 
-### Added
-
-- Optional in-process GGUF generation via `llama_cpp` (#20):
-  `Settings.llm_backend="llama_cpp"`, `llm_model_path` (GGUF path), `llm_n_gpu_layers`
-  (default 0, ge=-1), lazy import of `llama-cpp-python` through the optional extra
-  `llama-cpp` (`uv sync --extra llama-cpp`; no mandatory dependency), `LlamaCppBackend` in
-  `runtime/llm_llama_cpp.py`, `check_available()`/`generate()` with the shared prompt +
-  warnings and clear `LLMUnavailableError` hints; default `llm_backend="fake"` unchanged;
-  mock + slow smoke tests; README EN/RU, ARCHITECTURE TODO and CONTRIBUTING updated;
-  persistent native state files (`state_save_file`/`state_load_file`) deferred to #38
-  (in-memory `save_state`/`load_state` helpers were dropped as unused).
-- OpenCode Go OpenAI-compatible Chat Completions backend (`llm_backend="opencode_go"`):
-  `OpenAICompatBackend` uses only stdlib `urllib`, reads `OPENCODE_API_KEY` from the
-  environment at request time (never stored/logged/committed), checks availability via
-  `GET /v1/models`, and generates through `POST /openai/v1/chat/completions` with
-  `build_llm_prompt` (including `Warnings:`) split into system/user messages, a stable
-  `x-opencode-session` header and an explicit `User-Agent`. Clear
-  `LLMUnavailableError` messages for missing key, 401/403, 429, 404/model-not-found,
-  timeout, connection errors, invalid JSON and empty responses. New Settings
-  `llm_opencode_base_url` (default `https://opencode.ai/inference/go`; the existing
-  Ollama `llm_base_url` default is unchanged), `llm_backend="opencode_go"` accepted,
-  `llm_backend="fake"` remains the default; `create_llm_backend` wired. Benchmark 2
-  harness gains `--llm-backend opencode_go|ollama`, `--llm-opencode-base-url`,
-  `--llm-multi-limit` and `--llm-multi-repeats` (recorded in metadata for reduced runs).
-  Mock HTTP tests; no new dependencies.
-- Benchmark 2 extended evidence (v1.1.0, docs/benchmark only; no version bump):
-  **7B full** `qwen2.5:7b-instruct` (Ollama Q4_K_M, 100% GPU, 100% preflight/warm 2.28 s,
-  21/21 system checks; 60×3 + 12×3 + 12×3): multi-session B and `C_full` both 180/180
-  (100%; diff 0.0 pp), outcome `C_full` 36/36 vs B/`C_no_outcome` 0/36, provenance/NSI
-  `C_full` 16/36 (44.4%; NSI 83.3%, provenance 5.6%) vs B 2/36 and `C_no_provenance`
-  1/36 (`C_full` − `C_no_provenance` +41.7 pp, CI +16.7…+66.7). **OpenCode Go reduced**
-  `deepseek-v4.1-flash` (30 multi × 2 + 12×3 + 12×3; `max_tokens=1024` for reasoning
-  tokens; 827 s; no 429): multi 60/60 vs 60/60, outcome `C_full` 36/36 vs B 1/36
-  (substring artifact)/`C_no_outcome` 0/36, provenance/NSI `C_full` 18/36 (50.0%;
-  NSI 83.3%, provenance 16.7%) vs B/`C_no_provenance` 0/36 (`C_full` −
-  `C_no_provenance` +50.0 pp, CI +25.0…+75.0). Added `--llm-max-tokens` harness option;
-  updated `docs/BENCHMARK2.md`/`.ru.md` with 7B and OpenCode Go sections and cross-model
-  summary; new sanitized artifacts `docs/BENCHMARK2_RESULTS_7B.json` and
-  `docs/BENCHMARK2_RESULTS_GO.json` (no API key); frontier OpenAI/Anthropic APIs remain
-  `not measured (no API key/budget provided)`. `docs/BENCHMARK2_RESULTS_1.5B.json` and
-  Benchmark 1 untouched.
-
-### Security
-
-- `.env` and `.env.*` are ignored by git and a placeholder-only `.env.example` was added;
-  README/CONTRIBUTING (EN/RU) document copying `.env.example` to `.env` for local keys
-  such as `OPENCODE_API_KEY`.
-
-### Changed
-
-- Docs freshness for v1.1.0: `docs/PUBLISHING.md` (metadata/About `v1.1.0`, 1244 tests /
-  96.91% / 64 files, 4 LLM backends, Benchmark 2 1.5B/7B/OpenCode Go, honest caveats),
-  GitHub About description; open issue #33 (`llm_seed`) added to the ARCHITECTURE
-  `TODO(Post-prototype)` table and CONTRIBUTING (label `help wanted`); README EN/RU name
-  `outcome_aware_routing` and `include_provenance_in_context`; docstrings/help, `slow`
-  marker description and stale Phase 5/embedding comments refreshed. No code behavior
-  changes; version stays `1.1.0`.
-
 ## [1.1.0] - 2027-01-01
+
+**Feature release on top of v1.0.0.** Keeps all six phases and the post-prototype work from
+0.7.0 to 0.11.0 (multilingual `fastembed`, `embedding_model` metadata and outcome
+calibration, `archive_transitive`, `float16` ADPT/KVPT, opt-in Ollama) and adds the items
+below.
 
 ### Added
 
@@ -135,6 +82,45 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   C-over-B quality gain (B 20/20, C 19/20), documented honestly.
 - `pyproject.toml`: pytest `pythonpath = ["."]` so the `benchmarks` package is importable in
   CI; CI lint now includes `benchmarks`.
+- Optional in-process GGUF generation via `llama_cpp` (#20):
+  `Settings.llm_backend="llama_cpp"`, `llm_model_path` (GGUF path), `llm_n_gpu_layers`
+  (default 0, ge=-1), lazy import of `llama-cpp-python` through the optional extra
+  `llama-cpp` (`uv sync --extra llama-cpp`; no mandatory dependency), `LlamaCppBackend` in
+  `runtime/llm_llama_cpp.py`, `check_available()`/`generate()` with the shared prompt +
+  warnings and clear `LLMUnavailableError` hints; default `llm_backend="fake"` unchanged;
+  mock + slow smoke tests; README EN/RU, ARCHITECTURE TODO and CONTRIBUTING updated;
+  persistent native state files (`state_save_file`/`state_load_file`) deferred to #38
+  (in-memory `save_state`/`load_state` helpers were dropped as unused).
+- OpenCode Go OpenAI-compatible Chat Completions backend (`llm_backend="opencode_go"`):
+  `OpenAICompatBackend` uses only stdlib `urllib`, reads `OPENCODE_API_KEY` from the
+  environment at request time (never stored/logged/committed), checks availability via
+  `GET /v1/models`, and generates through `POST /openai/v1/chat/completions` with
+  `build_llm_prompt` (including `Warnings:`) split into system/user messages, a stable
+  `x-opencode-session` header and an explicit `User-Agent`. Clear
+  `LLMUnavailableError` messages for missing key, 401/403, 429, 404/model-not-found,
+  timeout, connection errors, invalid JSON and empty responses. New Settings
+  `llm_opencode_base_url` (default `https://opencode.ai/inference/go`; the existing
+  Ollama `llm_base_url` default is unchanged), `llm_backend="opencode_go"` accepted,
+  `llm_backend="fake"` remains the default; `create_llm_backend` wired. Benchmark 2
+  harness gains `--llm-backend opencode_go|ollama`, `--llm-opencode-base-url`,
+  `--llm-multi-limit` and `--llm-multi-repeats` (recorded in metadata for reduced runs).
+  Mock HTTP tests; no new dependencies.
+- Benchmark 2 extended evidence (v1.1.0, docs/benchmark only; no version bump):
+  **7B full** `qwen2.5:7b-instruct` (Ollama Q4_K_M, 100% GPU, 100% preflight/warm 2.28 s,
+  21/21 system checks; 60×3 + 12×3 + 12×3): multi-session B and `C_full` both 180/180
+  (100%; diff 0.0 pp), outcome `C_full` 36/36 vs B/`C_no_outcome` 0/36, provenance/NSI
+  `C_full` 16/36 (44.4%; NSI 83.3%, provenance 5.6%) vs B 2/36 and `C_no_provenance`
+  1/36 (`C_full` − `C_no_provenance` +41.7 pp, CI +16.7…+66.7). **OpenCode Go reduced**
+  `deepseek-v4.1-flash` (30 multi × 2 + 12×3 + 12×3; `max_tokens=1024` for reasoning
+  tokens; 827 s; no 429): multi 60/60 vs 60/60, outcome `C_full` 36/36 vs B 1/36
+  (substring artifact)/`C_no_outcome` 0/36, provenance/NSI `C_full` 18/36 (50.0%;
+  NSI 83.3%, provenance 16.7%) vs B/`C_no_provenance` 0/36 (`C_full` −
+  `C_no_provenance` +50.0 pp, CI +25.0…+75.0). Added `--llm-max-tokens` harness option;
+  updated `docs/BENCHMARK2.md`/`.ru.md` with 7B and OpenCode Go sections and cross-model
+  summary; new sanitized artifacts `docs/BENCHMARK2_RESULTS_7B.json` and
+  `docs/BENCHMARK2_RESULTS_GO.json` (no API key); frontier OpenAI/Anthropic APIs remain
+  `not measured (no API key/budget provided)`. `docs/BENCHMARK2_RESULTS_1.5B.json` and
+  Benchmark 1 untouched.
 
 ### Changed
 
@@ -147,6 +133,22 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 - Benchmark 1 docs now link the implemented Benchmark 2; the temporary
   `TODO(Post-prototype)` rows for the gaps found by it (#28, #29) were removed after both
   features landed; CONTRIBUTING drops #25; CI lint includes `benchmarks2`.
+- Docs freshness for v1.1.0: `docs/PUBLISHING.md` (metadata/About `v1.1.0`, 1244 tests /
+  96.91% / 64 files, 4 LLM backends, Benchmark 2 1.5B/7B/OpenCode Go, honest caveats),
+  GitHub About description; open issue #33 (`llm_seed`) added to the ARCHITECTURE
+  `TODO(Post-prototype)` table and CONTRIBUTING (label `help wanted`); README EN/RU name
+  `outcome_aware_routing` and `include_provenance_in_context`; docstrings/help, `slow`
+  marker description and stale Phase 5/embedding comments refreshed. No code behavior
+  changes; version stays `1.1.0`.
+- Released as GitHub Release `v1.1.0` with `docs/RELEASE_NOTES_1.1.0.md` (EN + RU)
+  and refreshed `docs/PUBLISHING.md` (Latest GitHub Release `v1.1.0`); the `v1.1.0`
+  tag points at this release commit.
+
+### Security
+
+- `.env` and `.env.*` are ignored by git and a placeholder-only `.env.example` was added;
+  README/CONTRIBUTING (EN/RU) document copying `.env.example` to `.env` for local keys
+  such as `OPENCODE_API_KEY`.
 
 ## [1.0.0] - 2026-12-31
 
