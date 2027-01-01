@@ -131,10 +131,11 @@ not measure are listed in `docs/BENCHMARK.md` (“What this benchmark does not m
 The follow-up [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) is implemented in `benchmarks2/` and documented in
 `docs/BENCHMARK2.md` / `.ru.md`: 20/20 deterministic system checks pass for
 provenance/GC/NSI/outcome mechanics, while 8 multi-session LLM tasks show no C-over-B
-gain (8/8 each); outcome-aware routing is implemented in opt-in form
-([#28](https://github.com/AL0R0T0M/capsule-memory/issues/28)), while provenance/NSI
-status in LLM context remains a follow-up
-([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)). The prototype remains closed.
+gain (8/8 each); outcome-aware routing
+([#28](https://github.com/AL0R0T0M/capsule-memory/issues/28)) and provenance/NSI status
+warnings in real-LLM context
+([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)) are implemented in opt-in
+form (both default `False`). The prototype remains closed.
 
 ## Layer diagram
 
@@ -1007,7 +1008,7 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
 
 * `LLMBackend` Protocol (`core/llm.py`, `@runtime_checkable`): `backend_name`, `model_name`,
   `is_available() -> bool`, `check_available() -> None`, `generate(query, *, context=(),
-  context_tokens=()) -> str`; `LLMUnavailableError(RuntimeError)` mirrors
+  context_tokens=(), warnings=()) -> str`; `LLMUnavailableError(RuntimeError)` mirrors
   `EmbedderUnavailableError` with a clear message/hint and **no silent fallback to fake**.
   The backend is separate from `FakeEncoder`: `FakeEncoder.encode/decode/embed_tokens/embed`
   remain unchanged (hash tokens/embeddings for chunks/ANN); a real tokenizer lives only
@@ -1015,11 +1016,11 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   (`query`/`trace`/`answer`); `answer_tokens = FakeEncoder.encode(answer)` stays hash.
 * `FakeLLMBackend` (default, `Settings.llm_backend="fake"`): deterministic
   `fake_generate(query, context_tokens)` — byte-for-byte the previous `FakeEncoder.generate`
-  answer; always available; ignores `context`. Fake behavior, demo numbers, trace events and
-  capsule META bytes are unchanged.
+  answer; always available; ignores `context` and `warnings`. Fake behavior, demo numbers,
+  trace events and capsule META bytes are unchanged.
 * `OllamaBackend` (`runtime/llm_ollama.py`, opt-in `llm_backend="ollama"`, stdlib
   `urllib.request` only, no extra dependency): `POST /api/generate` with `model`, `prompt`
-  (`build_llm_prompt(query, context)`), `stream: false`, options `temperature`,
+  (`build_llm_prompt(query, context, warnings=warnings)`), `stream: false`, options `temperature`,
   `num_predict` (`llm_max_tokens`), `num_ctx` (`llm_n_ctx`); `GET /api/tags` checks that the
   server is reachable and the configured model is present (supports the implicit `:latest`
   tag). Errors (connection refused/timeout/HTTP/invalid JSON/empty response/missing model)
@@ -1036,6 +1037,20 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   (history segments + retrieved capsule `payload.answer`/`query` fallback `summary` from
   demand-loaded slices) and the existing hash `context_tokens`; fake ignores `context` and
   uses `context_tokens`. Step 6 writes the real answer to the ANSWER segment/payload.
+* Provenance/NSI warnings in LLM context (issue #29): `build_llm_prompt(query, context=(),
+  *, warnings=())` adds a separate `Warnings:` block before `User:`; with the default empty
+  `warnings` the prompt is byte-for-byte the previous one. Warning lines are validated,
+  escaped (newlines/tabs/control characters become visible `\\n`/`\\t`/`\\xNN` escapes, so
+  metadata cannot inject a new prompt section), deduplicated, sorted, truncated to
+  `MAX_PROMPT_WARNING_LENGTH=240` chars per line and `MAX_PROMPT_WARNINGS=32` lines.
+  `TurnExecutor` collects warnings only for real backends with
+  `include_provenance_in_context=True` (default `False`): dangling PROVENANCE edges
+  (archived/missing source), NSI resolution state (rename since the capsule's version,
+  merge/redirect, split, deprecated, fallback to `misc`, resolution failure),
+  `content_status=stale/archived`, and `outcome=failed`. Warnings are passed to
+  `LLMBackend.generate(..., warnings=...)` only when enabled and non-empty; fake never sees
+  them, and old custom backends without the `warnings` keyword keep working under the
+  default `False`.
 * Audit: optional `Capsule.llm_model` / `CapsuleMeta.llm_model` (`None` for fake; msgpack key
   written only when non-None; old capsules decode `None`; no SQLite column/migration);
   `TraceEvent(kind="llm_generated", content={"backend","model"})` only for real backends;
@@ -1604,7 +1619,8 @@ TurnInput(text, group_id=None, adapter_ids=(), agent_id=None)
   ├─ 4. Cache: get -> HIT/miss; miss -> put; pin; _sync_pins keeps only slices pinned
   │     that the buffer references
   ├─ 6. Inference step (FakeLLMBackend default; Ollama opt-in): generate(text, context=
-  │     history/retrieved capsule text, context_tokens=buffer tokens) -> ANSWER segment;
+  │     history/retrieved capsule text, context_tokens=buffer tokens, warnings=only for
+  │     real backend with include_provenance_in_context=True and non-empty) -> ANSWER segment;
   │     answer_tokens = FakeEncoder.encode(answer) (hash tokens, not a real tokenizer);
   │     trace += user + adapter_applied + tool_call(memory.demand_load, with selection)
   │     + [llm_generated for real backend] + assistant
@@ -1775,7 +1791,10 @@ generation settings: `llm_backend: Literal["fake", "ollama"] = "fake"`,
 `llm_temperature=0.0` (∈ [0, 2]), `llm_timeout_seconds=60.0` (> 0); existing defaults
 are unchanged; env overrides use the `CAPSULE_MEMORY_*` prefix. Issue #28 adds
 `outcome_aware_routing: bool = False` (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`); the
-default keeps historical routing.
+default keeps historical routing. Issue #29 adds
+`include_provenance_in_context: bool = False` (env
+`CAPSULE_MEMORY_INCLUDE_PROVENANCE_IN_CONTEXT`); the default keeps prompts byte-for-byte
+identical and fake behavior unchanged.
 
 ## Closed phases (brief)
 
@@ -1819,7 +1838,6 @@ with the justifications below remain.
 | Multi-signal outcome with provenance and temporal validity ([#17](https://github.com/AL0R0T0M/capsule-memory/issues/17)) | One `Outcome` enum from one signal does not record per-signal provenance/confidence (`task_success`, `answer_quality`, `evidence_quality`, `reproducibility`, `confidence`) or `last_verified_at` / `valid_until`; stale facts can look fresh | `runtime/outcome.py`, `runtime/outcome_detector.py`, `core/capsule.py`, `core/status.py`, `format/codec.py`, `index/schema.sql` |
 | Trust boundary: provenance is not trust ([#18](https://github.com/AL0R0T0M/capsule-memory/issues/18)) | Provenance says where content came from, not that it is safe to follow; untrusted memory can carry prompt injection, stale instructions or cross-agent content; there is no trust label/filtering policy yet | `core/capsule.py`, `runtime/router.py`, `runtime/executor.py`, `runtime/prefetch.py`, new trust policy/audit module |
 | Standalone core library extraction ([#21](https://github.com/AL0R0T0M/capsule-memory/issues/21)) | Capsules/format/graph/NSI/GC currently ship inside the full runtime/CLI/optional-embedding package; extraction is packaging/reuse work beyond the prototype | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` |
-| Provenance/NSI status in LLM context ([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)) | Real-LLM context contains only history/payload text; dangling provenance and NSI resolution state are not surfaced, so LLM answers cannot use them | `runtime/executor.py`, `core/llm.py`, `benchmarks2/` |
 
 Notes: `hnswlib` is an optional extra (no wheel for Windows/cp312), default is `faiss-cpu`,
 `BruteForceIndex` is always available, auto-fallback `hnswlib → faiss → brute` (`index/ann.py`).

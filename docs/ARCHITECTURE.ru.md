@@ -130,10 +130,11 @@ human-задачи); методология, результаты, сырой а
 измеряет»). Follow-up [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) реализован в `benchmarks2/` и описан в
 `docs/BENCHMARK2.md` / `.ru.md`: 20/20 детерминированных системных проверок проходят для
 механики provenance/GC/НСИ/outcome, а 8 multi-session LLM-задач не показывают прироста C
-над B (по 8/8); outcome-aware routing реализован в opt-in-виде
-([#28](https://github.com/AL0R0T0M/capsule-memory/issues/28)), а provenance/NSI-статус
-в LLM-контексте остаётся follow-up
-([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)). Прототип остаётся закрытым.
+над B (по 8/8); outcome-aware routing
+([#28](https://github.com/AL0R0T0M/capsule-memory/issues/28)) и предупреждения о
+provenance/NSI-статусе в real-LLM-контексте
+([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)) реализованы в opt-in-виде
+(оба флага по умолчанию `False`). Прототип остаётся закрытым.
 
 ## Диаграмма слоёв
 
@@ -1008,7 +1009,7 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
 
 * `LLMBackend` Protocol (`core/llm.py`, `@runtime_checkable`): `backend_name`, `model_name`,
   `is_available() -> bool`, `check_available() -> None`, `generate(query, *, context=(),
-  context_tokens=()) -> str`; `LLMUnavailableError(RuntimeError)` по аналогии с
+  context_tokens=(), warnings=()) -> str`; `LLMUnavailableError(RuntimeError)` по аналогии с
   `EmbedderUnavailableError` — понятное сообщение/подсказка и **никакого тихого fallback на
   fake**. Бэкенд отделён от `FakeEncoder`: `FakeEncoder.encode/decode/embed_tokens/embed`
   не меняются (hash-токены/эмбеддинги для чанков/ANN); реальный tokenizer живёт только
@@ -1016,11 +1017,11 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   (`query`/`trace`/`answer`); `answer_tokens = FakeEncoder.encode(answer)` остаются hash.
 * `FakeLLMBackend` (дефолт, `Settings.llm_backend="fake"`): детерминированный
   `fake_generate(query, context_tokens)` — байт-в-байт прежний ответ `FakeEncoder.generate`;
-  всегда доступен; `context` игнорирует. Fake-поведение, demo-числа, trace-события и байты
-  META капсулы не меняются.
+  всегда доступен; `context` и `warnings` игнорирует. Fake-поведение, demo-числа,
+  trace-события и байты META капсулы не меняются.
 * `OllamaBackend` (`runtime/llm_ollama.py`, opt-in `llm_backend="ollama"`, только stdlib
   `urllib.request`, без новых зависимостей): `POST /api/generate` с `model`, `prompt`
-  (`build_llm_prompt(query, context)`), `stream: false`, options `temperature`,
+  (`build_llm_prompt(query, context, warnings=warnings)`), `stream: false`, options `temperature`,
   `num_predict` (`llm_max_tokens`), `num_ctx` (`llm_n_ctx`); `GET /api/tags` проверяет
   доступность сервера и наличие модели (поддерживается неявный тег `:latest`). Ошибки
   (connection refused/таймаут/HTTP/битый JSON/пустой ответ/нет модели) поднимают
@@ -1038,6 +1039,20 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   найденных капсул из demand load) и прежние hash `context_tokens`; fake игнорирует
   `context` и использует `context_tokens`. Шаг 6 пишет реальный ответ в сегмент ANSWER и
   payload.
+* Предупреждения provenance/NSI в LLM-контексте (issue #29): `build_llm_prompt(query,
+  context=(), *, warnings=())` добавляет отдельный блок `Warnings:` перед `User:`; при
+  пустом `warnings` промпт байт-в-байт прежний. Строки предупреждений валидируются,
+  экранируются (переводы строк/табуляция/управляющие символы становятся видимыми
+  `\\n`/`\\t`/`\\xNN`, чтобы метаданные не могли внедрить новую секцию промпта),
+  дедуплицируются, сортируются, обрезаются до `MAX_PROMPT_WARNING_LENGTH=240` символов
+  на строку и `MAX_PROMPT_WARNINGS=32` строк. `TurnExecutor` собирает предупреждения
+  только для real-backend при `include_provenance_in_context=True` (дефолт `False`):
+  dangling-рёбра PROVENANCE (archived/missing источник), состояние резолва НСИ
+  (переименование с версии капсулы, merge/redirect, split, deprecated, fallback в `misc`,
+  ошибка резолва), `content_status=stale/archived` и `outcome=failed`. Предупреждения
+  передаются в `LLMBackend.generate(..., warnings=...)` только при включённом флаге и
+  непустом списке; fake их не видит, а старые кастомные backend'ы без ключевого слова
+  `warnings` продолжают работать при дефолтном `False`.
 * Аудит: опциональные `Capsule.llm_model` / `CapsuleMeta.llm_model` (`None` для fake;
   ключ msgpack пишется только при non-None; старые капсулы декодируются в `None`; колонки
   SQLite/миграции нет); `TraceEvent(kind="llm_generated", content={"backend","model"})`
@@ -1607,7 +1622,9 @@ TurnInput(text, group_id=None, adapter_ids=(), agent_id=None)
   ├─ 4. Cache: get -> HIT/miss; miss -> put; pin; _sync_pins держит pinned только срезы,
   │     на которые ссылается буфер
   ├─ 6. Inference step (FakeLLMBackend по умолчанию; Ollama opt-in): generate(text,
-  │     context=история/текст найденных капсул, context_tokens=токены буфера) -> ANSWER;
+  │     context=история/текст найденных капсул, context_tokens=токены буфера,
+  │     warnings=только для real-backend при include_provenance_in_context=True и
+  │     непустом списке) -> ANSWER;
   │     answer_tokens = FakeEncoder.encode(answer) (hash-токены, не реальный tokenizer);
   │     trace += user + adapter_applied + tool_call(memory.demand_load, с selection)
   │     + [llm_generated для real-backend] + assistant
@@ -1784,7 +1801,10 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 `llm_timeout_seconds=60.0` (> 0); существующие дефолты не меняются; env-переопределения
 используют префикс `CAPSULE_MEMORY_*`. Issue #28 добавляет
 `outcome_aware_routing: bool = False` (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`);
-дефолт сохраняет историческое routing.
+дефолт сохраняет историческое routing. Issue #29 добавляет
+`include_provenance_in_context: bool = False` (env
+`CAPSULE_MEMORY_INCLUDE_PROVENANCE_IN_CONTEXT`); дефолт сохраняет промпты байт-в-байт и
+поведение fake без изменений.
 
 ## Закрытые фазы (кратко)
 
@@ -1828,7 +1848,6 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 | Мульти-сигнальный outcome с provenance и temporal validity ([#17](https://github.com/AL0R0T0M/capsule-memory/issues/17)) | Один `Outcome` из одного сигнала не хранит provenance/confidence по сигналам (`task_success`, `answer_quality`, `evidence_quality`, `reproducibility`, `confidence`) и `last_verified_at` / `valid_until`; устаревшие факты выглядят свежими | `runtime/outcome.py`, `runtime/outcome_detector.py`, `core/capsule.py`, `core/status.py`, `format/codec.py`, `index/schema.sql` |
 | Граница доверия: provenance ≠ trust ([#18](https://github.com/AL0R0T0M/capsule-memory/issues/18)) | Provenance говорит, откуда пришёл контент, но не что ему безопасно следовать; недоверенная память может нести prompt injection, устаревшие инструкции или контент другого агента; меток доверия и политики фильтрации пока нет | `core/capsule.py`, `runtime/router.py`, `runtime/executor.py`, `runtime/prefetch.py`, новый модуль trust-политики/аудита |
 | Выделение standalone core-библиотеки ([#21](https://github.com/AL0R0T0M/capsule-memory/issues/21)) | Капсулы/формат/граф/НСИ/GC сейчас поставляются внутри полного пакета с runtime/CLI/опциональными эмбеддингами; выделение — упаковочная работа для переиспользования вне прототипа | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` |
-| Provenance/NSI-статус в LLM-контексте ([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)) | Реальный LLM-контекст содержит только историю/текст payload; dangling provenance и состояние резолва НСИ не передаются, поэтому LLM-ответы не могут их использовать | `runtime/executor.py`, `core/llm.py`, `benchmarks2/` |
 
 Примечания: `hnswlib` — optional extra (нет wheel для Windows/cp312), дефолт `faiss-cpu`,
 всегда доступен `BruteForceIndex`, авто-фоллбэк `hnswlib → faiss → brute` (`index/ann.py`).

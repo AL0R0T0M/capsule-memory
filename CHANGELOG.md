@@ -23,6 +23,18 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   band priority; `archived` is never routed; default `False` keeps the previous routing
   and demo numbers unchanged. Docs/architecture updated; new
   `tests/unit/runtime/test_outcome_routing.py`.
+- Opt-in provenance/NSI warnings in real-LLM context (#29):
+  `Settings.include_provenance_in_context` (default `False`, env
+  `CAPSULE_MEMORY_INCLUDE_PROVENANCE_IN_CONTEXT`). `build_llm_prompt(query,
+  context=(), *, warnings=())` adds a `Warnings:` block before `User:`; `LLMBackend.generate`
+  gains a keyword-only `warnings=()` (Ollama forwards it, `FakeLLMBackend` ignores it, old
+  custom backends without it still work at the default `False`). Executor collects
+  warnings for routed capsules only when enabled: dangling provenance (archived/missing
+  source), NSI rename/merge/split/deprecated/fallback/resolution failure,
+  `content_status=stale/archived`, `outcome=failed`. Warnings are validated, escaped from
+  newlines/control characters, deduplicated, sorted, length/count-bounded; without
+  warnings the prompt is byte-for-byte identical to the previous one. Docs/architecture
+  updated; tests in `test_llm.py`, `test_llm_ollama.py`, `test_provenance_warnings.py`.
 - Opt-in `bfloat16` storage for ADPT and KVPT (#19): two-byte little-endian
   values, direct binary64 round-to-nearest-even, finite overflow validation,
   CLI/Settings selection, and matching KV prefetch size accounting. Existing

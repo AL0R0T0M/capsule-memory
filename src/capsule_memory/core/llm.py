@@ -12,8 +12,15 @@ selected by ``Settings.llm_backend``; there is no silent fallback to the fake ba
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
+
+# Bounds for the prompt warnings block (issue #29): metadata comes from stored capsules
+# and NSI names, so every line is escaped (no prompt structure injection), deduplicated,
+# sorted and truncated to keep the prompt bounded.
+MAX_PROMPT_WARNINGS = 32
+MAX_PROMPT_WARNING_LENGTH = 240
 
 
 class LLMUnavailableError(RuntimeError):
@@ -44,8 +51,59 @@ def fake_generate(query: str, context_tokens: Sequence[int] = ()) -> str:
     )
 
 
-def build_llm_prompt(query: str, context: Sequence[str] = ()) -> str:
-    """Build a deterministic plain-text prompt from the user query and text snippets."""
+def _escape_warning_text(value: str) -> str:
+    """Keep a warning on one line: escape newlines/control characters, collapse spaces."""
+    chars: list[str] = []
+    for char in value:
+        code = ord(char)
+        if char == "\n":
+            chars.append("\\n")
+        elif char == "\r":
+            chars.append("\\r")
+        elif char == "\t":
+            chars.append("\\t")
+        elif unicodedata.category(char).startswith("C"):
+            if code <= 0xFF:
+                chars.append(f"\\x{code:02x}")
+            elif code <= 0xFFFF:
+                chars.append(f"\\u{code:04x}")
+            else:  # pragma: no cover - non-BMP control characters are exotic
+                chars.append(f"\\U{code:08x}")
+        else:
+            chars.append(char)
+    return " ".join("".join(chars).split())
+
+
+def _normalize_warnings(warnings: Sequence[str]) -> list[str]:
+    """Validate, escape, dedupe, sort and bound warning lines for the prompt."""
+    if isinstance(warnings, str):
+        raise ValueError("warnings must be a sequence of strings")
+    normalized: list[str] = []
+    for index, item in enumerate(warnings):
+        if not isinstance(item, str):
+            raise ValueError(f"warnings[{index}] must be a string")
+        cleaned = _escape_warning_text(item)
+        if not cleaned:
+            continue
+        if len(cleaned) > MAX_PROMPT_WARNING_LENGTH:
+            cleaned = cleaned[: MAX_PROMPT_WARNING_LENGTH - 1].rstrip() + "…"
+        normalized.append(cleaned)
+    return sorted(set(normalized))[:MAX_PROMPT_WARNINGS]
+
+
+def build_llm_prompt(
+    query: str,
+    context: Sequence[str] = (),
+    *,
+    warnings: Sequence[str] = (),
+) -> str:
+    """Build a deterministic plain-text prompt from the user query and text snippets.
+
+    ``warnings`` (keyword-only, issue #29) is an optional block of system-generated
+    status lines (dangling provenance / NSI / content status / failed outcome) placed
+    before ``User:``. With the default empty sequence the prompt is byte-for-byte the
+    historical one.
+    """
     if not isinstance(query, str):
         raise ValueError("query must be a string")
     if isinstance(context, str):
@@ -57,12 +115,15 @@ def build_llm_prompt(query: str, context: Sequence[str] = ()) -> str:
         cleaned = item.strip()
         if cleaned:
             snippets.append(cleaned)
+    warning_lines = _normalize_warnings(warnings)
     parts = [
         "You are a helpful assistant. Use the memory context below when relevant."
     ]
     if snippets:
         parts.append("Memory context:")
         parts.extend(f"[{index}] {item}" for index, item in enumerate(snippets, 1))
+    if warning_lines:
+        parts.append("Warnings:\n" + "\n".join(f"- {item}" for item in warning_lines))
     parts.append(f"User: {query.strip()}")
     parts.append("Assistant:")
     return "\n\n".join(parts)
@@ -96,13 +157,15 @@ class LLMBackend(Protocol):
         *,
         context: Sequence[str] = (),
         context_tokens: Sequence[int] = (),
+        warnings: Sequence[str] = (),
     ) -> str:
         """Generate an answer for ``query``.
 
         ``context`` carries human-readable snippets (history/retrieved capsule text) for
         real models; ``context_tokens`` carries hash token ids for the deterministic fake
-        backend. Real backends ignore ``context_tokens``; the fake backend ignores
-        ``context``.
+        backend; ``warnings`` carries system-generated provenance/NSI/status lines for
+        real models (issue #29; fake ignores it). Real backends ignore ``context_tokens``;
+        the fake backend ignores ``context`` and ``warnings``.
         """
         ...
 
@@ -139,7 +202,10 @@ class FakeLLMBackend:
         *,
         context: Sequence[str] = (),
         context_tokens: Sequence[int] = (),
+        warnings: Sequence[str] = (),
     ) -> str:
         """Deterministic mock answer depending on the query and hash context tokens."""
-        del context  # fake generation preserves the historical hash-token behavior
+        # Fake generation preserves the historical hash-token behavior; context/warnings
+        # are accepted for the Protocol but intentionally ignored.
+        del context, warnings
         return fake_generate(query, context_tokens)

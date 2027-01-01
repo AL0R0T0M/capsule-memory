@@ -73,6 +73,7 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
     assert settings.adapter_router_min_score == 0.5
     assert settings.prefetch_skip_outcomes == ()
     assert settings.outcome_aware_routing is False
+    assert settings.include_provenance_in_context is False
     assert settings.outcome_positive_keywords == DEFAULT_POSITIVE_KEYWORDS
     assert settings.outcome_negative_keywords == DEFAULT_NEGATIVE_KEYWORDS
     assert settings.capsules_dir == tmp_path / "capsules"
@@ -207,6 +208,16 @@ def test_outcome_aware_routing_accepts_env_override(
     monkeypatch.setenv("CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING", "true")
     env = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
     assert env.outcome_aware_routing is True
+
+
+def test_include_provenance_in_context_accepts_env_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    defaults = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert defaults.include_provenance_in_context is False
+    monkeypatch.setenv("CAPSULE_MEMORY_INCLUDE_PROVENANCE_IN_CONTEXT", "true")
+    env = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert env.include_provenance_in_context is True
 
 
 def test_prefetch_skip_outcomes_dedupes_and_keeps_order(tmp_path: Path) -> None:

@@ -198,10 +198,11 @@ class OllamaBackend:
         *,
         context: Sequence[str] = (),
         context_tokens: Sequence[int] = (),
+        warnings: Sequence[str] = (),
     ) -> str:
         """Generate one non-streaming answer through Ollama ``/api/generate``."""
         del context_tokens  # the real model only consumes human-readable context
-        prompt = build_llm_prompt(query, context)
+        prompt = build_llm_prompt(query, context, warnings=warnings)
         payload: dict[str, Any] = {
             "model": self._model,
             "prompt": prompt,
