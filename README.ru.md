@@ -355,6 +355,17 @@ provenance/NSI задачах × 3 повтора** `C_full` (warnings в кон
 `C_no_provenance` +30,6 п.п., 95% CI +8,3…+55,6 п.п.). Оба opt-in-флага (#28, #29) по
 умолчанию `False`; отрицательные/низкие результаты и ограничения описаны честно.
 
+Follow-up прогоны в том же отчёте: полный **`qwen2.5:7b-instruct`** (Ollama, Q4_K_M,
+100% GPU) сохраняет multi-session **180/180 vs 180/180** (разница 0,0 п.п.) и outcome
+**+100 п.п.**, provenance/NSI **16/36 (44,4%)** — NSI 83,3%, provenance 5,6%; reduced
+прогон **OpenCode Go** на `deepseek-v4.1-flash` (30 multi × 2 + 12×3 + 12×3, сильные
+открытые модели по подписке — не frontier) даёт multi **60/60 vs 60/60**, outcome
+**+100 п.п.**, provenance/NSI **18/36 (50,0%)** — NSI 83,3%, provenance 16,7%;
+`C_full` − `C_no_provenance` **+50,0 п.п.** (95% CI +25,0…+75,0). Сырые артефакты:
+[`docs/BENCHMARK2_RESULTS_7B.json`](docs/BENCHMARK2_RESULTS_7B.json) и
+[`docs/BENCHMARK2_RESULTS_GO.json`](docs/BENCHMARK2_RESULTS_GO.json) (API-ключ не
+хранится). Frontier OpenAI/Anthropic API — `not measured (no API key/budget provided)`.
+
 ## Что НЕ сделано (честно)
 
 Это прототип; следующие пункты осознанно вне его скоупа и помечены `TODO(Post-prototype)`

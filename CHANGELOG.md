@@ -30,6 +30,22 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   harness gains `--llm-backend opencode_go|ollama`, `--llm-opencode-base-url`,
   `--llm-multi-limit` and `--llm-multi-repeats` (recorded in metadata for reduced runs).
   Mock HTTP tests; no new dependencies.
+- Benchmark 2 extended evidence (v1.1.0, docs/benchmark only; no version bump):
+  **7B full** `qwen2.5:7b-instruct` (Ollama Q4_K_M, 100% GPU, 100% preflight/warm 2.28 s,
+  21/21 system checks; 60×3 + 12×3 + 12×3): multi-session B and `C_full` both 180/180
+  (100%; diff 0.0 pp), outcome `C_full` 36/36 vs B/`C_no_outcome` 0/36, provenance/NSI
+  `C_full` 16/36 (44.4%; NSI 83.3%, provenance 5.6%) vs B 2/36 and `C_no_provenance`
+  1/36 (`C_full` − `C_no_provenance` +41.7 pp, CI +16.7…+66.7). **OpenCode Go reduced**
+  `deepseek-v4.1-flash` (30 multi × 2 + 12×3 + 12×3; `max_tokens=1024` for reasoning
+  tokens; 827 s; no 429): multi 60/60 vs 60/60, outcome `C_full` 36/36 vs B 1/36
+  (substring artifact)/`C_no_outcome` 0/36, provenance/NSI `C_full` 18/36 (50.0%;
+  NSI 83.3%, provenance 16.7%) vs B/`C_no_provenance` 0/36 (`C_full` −
+  `C_no_provenance` +50.0 pp, CI +25.0…+75.0). Added `--llm-max-tokens` harness option;
+  updated `docs/BENCHMARK2.md`/`.ru.md` with 7B and OpenCode Go sections and cross-model
+  summary; new sanitized artifacts `docs/BENCHMARK2_RESULTS_7B.json` and
+  `docs/BENCHMARK2_RESULTS_GO.json` (no API key); frontier OpenAI/Anthropic APIs remain
+  `not measured (no API key/budget provided)`. `docs/BENCHMARK2_RESULTS_1.5B.json` and
+  Benchmark 1 untouched.
 
 ## [1.1.0] - 2027-01-01
 

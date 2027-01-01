@@ -568,6 +568,7 @@ def test_multi_session_mock_and_all_suite_cli_system(tmp_path: Path) -> None:
     assert defaults.llm_opencode_base_url == "https://opencode.ai/inference/go"
     assert defaults.llm_multi_limit is None
     assert defaults.llm_multi_repeats is None
+    assert defaults.llm_max_tokens == 256
     assert parser.parse_args(["--llm-scenarios", "outcome_reuse"]).llm_scenarios == (
         "outcome_reuse"
     )
@@ -579,11 +580,14 @@ def test_multi_session_mock_and_all_suite_cli_system(tmp_path: Path) -> None:
             "30",
             "--llm-multi-repeats",
             "2",
+            "--llm-max-tokens",
+            "1024",
         ]
     )
     assert reduced.llm_backend == "opencode_go"
     assert reduced.llm_multi_limit == 30
     assert reduced.llm_multi_repeats == 2
+    assert reduced.llm_max_tokens == 1024
 
 
 def test_reduced_multi_session_options_are_recorded(tmp_path: Path) -> None:
@@ -602,6 +606,7 @@ def test_reduced_multi_session_options_are_recorded(tmp_path: Path) -> None:
         repeats=1,
         multi_limit=1,
         multi_repeats=2,
+        llm_max_tokens=512,
         bootstrap_resamples=100,
     )
     metadata = report["llm"]["metadata"]
@@ -612,8 +617,10 @@ def test_reduced_multi_session_options_are_recorded(tmp_path: Path) -> None:
     assert metadata["reduced_multi_session"] is True
     assert metadata["llm_backend"] == "ollama"
     assert metadata["backend_name"] == "mock"
+    assert metadata["llm_max_tokens"] == 512
     assert report["metadata"]["llm_multi_limit"] == 1
     assert report["metadata"]["llm_multi_repeats"] == 2
+    assert report["metadata"]["llm_max_tokens"] == 512
     scenario = report["llm"]["scenarios"]["multi_session"]
     assert scenario["task_count"] == 1
     for config in ("B", "C_full"):
@@ -668,3 +675,5 @@ def test_benchmark2_rejects_invalid_options(tmp_path: Path) -> None:
         run_benchmark2(suite="system", multi_limit=0, workdir=tmp_path)
     with pytest.raises(ValueError, match="multi_repeats"):
         run_benchmark2(suite="system", multi_repeats=0, workdir=tmp_path)
+    with pytest.raises(ValueError, match="llm_max_tokens"):
+        run_benchmark2(suite="system", llm_max_tokens=0, workdir=tmp_path)
