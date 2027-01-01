@@ -23,6 +23,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   boost или band-priority; `archived` никогда не маршрутизируется; дефолт `False`
   сохраняет прежнее routing и demo-числа. Обновлены docs/архитектура; новый
   `tests/unit/runtime/test_outcome_routing.py`.
+- Opt-in предупреждения provenance/NSI в real-LLM-контексте (#29):
+  `Settings.include_provenance_in_context` (дефолт `False`, env
+  `CAPSULE_MEMORY_INCLUDE_PROVENANCE_IN_CONTEXT`). `build_llm_prompt(query,
+  context=(), *, warnings=())` добавляет блок `Warnings:` перед `User:`;
+  `LLMBackend.generate` получает keyword-only `warnings=()` (Ollama пробрасывает,
+  `FakeLLMBackend` игнорирует, старые кастомные backend'ы без него работают при
+  дефолтном `False`). Executor собирает предупреждения для routed-капсул только при
+  включённом флаге: dangling provenance (archived/missing источник), NSI
+  rename/merge/split/deprecated/fallback/ошибка резолва, `content_status=stale/archived`,
+  `outcome=failed`. Предупреждения валидируются, экранируются от переводов строк и
+  управляющих символов, дедуплицируются, сортируются, ограничены по длине/количеству;
+  без warnings промпт байт-в-байт прежний. Обновлены docs/архитектура; тесты в
+  `test_llm.py`, `test_llm_ollama.py`, `test_provenance_warnings.py`.
 - Опциональный `bfloat16` для ADPT и KVPT (#19): двухбайтовые little-endian
   значения, прямое округление binary64 к ближайшему с выбором чётного,
   проверка переполнения, выбор через CLI/Settings и соответствующий учёт

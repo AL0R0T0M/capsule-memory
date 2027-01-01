@@ -93,6 +93,9 @@ class Settings(BaseSettings):
     # 1.1.0: opt-in outcome-aware routing (issue #28). Default False preserves the historical
     # routing: failed capsules can be routed; confirmed/inferred get no tie-break priority.
     outcome_aware_routing: bool = False
+    # 1.1.0: opt-in provenance/NSI/dangling status warnings in real-LLM context (issue #29).
+    # Default False keeps the historical prompt byte-for-byte identical (fake is unchanged).
+    include_provenance_in_context: bool = False
 
     # --- slices / sliding buffer ---------------------------------------------------------
     # Semantic slice selection: chunk-ANN top-k with a minimum cosine score, falling back

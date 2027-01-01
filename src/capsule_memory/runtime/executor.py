@@ -78,7 +78,7 @@ from capsule_memory.format.writer import CapsuleWriter
 from capsule_memory.index.repository import IndexRepository, SqliteIndexRepository
 from capsule_memory.index.sqlite_store import CapsuleRow, EdgeKind, NodeType
 from capsule_memory.logging import get_logger
-from capsule_memory.nsi.models import NsiNotSeededError
+from capsule_memory.nsi.models import NsiError, NsiNotSeededError, NsiStatus
 from capsule_memory.runtime.adapter_bank import AdapterBank
 from capsule_memory.runtime.kv_checkpoint_bank import (
     KvCheckpointBank,
@@ -604,6 +604,7 @@ class TurnExecutor:
             for segment in self._buffer.segments
             if segment.kind is not SegmentKind.SLICE and segment.text.strip()
         ]
+        llm_warnings: list[str] = []
         # The user input becomes an original buffer segment.
         user_tokens = tuple(self._encoder.encode(text))
         user_event = TraceEvent(kind="user", content=text)
@@ -650,6 +651,8 @@ class TurnExecutor:
                     snippet = record.summary.strip()
                 if snippet and snippet not in llm_context:
                     llm_context.append(snippet)
+                if self._settings.include_provenance_in_context:
+                    self._collect_context_warnings(record, llm_warnings)
             # Phase 4: KV checkpoints for every chunk whose tokens are actually read:
             # prefetched RAM -> index + pread -> fake prefill + create. The capsule file's
             # chunk table is read once per demand load and shared with _load_slice.
@@ -725,9 +728,21 @@ class TurnExecutor:
 
         # --- 6. Inference step (FakeLLMBackend by default; Ollama opt-in) -----------------
         context_tokens = [token for segment in self._buffer.segments for token in segment.tokens]
-        answer = self._llm_backend.generate(
-            text, context=tuple(llm_context), context_tokens=context_tokens
-        )
+        if (
+            real_llm
+            and self._settings.include_provenance_in_context
+            and llm_warnings
+        ):
+            answer = self._llm_backend.generate(
+                text,
+                context=tuple(llm_context),
+                context_tokens=context_tokens,
+                warnings=tuple(llm_warnings),
+            )
+        else:
+            answer = self._llm_backend.generate(
+                text, context=tuple(llm_context), context_tokens=context_tokens
+            )
         # Capsule/chunk tokens always stay hash tokens (FakeEncoder), even for real LLMs.
         answer_tokens = tuple(self._encoder.encode(answer))
         self._buffer.append(Segment(kind=SegmentKind.ANSWER, tokens=answer_tokens, text=answer))
@@ -954,6 +969,80 @@ class TurnExecutor:
                 key=lambda item: (-item.score, str(item.capsule_id)),
             )
         return ranked[:top_k]
+
+    # --- context warnings (issue #29) ------------------------------------------------------
+
+    def _collect_context_warnings(
+        self, record: CapsuleRow, warnings: list[str]
+    ) -> None:
+        """Append provenance/NSI/status/outcome warnings for one routed capsule.
+
+        Only called for real backends with ``include_provenance_in_context=True``; the
+        fake backend never sees warnings and the default flag keeps the prompt unchanged.
+        """
+        capsule_id = record.capsule_id
+        if record.content_status in (ContentStatus.STALE, ContentStatus.ARCHIVED):
+            warnings.append(
+                f"capsule {capsule_id}: content_status={record.content_status.value}"
+            )
+        if record.outcome is Outcome.FAILED:
+            warnings.append(f"capsule {capsule_id}: outcome=failed")
+        for edge in self._repository.dangling_provenance(capsule_id):
+            if not edge.dangling:
+                continue
+            source_status = (
+                edge.source_content_status.value
+                if edge.source_content_status is not None
+                else "missing"
+            )
+            warnings.append(
+                f"capsule {capsule_id}: dangling provenance from {source_status} capsule "
+                f"{edge.source_capsule_id} (tokens {edge.slice_range.start}-"
+                f"{edge.slice_range.end}, reason={edge.reason})"
+            )
+        try:
+            resolved = self._repository.resolve_group(capsule_id)
+        except NsiError as exc:
+            warnings.append(f"capsule {capsule_id}: NSI group resolution failed: {exc}")
+            return
+        if resolved.fallback_used or resolved.dangling:
+            origin = resolved.origin_entry_id or "none"
+            warnings.append(
+                f"capsule {capsule_id}: NSI group {origin} fallback -> "
+                f"{resolved.canonical_name} ({resolved.entry_id}) [dangling]"
+            )
+            return
+        if resolved.status is NsiStatus.SPLIT:
+            targets = ", ".join(resolved.split_into_ids)
+            warnings.append(
+                f"capsule {capsule_id}: NSI group {resolved.canonical_name} "
+                f"({resolved.entry_id}) was split into {targets}"
+            )
+            return
+        if resolved.status is NsiStatus.DEPRECATED:
+            warnings.append(
+                f"capsule {capsule_id}: NSI group {resolved.canonical_name} "
+                f"({resolved.entry_id}) is deprecated"
+            )
+            return
+        if resolved.redirect_chain:
+            origin = resolved.origin_entry_id or resolved.entry_id
+            reasons = ",".join(hop.reason for hop in resolved.redirect_chain)
+            warnings.append(
+                f"capsule {capsule_id}: NSI group {origin} resolved to "
+                f"{resolved.entry_id} ({resolved.canonical_name}) via {reasons}"
+            )
+            return
+        # Same entry id and no redirect: detect a rename since the capsule's NSI version.
+        origin = resolved.origin_entry_id or resolved.entry_id
+        version = resolved.nsi_version
+        if isinstance(version, int) and not isinstance(version, bool):
+            old = self._repository.nsi_store.get_entry_at_version(origin, version)
+            if old is not None and old.canonical_name != resolved.canonical_name:
+                warnings.append(
+                    f"capsule {capsule_id}: NSI group {origin} renamed from "
+                    f"{old.canonical_name!r} to {resolved.canonical_name!r}"
+                )
 
     # --- slices ----------------------------------------------------------------------------
 

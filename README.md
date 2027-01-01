@@ -312,8 +312,9 @@ methodology, raw numbers, limitations and the honest negative result.
 
 A second benchmark, [docs/BENCHMARK2.md](docs/BENCHMARK2.md), checks the differentiating
 features: 20 deterministic system checks (provenance/GC/NSI/outcome) pass, while 8
-multi-session LLM tasks show no C-over-B gain (8/8 each); outcome-aware routing is
-implemented in opt-in form (#28), and the provenance/NSI status gap is tracked in #29.
+multi-session LLM tasks show no C-over-B gain (8/8 each); outcome-aware routing (#28)
+and provenance/NSI status warnings in real-LLM context (#29) are implemented in opt-in
+form (both flags default `False`).
 
 ## What's NOT done (honest)
 

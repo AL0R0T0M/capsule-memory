@@ -81,6 +81,24 @@ def test_generate_posts_prompt_options_and_parses_response() -> None:
     }
 
 
+def test_generate_forwards_warnings_to_prompt() -> None:
+    backend, calls = _backend(
+        lambda method, url, body, timeout: _json_response({"response": "ok"})
+    )
+    answer = backend.generate(
+        "q",
+        context=["ctx"],
+        warnings=["capsule x: outcome=failed"],
+    )
+    assert answer == "ok"
+    sent = json.loads(calls[0][2].decode("utf-8"))
+    expected = build_llm_prompt(
+        "q", ["ctx"], warnings=["capsule x: outcome=failed"]
+    )
+    assert sent["prompt"] == expected
+    assert "Warnings:\n- capsule x: outcome=failed" in sent["prompt"]
+
+
 def test_check_available_tags_and_model_matching() -> None:
     backend, calls = _backend(
         lambda method, url, body, timeout: _json_response(
