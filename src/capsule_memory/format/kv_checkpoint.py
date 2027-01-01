@@ -26,10 +26,19 @@ capsule :class:`FormatError` family.
 ``kv_checkpoint_ref`` in the capsule CHUNK_TABLE stays null: the capsule format is unchanged
 (version 1); the link lives in the index (``chunks.kv_checkpoint_path``).
 TODO(Post-prototype): embed checkpoint ref in capsule file when format v2 is introduced.
+
+KVPT v2 (``post-prototype``, issue #13) keeps the same 40-byte header with ``version=2``
+and adds an opaque real-state checkpoint for the optional ``llama_cpp`` backend: META is
+``KvCheckpointStateMeta`` and the payload is one zstd frame with the raw llama.cpp state
+bytes (CHUNK_TABLE has a single entry with chunk_id 0). V1 fake-matrix artifacts stay
+readable with the unchanged v1 API; v2 is written/read with ``write_state`` /
+``read_state`` / ``read_state_meta``. A v2 state is same-prefix only and is never merged
+into another context.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import struct
 from collections.abc import Mapping
@@ -47,8 +56,11 @@ from capsule_memory.core.kv_checkpoint import (
     KvCheckpoint,
     KvCheckpointDtype,
     KvCheckpointMeta,
+    KvCheckpointState,
+    KvCheckpointStateMeta,
     LayerMatrix,
     compute_kv_content_hash_from_raw,
+    compute_kv_state_content_hash_from_raw,
     pack_layer,
     unpack_layer,
 )
@@ -75,7 +87,10 @@ from capsule_memory.format.header import (
 from capsule_memory.format.writer import atomic_write_bytes
 
 KV_MAGIC = b"KVPT"
-KV_VERSION = 1
+KV_VERSION_V1 = 1
+KV_VERSION_V2 = 2
+KV_VERSION = KV_VERSION_V1
+SUPPORTED_KV_VERSIONS = frozenset({KV_VERSION_V1, KV_VERSION_V2})
 
 KV_HEADER_STRUCT = struct.Struct("<4sBBBBIII20x")
 KV_HEADER_SIZE = KV_HEADER_STRUCT.size  # 40
@@ -112,9 +127,10 @@ class KvCheckpointHeader:
 
     def validate(self) -> None:
         """Validate field values; raises a specific :class:`FormatError` subclass."""
-        if self.version != KV_VERSION:
+        if self.version not in SUPPORTED_KV_VERSIONS:
             raise UnsupportedVersionError(
-                f"unsupported kv checkpoint version {self.version} (expected {KV_VERSION})"
+                f"unsupported kv checkpoint version {self.version} "
+                f"(expected {KV_VERSION_V1} or {KV_VERSION_V2})"
             )
         if self.comp_id not in SUPPORTED_COMP_IDS:
             raise UnsupportedCodecError(f"unsupported comp_id 0x{self.comp_id:02x}")
@@ -285,6 +301,104 @@ def decode_kv_meta(raw: bytes) -> KvCheckpointMeta:
     return _meta_from_document(cast(Mapping[str, Any], doc))
 
 
+# --- KVPT v2 META codec (opaque real state) ----------------------------------------------
+
+
+def _req_float_or_none(doc: Mapping[str, Any], key: str) -> float | None:
+    value = doc.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise CorruptDataError(f"kv state meta field {key!r} must be a number or null")
+    return float(value)
+
+
+def _state_meta_to_document(meta: KvCheckpointStateMeta) -> dict[str, Any]:
+    return {
+        "checkpoint_id": str(meta.checkpoint_id),
+        "capsule_id": str(meta.capsule_id),
+        "chunk_id": meta.chunk_id,
+        "token_range": [meta.token_range.start, meta.token_range.end],
+        "model_fingerprint": meta.model_fingerprint,
+        "n_ctx": meta.n_ctx,
+        "rope_theta": meta.rope_theta,
+        "tokenizer_id": meta.tokenizer_id,
+        "state_sha256": meta.state_sha256,
+        "prefix_sha256": meta.prefix_sha256,
+        "prefix_token_count": meta.prefix_token_count,
+        "dtype": meta.dtype.value,
+        "content_hash": meta.content_hash,
+        "created_at": meta.created_at.astimezone(UTC).isoformat(),
+    }
+
+
+def _state_meta_from_document(doc: Mapping[str, Any]) -> KvCheckpointStateMeta:
+    try:
+        checkpoint_id = UUID(_req_str(doc, "checkpoint_id"))
+        capsule_id = UUID(_req_str(doc, "capsule_id"))
+    except ValueError as exc:
+        raise CorruptDataError(f"invalid kv state meta uuid: {exc}") from exc
+    try:
+        created_at = datetime.fromisoformat(_req_str(doc, "created_at"))
+    except ValueError as exc:
+        raise CorruptDataError(f"invalid kv state meta created_at: {exc}") from exc
+    try:
+        dtype = KvCheckpointDtype(_req_str(doc, "dtype"))
+    except ValueError as exc:
+        raise CorruptDataError(
+            f"unsupported kv state checkpoint dtype in meta: {exc}"
+        ) from exc
+    rng = doc.get("token_range")
+    if (
+        not isinstance(rng, list | tuple)
+        or len(rng) != 2
+        or any(isinstance(v, bool) or not isinstance(v, int) for v in rng)
+    ):
+        raise CorruptDataError("kv state meta field 'token_range' must be [start, end]")
+    try:
+        token_range = TokenRange(start=rng[0], end=rng[1])
+    except ValueError as exc:
+        raise CorruptDataError(f"invalid kv state meta token_range: {exc}") from exc
+    try:
+        return KvCheckpointStateMeta(
+            checkpoint_id=checkpoint_id,
+            capsule_id=capsule_id,
+            chunk_id=_req_int(doc, "chunk_id"),
+            token_range=token_range,
+            model_fingerprint=_req_str(doc, "model_fingerprint"),
+            n_ctx=_req_int(doc, "n_ctx"),
+            rope_theta=_req_float_or_none(doc, "rope_theta"),
+            tokenizer_id=_req_str(doc, "tokenizer_id"),
+            state_sha256=_req_str(doc, "state_sha256"),
+            prefix_sha256=_req_str(doc, "prefix_sha256"),
+            prefix_token_count=_req_int(doc, "prefix_token_count"),
+            dtype=dtype,
+            content_hash=_req_str(doc, "content_hash"),
+            created_at=created_at,
+        )
+    except ValueError as exc:
+        raise CorruptDataError(f"invalid kv state meta: {exc}") from exc
+
+
+def encode_kv_state_meta(meta: KvCheckpointStateMeta) -> bytes:
+    """Serialize KVPT v2 state metadata to msgpack bytes."""
+    try:
+        return bytes(msgpack.packb(_state_meta_to_document(meta), use_bin_type=True))
+    except (TypeError, ValueError, msgpack_exceptions.PackException) as exc:
+        raise FormatError(f"cannot encode kv state meta: {exc}") from exc
+
+
+def decode_kv_state_meta(raw: bytes) -> KvCheckpointStateMeta:
+    """Parse msgpack KVPT v2 state metadata; malformed input raises :class:`CorruptDataError`."""
+    try:
+        doc = msgpack.unpackb(raw, raw=False, strict_map_key=False)
+    except (msgpack_exceptions.UnpackException, ValueError, TypeError) as exc:
+        raise CorruptDataError(f"cannot decode kv state meta msgpack: {exc}") from exc
+    if not isinstance(doc, Mapping):
+        raise CorruptDataError("kv state meta msgpack must be a map")
+    return _state_meta_from_document(cast(Mapping[str, Any], doc))
+
+
 # --- writer ------------------------------------------------------------------------------
 
 
@@ -359,6 +473,42 @@ class KvCheckpointWriter:
         )
         atomic_write_bytes(path, blob)
 
+    def write_state(self, state: KvCheckpointState, path: Path) -> None:
+        """Serialize a KVPT v2 real-state checkpoint and atomically write it to ``path``.
+
+        The payload is one zstd frame with the opaque raw llama.cpp state bytes; the
+        CHUNK_TABLE has one entry with ``chunk_id=0``. ``uncompressed_len`` is u32, so a
+        state larger than 4 GiB is rejected with :class:`FormatError`.
+        """
+        meta = state.meta
+        meta_raw = encode_kv_state_meta(meta)
+        meta_frame = compress(meta_raw, dictionary=self._dictionary, level=self._level)
+        raw_state = bytes(state.state)
+        state_frame = compress(raw_state, dictionary=self._dictionary, level=self._level)
+
+        table_size = KV_CHUNK_COUNT_STRUCT.size + KV_CHUNK_ENTRY_SIZE
+        offset = KV_HEADER_SIZE + len(meta_frame) + table_size
+        entry = KV_CHUNK_ENTRY_STRUCT.pack(
+            0,
+            offset,
+            _u32(len(state_frame), "state compressed_len"),
+            _u32(len(raw_state), "state uncompressed_len"),
+            crc32(state_frame),
+        )
+        header = KvCheckpointHeader(
+            version=KV_VERSION_V2,
+            comp_id=self.comp_id,
+            enc_id=ENC_ID_NONE,
+            flags=FLAGS_NONE,
+            meta_comp_len=_u32(len(meta_frame), "meta_comp_len"),
+            meta_uncomp_len=_u32(len(meta_raw), "meta_uncomp_len"),
+            checksum=crc32(meta_frame),
+        )
+        blob = b"".join(
+            [header.pack(), meta_frame, KV_CHUNK_COUNT_STRUCT.pack(1), entry, state_frame]
+        )
+        atomic_write_bytes(path, blob)
+
 
 # --- reader ------------------------------------------------------------------------------
 
@@ -399,7 +549,16 @@ class KvCheckpointReader:
     def _read_header_fd(self, fd: int) -> KvCheckpointHeader:
         return KvCheckpointHeader.unpack(pread_exact(fd, 0, KV_HEADER_SIZE))
 
-    def _read_meta_fd(self, fd: int, header: KvCheckpointHeader) -> KvCheckpointMeta:
+    @staticmethod
+    def _require_version(
+        header: KvCheckpointHeader, version: int, operation: str
+    ) -> None:
+        if header.version != version:
+            raise UnsupportedVersionError(
+                f"{operation} requires KVPT v{version}, file is v{header.version}"
+            )
+
+    def _read_meta_raw_fd(self, fd: int, header: KvCheckpointHeader) -> bytes:
         file_size = os.fstat(fd).st_size
         if KV_HEADER_SIZE + header.meta_comp_len > file_size:
             raise TruncatedFileError(
@@ -409,12 +568,21 @@ class KvCheckpointReader:
         frame = pread_exact(fd, KV_HEADER_SIZE, header.meta_comp_len)
         if crc32(frame) != header.checksum:
             raise ChecksumMismatchError("META frame checksum mismatch")
-        raw = decompress(
+        return decompress(
             frame,
             dictionary=self._frame_dictionary(header),
             expected_len=header.meta_uncomp_len,
         )
-        return decode_kv_meta(raw)
+
+    def _read_meta_fd(self, fd: int, header: KvCheckpointHeader) -> KvCheckpointMeta:
+        self._require_version(header, KV_VERSION_V1, "read_meta")
+        return decode_kv_meta(self._read_meta_raw_fd(fd, header))
+
+    def _read_state_meta_fd(
+        self, fd: int, header: KvCheckpointHeader
+    ) -> KvCheckpointStateMeta:
+        self._require_version(header, KV_VERSION_V2, "read_state_meta")
+        return decode_kv_state_meta(self._read_meta_raw_fd(fd, header))
 
     def _read_table_fd(
         self, fd: int, header: KvCheckpointHeader
@@ -563,3 +731,51 @@ class KvCheckpointReader:
             return KvCheckpoint(meta=meta, layers=layers)
         except ValueError as exc:
             raise CorruptDataError(f"invalid kv checkpoint content: {exc}") from exc
+
+    def read_state_meta(self, path: Path) -> KvCheckpointStateMeta:
+        """Read and decode only the META section of a KVPT v2 real-state checkpoint."""
+        with open_fd(path) as fd:
+            header = self._read_header_fd(fd)
+            self._require_version(header, KV_VERSION_V2, "read_state_meta")
+            return self._read_state_meta_fd(fd, header)
+
+    def read_state(self, path: Path) -> KvCheckpointState:
+        """Read a KVPT v2 real-state checkpoint and verify ``state_sha256`` + ``content_hash``.
+
+        The whole opaque state blob is stored in a single frame; both hashes are checked
+        against the raw decompressed bytes before the model is allowed to load them.
+        """
+        with open_fd(path) as fd:
+            header = self._read_header_fd(fd)
+            self._require_version(header, KV_VERSION_V2, "read_state")
+            meta = self._read_state_meta_fd(fd, header)
+            entries = self._read_table_fd(fd, header)
+            if len(entries) != 1 or entries[0].chunk_id != 0:
+                raise CorruptDataError(
+                    "kv state checkpoint must have exactly one state frame with chunk_id 0"
+                )
+            raw_state = self._read_layer_raw_fd(fd, header, entries[0])
+        if hashlib.sha256(raw_state).hexdigest() != meta.state_sha256:
+            raise CorruptDataError(
+                "state_sha256 mismatch between META and kv state bytes"
+            )
+        expected_hash = compute_kv_state_content_hash_from_raw(
+            capsule_id=meta.capsule_id,
+            chunk_id=meta.chunk_id,
+            token_range=meta.token_range,
+            model_fingerprint=meta.model_fingerprint,
+            n_ctx=meta.n_ctx,
+            rope_theta=meta.rope_theta,
+            tokenizer_id=meta.tokenizer_id,
+            state_sha256=meta.state_sha256,
+            prefix_sha256=meta.prefix_sha256,
+            prefix_token_count=meta.prefix_token_count,
+            dtype=meta.dtype,
+            raw_state=raw_state,
+        )
+        if expected_hash != meta.content_hash:
+            raise CorruptDataError("content_hash mismatch between META and kv state bytes")
+        try:
+            return KvCheckpointState(meta=meta, state=raw_state)
+        except ValueError as exc:
+            raise CorruptDataError(f"invalid kv state checkpoint content: {exc}") from exc

@@ -22,7 +22,7 @@ so the executor does not need the concrete bank (dependency inversion, like Adap
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -33,11 +33,19 @@ from capsule_memory.core.chunk import TokenRange
 from capsule_memory.core.kv_checkpoint import (
     KvCheckpoint,
     KvCheckpointDtype,
+    KvCheckpointState,
     LayerMatrix,
+    compute_kv_state_sha256,
+    compute_prefix_sha256,
     make_kv_checkpoint,
+    make_kv_state_checkpoint,
 )
 from capsule_memory.format.header import CorruptDataError
-from capsule_memory.format.kv_checkpoint import KvCheckpointReader, KvCheckpointWriter
+from capsule_memory.format.kv_checkpoint import (
+    KV_VERSION_V2,
+    KvCheckpointReader,
+    KvCheckpointWriter,
+)
 from capsule_memory.index.repository import IndexRepository
 from capsule_memory.logging import get_logger
 
@@ -56,6 +64,66 @@ class KvCheckpointBankError(Exception):
 
 class KvCheckpointNotFoundError(KvCheckpointBankError):
     """No checkpoint for the chunk (no index link, missing file, or unknown chunk)."""
+
+
+class KVCheckpointIncompatibleError(KvCheckpointBankError):
+    """Real-state checkpoint cannot be reused (v1 fake, model/context/prefix mismatch)."""
+
+
+@runtime_checkable
+class RealKvStateProvider(Protocol):
+    """Backend capability needed to create/validate KVPT v2 real-state checkpoints."""
+
+    @property
+    def n_ctx(self) -> int: ...
+
+    def model_fingerprint(self) -> str: ...
+
+    def rope_theta(self) -> float | None: ...
+
+    def tokenizer_id(self) -> str: ...
+
+    def save_state(self) -> bytes: ...
+
+    def load_state(self, state: bytes) -> None: ...
+
+
+@runtime_checkable
+class RealKvPrefixProvider(RealKvStateProvider, Protocol):
+    """Real-state provider that can tokenize/capture a token prefix (llama_cpp backend)."""
+
+    def tokenize_text(self, text: str) -> tuple[int, ...]: ...
+
+    def capture_prefix_state(self, text: str) -> tuple[bytes, tuple[int, ...]]: ...
+
+
+@runtime_checkable
+class RealKvCheckpointLoader(Protocol):
+    """Real-state branch of the checkpoint bank (KVPT v2, same-prefix only)."""
+
+    def exists(self, capsule_id: UUID, chunk_id: int) -> bool: ...
+
+    def load_real_state(
+        self,
+        capsule_id: UUID,
+        chunk_id: int,
+        *,
+        provider: RealKvStateProvider,
+        prefix_tokens: Sequence[int] | None = None,
+    ) -> KvCheckpointState: ...
+
+    def create_real_state(
+        self,
+        capsule_id: UUID,
+        chunk_id: int,
+        token_range: TokenRange,
+        *,
+        provider: RealKvStateProvider,
+        state: bytes,
+        prefix_tokens: Sequence[int],
+        dtype: KvCheckpointDtype | None = None,
+        now: datetime | None = None,
+    ) -> KvCheckpointState: ...
 
 
 @runtime_checkable
@@ -213,6 +281,141 @@ class KvCheckpointBank:
         )
         return checkpoint
 
+    def create_real_state(
+        self,
+        capsule_id: UUID,
+        chunk_id: int,
+        token_range: TokenRange,
+        *,
+        provider: RealKvStateProvider,
+        state: bytes,
+        prefix_tokens: Sequence[int],
+        dtype: KvCheckpointDtype | None = None,
+        now: datetime | None = None,
+    ) -> KvCheckpointState:
+        """Write a KVPT v2 real-state checkpoint and link the chunk in the index.
+
+        ``state`` is the opaque bytes captured from ``provider`` (llama.cpp
+        ``save_state``) for the exact ``prefix_tokens``; the checkpoint is only reusable
+        later when the provider fingerprint, ``n_ctx``, tokenizer, RoPE base, state hash
+        and prefix hash all match (same-prefix rule). Atomic overwrite of the same chunk;
+        if the chunk is absent from the index the file is removed and
+        :class:`KvCheckpointNotFoundError` is raised.
+        """
+        moment = now if now is not None else self._clock()
+        if moment.tzinfo is None or moment.utcoffset() is None:
+            raise ValueError("now must be a timezone-aware datetime")
+        checkpoint = make_kv_state_checkpoint(
+            capsule_id=capsule_id,
+            chunk_id=chunk_id,
+            token_range=token_range,
+            created_at=moment,
+            state=state,
+            model_fingerprint=provider.model_fingerprint(),
+            n_ctx=provider.n_ctx,
+            rope_theta=provider.rope_theta(),
+            tokenizer_id=provider.tokenizer_id(),
+            prefix_tokens=prefix_tokens,
+            dtype=dtype if dtype is not None else self._default_dtype,
+        )
+        path = self.path_for(capsule_id, chunk_id)
+        self._writer.write_state(checkpoint, path)
+        if not self._repository.set_kv_checkpoint(capsule_id, chunk_id, path, now=moment):
+            path.unlink(missing_ok=True)
+            raise KvCheckpointNotFoundError(
+                f"chunk {chunk_id} of capsule {capsule_id} not found in the index"
+            )
+        _log.info(
+            "kv_real_state_checkpoint_created",
+            capsule_id=str(capsule_id),
+            chunk_id=chunk_id,
+            checkpoint_id=str(checkpoint.meta.checkpoint_id),
+            n_ctx=checkpoint.meta.n_ctx,
+            prefix_token_count=checkpoint.meta.prefix_token_count,
+            tokens=token_range.length,
+            path=path.name,
+        )
+        return checkpoint
+
+    def load_real_state(
+        self,
+        capsule_id: UUID,
+        chunk_id: int,
+        *,
+        provider: RealKvStateProvider,
+        prefix_tokens: Sequence[int] | None = None,
+    ) -> KvCheckpointState:
+        """Load a KVPT v2 real-state checkpoint compatible with the current provider.
+
+        Raises:
+            KvCheckpointNotFoundError: no index link or the artifact file is missing
+                (the index link is reset, so the caller can fall back to prefill).
+            KVCheckpointIncompatibleError: the linked artifact is KVPT v1 (fake) or its
+                model fingerprint / ``n_ctx`` / tokenizer / RoPE base / token prefix do
+                not match the current provider or requested prefix.
+            CorruptDataError / other FormatError: tampered/corrupt artifact (CRC,
+                ``state_sha256`` or ``content_hash`` mismatch).
+        """
+        path = self._linked_path(capsule_id, chunk_id)
+        header = self._reader.read_header(path)
+        if header.version != KV_VERSION_V2:
+            raise KVCheckpointIncompatibleError(
+                f"kv checkpoint for capsule {capsule_id} chunk {chunk_id} is KVPT "
+                f"v{header.version}; real KV requires v{KV_VERSION_V2}"
+            )
+        checkpoint = self._reader.read_state(path)
+        self._check_identity(checkpoint, capsule_id, chunk_id, path)
+        meta = checkpoint.meta
+        expected_fingerprint = provider.model_fingerprint()
+        if meta.model_fingerprint != expected_fingerprint:
+            raise KVCheckpointIncompatibleError(
+                f"kv state model_fingerprint mismatch for capsule {capsule_id} chunk "
+                f"{chunk_id}: checkpoint {meta.model_fingerprint[:12]}... != current "
+                f"{expected_fingerprint[:12]}..."
+            )
+        if meta.n_ctx != provider.n_ctx:
+            raise KVCheckpointIncompatibleError(
+                f"kv state n_ctx mismatch for capsule {capsule_id} chunk {chunk_id}: "
+                f"checkpoint {meta.n_ctx} != current {provider.n_ctx}"
+            )
+        current_tokenizer = provider.tokenizer_id()
+        if meta.tokenizer_id != current_tokenizer:
+            raise KVCheckpointIncompatibleError(
+                f"kv state tokenizer_id mismatch for capsule {capsule_id} chunk {chunk_id}"
+            )
+        current_rope = provider.rope_theta()
+        if (
+            meta.rope_theta is not None
+            and current_rope is not None
+            and meta.rope_theta != current_rope
+        ):
+            raise KVCheckpointIncompatibleError(
+                f"kv state rope_theta mismatch for capsule {capsule_id} chunk {chunk_id}: "
+                f"checkpoint {meta.rope_theta} != current {current_rope}"
+            )
+        if prefix_tokens is not None:
+            tokens = tuple(prefix_tokens)
+            if (
+                len(tokens) != meta.prefix_token_count
+                or compute_prefix_sha256(tokens) != meta.prefix_sha256
+            ):
+                raise KVCheckpointIncompatibleError(
+                    f"kv state token prefix mismatch for capsule {capsule_id} chunk "
+                    f"{chunk_id} (same-prefix reuse only)"
+                )
+        if compute_kv_state_sha256(checkpoint.state) != meta.state_sha256:
+            raise CorruptDataError("state_sha256 mismatch between META and kv state bytes")
+        _log.info(
+            "kv_real_state_checkpoint_loaded",
+            capsule_id=str(capsule_id),
+            chunk_id=chunk_id,
+            checkpoint_id=str(meta.checkpoint_id),
+            n_ctx=meta.n_ctx,
+            prefix_token_count=meta.prefix_token_count,
+            path=path.name,
+        )
+        return checkpoint
+
     def _linked_path(self, capsule_id: UUID, chunk_id: int) -> Path:
         """Resolve the index link; a lost file resets the link and raises NotFoundError."""
         path = self._repository.kv_checkpoint_path(capsule_id, chunk_id)
@@ -235,7 +438,11 @@ class KvCheckpointBank:
         return path
 
     def _check_identity(
-        self, checkpoint: KvCheckpoint, capsule_id: UUID, chunk_id: int, path: Path
+        self,
+        checkpoint: KvCheckpoint | KvCheckpointState,
+        capsule_id: UUID,
+        chunk_id: int,
+        path: Path,
     ) -> None:
         if checkpoint.capsule_id != capsule_id or checkpoint.chunk_id != chunk_id:
             raise CorruptDataError(

@@ -228,6 +228,16 @@ raise `LLMUnavailableError` with hints. The default backend remains fake.
 > Persistent native state files (`state_save_file`/`state_load_file`) are not implemented
 > yet; see [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38).
 
+**Real KV (opt-in, post-prototype `2.0.0.dev0`, issue #13):** on the `post-prototype`
+branch `llama_cpp` can capture in-memory model state into KVPT v2 checkpoints with
+`CAPSULE_MEMORY_KV_REAL_STATE=true` (`Settings.kv_real_state`, default `False`). A state
+is valid for the exact same token prefix only (same-prefix; never spliced into another
+context) and is bound to the GGUF fingerprint, `n_ctx`, tokenizer, RoPE base and
+`state_sha256`; an incompatible or missing state falls back to the fake KV/prefill path.
+Native state files remain issue #38; the GGUF slow test skips without a model. See
+[docs/POST_PROTOTYPE.md](docs/POST_PROTOTYPE.md) and the KVPT v2 section of
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Real local LLM (Ollama)
 
 `llm_backend="fake"` remains the default: the deterministic `FakeLLMBackend` needs no model

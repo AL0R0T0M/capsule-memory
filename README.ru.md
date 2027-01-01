@@ -237,6 +237,16 @@ uv run --extra llama-cpp capsule-memory llm generate "What is a capsule?"
 > `state_load_file`) пока не реализована; см.
 > [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38).
 
+**Реальные KV (opt-in, post-prototype `2.0.0.dev0`, issue #13):** в ветке `post-prototype`
+`llama_cpp` может сохранять in-memory состояние модели в чекпоинты KVPT v2 при
+`CAPSULE_MEMORY_KV_REAL_STATE=true` (`Settings.kv_real_state`, дефолт `False`). Состояние
+валидно только для точного same-prefix (тот же токенный префикс; никогда не вставляется в
+другой контекст) и привязано к fingerprint GGUF, `n_ctx`, токенизатору, RoPE base и
+`state_sha256`; несовместимое или отсутствующее состояние откатывается на fake KV/prefill.
+Нативные state-файлы остаются в issue #38; slow-тест с GGUF пропускается без модели. См.
+[docs/POST_PROTOTYPE.md](docs/POST_PROTOTYPE.md) и раздел KVPT v2 в
+[docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md).
+
 ## Реальная локальная LLM (Ollama)
 
 `llm_backend="fake"` остаётся дефолтом: детерминированный `FakeLLMBackend` не требует модели

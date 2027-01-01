@@ -69,8 +69,8 @@ from capsule_memory.core.embedding import (
     embed_tokens,
     hash_tokens,
 )
-from capsule_memory.core.kv_checkpoint import KvCheckpoint
-from capsule_memory.core.llm import LLMBackend, fake_generate
+from capsule_memory.core.kv_checkpoint import KvCheckpoint, KvCheckpointState
+from capsule_memory.core.llm import LLMBackend, LLMUnavailableError, fake_generate
 from capsule_memory.core.status import ContentStatus, Outcome
 from capsule_memory.format.header import CorruptDataError, FormatError
 from capsule_memory.format.reader import CapsuleReader, ChunkEntry
@@ -83,7 +83,10 @@ from capsule_memory.runtime.adapter_bank import AdapterBank
 from capsule_memory.runtime.kv_checkpoint_bank import (
     KvCheckpointBank,
     KvCheckpointBankError,
+    KVCheckpointIncompatibleError,
     KvCheckpointLoader,
+    RealKvCheckpointLoader,
+    RealKvPrefixProvider,
 )
 from capsule_memory.runtime.llm import create_llm_backend
 from capsule_memory.runtime.outcome import OutcomeTracker, OutcomeTransition
@@ -427,6 +430,19 @@ class TurnExecutor:
             )
         else:
             self._kv_checkpoint_bank = None
+        # post-prototype (2.0.0.dev0): opt-in real KV state (KVPT v2) only with llama_cpp.
+        self._real_kv_enabled = bool(
+            settings.kv_real_state
+            and self._llm_backend.backend_name == "llama_cpp"
+            and isinstance(self._llm_backend, RealKvPrefixProvider)
+            and isinstance(self._kv_checkpoint_bank, RealKvCheckpointLoader)
+        )
+        if settings.kv_real_state and not self._real_kv_enabled:
+            self._logger.warning(
+                "kv_real_state_ignored",
+                backend=self._llm_backend.backend_name,
+                kv_checkpoint_bank=self._kv_checkpoint_bank is not None,
+            )
         settings.capsules_dir.mkdir(parents=True, exist_ok=True)
         self._turn_index = 0
         self._pending_trace: list[TraceEvent] = []
@@ -633,6 +649,7 @@ class TurnExecutor:
                 if prefetched is not None
                 else {}
             )
+            llm_prefix_text = ""
             if real_llm:
                 capsule_payload = (
                     prefetched_capsule.payload
@@ -649,6 +666,7 @@ class TurnExecutor:
                     snippet = (capsule_payload.answer or capsule_payload.query).strip()
                 if not snippet:
                     snippet = record.summary.strip()
+                llm_prefix_text = snippet
                 if snippet and snippet not in llm_context:
                     llm_context.append(snippet)
                 if self._settings.include_provenance_in_context:
@@ -656,6 +674,8 @@ class TurnExecutor:
             # Phase 4: KV checkpoints for every chunk whose tokens are actually read:
             # prefetched RAM -> index + pread -> fake prefill + create. The capsule file's
             # chunk table is read once per demand load and shared with _load_slice.
+            # post-prototype: with kv_real_state=True + llama_cpp the bank uses KVPT v2
+            # same-prefix real state (fallback: existing fake KV path below).
             table: tuple[ChunkEntry, ...] | None = None
             if prefetched_capsule is None:
                 table = self._read_chunk_table(record)
@@ -667,6 +687,7 @@ class TurnExecutor:
                 telemetry,
                 now=now,
                 table=table,
+                real_prefix_text=llm_prefix_text or None,
             )
             for plan in plans:
                 key: SliceKey = (
@@ -1192,6 +1213,17 @@ class TurnExecutor:
         )
         return entry
 
+    def _real_kv_provider(self) -> RealKvPrefixProvider | None:
+        """The llama_cpp backend when real KV state is enabled and the bank supports v2."""
+        if not self._real_kv_enabled:
+            return None
+        backend = self._llm_backend
+        if isinstance(backend, RealKvPrefixProvider) and isinstance(
+            self._kv_checkpoint_bank, RealKvCheckpointLoader
+        ):
+            return backend
+        return None
+
     def _demand_load_kv(
         self,
         record: CapsuleRow,
@@ -1202,6 +1234,7 @@ class TurnExecutor:
         *,
         now: datetime,
         table: tuple[ChunkEntry, ...] | None = None,
+        real_prefix_text: str | None = None,
     ) -> None:
         """Acquire KV checkpoints for every chunk whose tokens the slices will read.
 
@@ -1210,13 +1243,114 @@ class TurnExecutor:
         2. index link exists -> KvCheckpointBank.load (pread of the .kvpt artifact); a
            lost/corrupt artifact raises a bank/format error -> warning + step 3;
         3. fake prefill -> KvCheckpointBank.create (writes .kvpt + updates the index).
+
+        post-prototype (``2.0.0.dev0``): when ``kv_real_state=True`` with
+        ``llm_backend="llama_cpp"``, steps 2-3 use KVPT v2 real-state checkpoints
+        instead: a compatible same-prefix artifact is loaded into the backend; an absent
+        or incompatible artifact triggers a real prefill (capture prefix state -> v2
+        create). Any incompatibility or failure logs a warning and falls back to the
+        fake path below, so the default (``kv_real_state=False``) is unchanged.
         No-op when the bank is disabled (kv_checkpoints_enabled=False / None).
         """
         bank = self._kv_checkpoint_bank
         if bank is None:
             return
         overlapping = self._overlapping_chunks(record, plans, prefetched_capsule, table)
+        provider = self._real_kv_provider()
+        real_bank = (
+            bank
+            if provider is not None
+            and real_prefix_text
+            and isinstance(bank, RealKvCheckpointLoader)
+            else None
+        )
+        real_prefix_tokens: tuple[int, ...] | None = None
+        if real_bank is not None and provider is not None and real_prefix_text:
+            try:
+                real_prefix_tokens = provider.tokenize_text(real_prefix_text)
+            except (LLMUnavailableError, ValueError, OSError) as exc:
+                self._logger.warning(
+                    "kv_real_state_tokenize_failed",
+                    capsule_id=str(record.capsule_id),
+                    error=str(exc),
+                )
         for chunk_id, token_range in overlapping:
+            if (
+                real_bank is not None
+                and provider is not None
+                and real_prefix_text
+                and real_prefix_tokens is not None
+            ):
+                if real_bank.exists(record.capsule_id, chunk_id):
+                    try:
+                        state_checkpoint: KvCheckpointState = real_bank.load_real_state(
+                            record.capsule_id,
+                            chunk_id,
+                            provider=provider,
+                            prefix_tokens=real_prefix_tokens,
+                        )
+                        provider.load_state(state_checkpoint.state)
+                    except (
+                        KVCheckpointIncompatibleError,
+                        KvCheckpointBankError,
+                        FormatError,
+                        OSError,
+                        LLMUnavailableError,
+                        ValueError,
+                    ) as exc:
+                        self._logger.warning(
+                            "kv_real_state_load_failed",
+                            capsule_id=str(record.capsule_id),
+                            chunk_id=chunk_id,
+                            error=str(exc),
+                        )
+                    else:
+                        telemetry.kv_checkpoint_used = True
+                        self._logger.info(
+                            "kv_real_state_loaded",
+                            capsule_id=str(record.capsule_id),
+                            chunk_id=chunk_id,
+                            checkpoint_id=str(state_checkpoint.checkpoint_id),
+                            prefix_token_count=state_checkpoint.meta.prefix_token_count,
+                        )
+                        continue
+                try:
+                    state_bytes, prefix_tokens = provider.capture_prefix_state(
+                        real_prefix_text
+                    )
+                    created_state = real_bank.create_real_state(
+                        record.capsule_id,
+                        chunk_id,
+                        token_range,
+                        provider=provider,
+                        state=state_bytes,
+                        prefix_tokens=prefix_tokens,
+                        now=now,
+                    )
+                except (
+                    KVCheckpointIncompatibleError,
+                    KvCheckpointBankError,
+                    FormatError,
+                    OSError,
+                    LLMUnavailableError,
+                    ValueError,
+                ) as exc:
+                    self._logger.warning(
+                        "kv_real_prefill_failed",
+                        capsule_id=str(record.capsule_id),
+                        chunk_id=chunk_id,
+                        error=str(exc),
+                    )
+                else:
+                    telemetry.kv_checkpoint_created = True
+                    self._logger.info(
+                        "kv_real_state_created",
+                        capsule_id=str(record.capsule_id),
+                        chunk_id=chunk_id,
+                        checkpoint_id=str(created_state.checkpoint_id),
+                        prefix_token_count=created_state.meta.prefix_token_count,
+                    )
+                    continue
             if chunk_id in prefetched_kv:
                 telemetry.kv_checkpoint_used = True
                 self._logger.info(

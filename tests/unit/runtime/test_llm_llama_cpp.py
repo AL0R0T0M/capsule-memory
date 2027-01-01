@@ -51,8 +51,9 @@ def test_generation_uses_shared_prompt_and_settings(settings, llama):
         max_tokens=12,
         stream=False,
     )
-    assert not hasattr(backend, "save_state")
-    assert not hasattr(backend, "load_state")
+    # 2.0.0.dev0 (post-prototype #13): in-memory state hooks are back for KVPT v2 real KV.
+    assert callable(backend.save_state)
+    assert callable(backend.load_state)
 
 
 def test_missing_model_or_package(settings, monkeypatch):

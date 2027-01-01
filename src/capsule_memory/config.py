@@ -138,6 +138,9 @@ class Settings(BaseSettings):
     kv_n_layers: int = Field(default=2, ge=1)
     kv_n_heads: int = Field(default=4, ge=1)
     kv_dtype: KvCheckpointDtype = KvCheckpointDtype.FLOAT32
+    # post-prototype (2.0.0.dev0): opt-in real KV state checkpoints (KVPT v2, same-prefix)
+    # for the local llama_cpp backend; default False keeps fake KV and demo numbers intact.
+    kv_real_state: bool = False
 
     # --- slice cache / watermarks --------------------------------------------------------
     cache_capacity_bytes: int = Field(default=1_000_000, gt=0)

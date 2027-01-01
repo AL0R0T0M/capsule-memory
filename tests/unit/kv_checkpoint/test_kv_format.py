@@ -49,6 +49,7 @@ from capsule_memory.format.kv_checkpoint import (
     KV_HEADER_STRUCT,
     KV_MAGIC,
     KV_VERSION,
+    KV_VERSION_V2,
     MAX_KV_LAYERS,
     KvCheckpointChunkEntry,
     KvCheckpointHeader,
@@ -147,7 +148,7 @@ def test_header_and_table_sizes_are_fixed() -> None:
     assert struct.calcsize("<4sBBBBIII20x") == 40
     assert KV_CHUNK_ENTRY_STRUCT.size == KV_CHUNK_ENTRY_SIZE == 24
     assert KV_CHUNK_COUNT_STRUCT.size == 4
-    assert KV_MAGIC == b"KVPT" and KV_VERSION == 1
+    assert KV_MAGIC == b"KVPT" and KV_VERSION == 1 and KV_VERSION_V2 == 2
     assert KV_MAGIC != b"CPSL" and KV_MAGIC != b"ADPT"
 
 
@@ -206,7 +207,7 @@ def test_header_unpack_length_and_magic_errors() -> None:
 @pytest.mark.parametrize(
     ("offset", "value", "error", "match"),
     [
-        (4, 2, UnsupportedVersionError, "version 2"),
+        (4, 99, UnsupportedVersionError, "version 99"),
         (5, 0x7F, UnsupportedCodecError, "0x7f"),
         (6, 0x01, UnsupportedFeatureError, "enc_id"),
         (7, 0x01, UnsupportedFeatureError, "flags"),
@@ -388,7 +389,7 @@ def test_corrupted_checksum_is_detected(target: str, tmp_path: Path) -> None:
     ("offset", "value", "error"),
     [
         (0, b"CPSL", BadMagicError),
-        (4, 0x02, UnsupportedVersionError),
+        (4, 0x03, UnsupportedVersionError),
         (5, 0x7F, UnsupportedCodecError),
         (6, 0x01, UnsupportedFeatureError),
         (7, 0x01, UnsupportedFeatureError),

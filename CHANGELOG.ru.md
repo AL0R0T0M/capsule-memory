@@ -22,6 +22,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `post-prototype` (push и pull requests); версия `2.0.0.dev0` в `pyproject.toml`,
   `capsule_memory.__version__`, `capsule_memory_runtime.__version__`, `uv.lock` и
   `User-Agent` OpenCode Go. `main` остаётся на `v1.1.0`.
+- Реальные KV state-чекпоинты (KVPT v2, issue #13; `Refs #13` в `post-prototype`):
+  KVPT `version=2` с сырыми байтами состояния `llama_cpp` в одном фрейме, META
+  `KvCheckpointStateMeta` (`model_fingerprint`, `n_ctx`, `rope_theta`, `tokenizer_id`,
+  `state_sha256`, `prefix_sha256`, `prefix_token_count`, `dtype`, `content_hash`),
+  same-prefix guard, v1-артефакты и читатели не меняются; у `LlamaCppBackend` —
+  in-memory `save_state`/`load_state`, `model_fingerprint`, `tokenizer_id`, `rope_theta`,
+  `tokenize_text`, `capture_prefix_state` (`generate` не меняется); у `KvCheckpointBank`
+  — `create_real_state`/`load_real_state` + `KVCheckpointIncompatibleError`;
+  `Settings.kv_real_state=False` (env `CAPSULE_MEMORY_KV_REAL_STATE`) — opt-in и работает
+  только при `llm_backend="llama_cpp"`: загрузка same-prefix или real prefill с fallback
+  на fake KV/prefill; CLI `kv show` поддерживает v2; mock + slow-тесты (GGUF slow-тест
+  пропускается без модели), docs EN/RU. Схема SQLite не меняется; нативная persistence
+  `state_save_file`/`state_load_file` остаётся в #38.
 
 ## [1.1.0] - 2027-01-01
 
