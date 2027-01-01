@@ -454,7 +454,7 @@ benchmarks2/             run.py (Benchmark 2 system + multi-session LLM), tasks/
 config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
 docs/                    ARCHITECTURE.md / .ru.md, BENCHMARK.md / .ru.md,
                          BENCHMARK2.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
-                         PUBLISHING.md, RELEASE_NOTES_1.0.0.md
+                         PUBLISHING.md, RELEASE_NOTES_1.0.0.md, RELEASE_NOTES_1.1.0.md
 examples/                quickstart.py, README.md / README.ru.md
 scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py,
                          check_multilingual_fastembed.py

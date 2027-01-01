@@ -15,14 +15,15 @@ platform.
 | License | MIT (`LICENSE`) |
 | Default branch | `main` |
 | First tag / release | `v0.6.0` (initial public release, kept) |
-| Latest GitHub Release | `v1.0.0` — title `v1.0.0 — prototype closed`, notes from `docs/RELEASE_NOTES_1.0.0.md` |
-| Current version on `main` | `v1.1.0` — feature release merged after v1.0.0; the `v1.1.0` tag/Release is intentionally not created yet |
+| Latest GitHub Release | `v1.1.0` — title `v1.1.0 — stronger evidence, more backends, audit fixes`, notes from `docs/RELEASE_NOTES_1.1.0.md` |
+| Previous release | `v1.0.0` — title `v1.0.0 — prototype closed`, notes from `docs/RELEASE_NOTES_1.0.0.md` |
+| Current version on `main` | `v1.1.0` — tagged and released (`v1.1.0`) |
 | Social preview | optional: a screenshot of the demo output or the tier diagram from `README.md` |
 
 Use the same description in the About field and launch posts. Do not add
 "production-ready", "blazing fast", "SOTA" or benchmarks the repository cannot reproduce.
 
-## Release checklist (completed for v0.6.0 and v1.0.0; refreshed for v1.1.0 on `main`)
+## Release checklist (completed for v0.6.0, v1.0.0 and v1.1.0)
 
 - [x] Placeholders replaced: copyright holder `AL0R0T0M` (`LICENSE`), GitHub login
       `AL0R0T0M` (`README.md`, `README.ru.md`, badges, URLs), Code of Conduct contact
@@ -34,17 +35,18 @@ Use the same description in the About field and launch posts. Do not add
 - [x] Read `README.md`, `README.ru.md`, `docs/ARCHITECTURE.md`, `docs/PHASES.md` and this
       file once as a visitor: switchers work, links resolve, no stale TODO or "Phase N"
       promise remains that the code does not keep.
-- [x] Public GitHub repository `AL0R0T0M/capsule-memory` exists with `main`, tags `v0.6.0`
-      and `v1.0.0`; `uv.lock`, `.python-version` and `config/*.yaml` are tracked;
+- [x] Public GitHub repository `AL0R0T0M/capsule-memory` exists with `main`, tags `v0.6.0`,
+      `v1.0.0` and `v1.1.0`; `uv.lock`, `.python-version` and `config/*.yaml` are tracked;
       `data_dir/`, `demo_data/` and `embedding-rebuild-demo/` are ignored; `.env` and
       `.env.*` are ignored while the placeholder-only `.env.example` is tracked.
 - [x] Fill the About description (current text ends with `Reference prototype, v1.1.0.`),
       topics and license (GitHub detects MIT); releases are created from tags and release
-      notes (`v0.6.0` kept, `v1.0.0` from `docs/RELEASE_NOTES_1.0.0.md`).
-- [ ] Create the `v1.1.0` tag/Release when cutting it (intentionally not created yet):
-      notes should cover `llama_cpp` and `opencode_go` backends, outcome-aware routing
-      (#28), provenance/NSI warnings in LLM context (#29), and Benchmark 2 results for
-      1.5B / 7B / OpenCode Go. Keep the version at `1.1.0` and do not move the tag silently.
+      notes (`v0.6.0` kept, `v1.0.0` from `docs/RELEASE_NOTES_1.0.0.md`, `v1.1.0` from
+      `docs/RELEASE_NOTES_1.1.0.md`).
+- [x] `v1.1.0` tag and GitHub Release created from `docs/RELEASE_NOTES_1.1.0.md` (EN + RU):
+      notes cover `llama_cpp` and `opencode_go` backends, outcome-aware routing (#28),
+      provenance/NSI warnings in LLM context (#29), and Benchmark 2 results for 1.5B / 7B /
+      OpenCode Go. The tag is not moved silently.
 - [x] CI is configured in `.github/workflows/ci.yml`: ruff, `mypy --strict src` and
       `pytest -q -m "not slow" --cov=capsule_memory --cov-fail-under=80` as separate steps
       on `push` and `pull_request`; badge URLs point to `AL0R0T0M`. No real models, keys or
@@ -132,7 +134,7 @@ For those running local models: what would you replace first to put a real model
 
 **Body:**
 ```text
-I built a reference prototype of capsule-based context memory for LLMs and closed the prototype at v1.0.0; it is now at v1.1.0 on main. It is a design and implementation study, not a deployable system: the default answer backend is deterministic FakeLLMBackend, real generation is opt-in via Ollama, an optional in-process llama.cpp GGUF backend, or the OpenCode Go subscription gateway, and KV values, LoRA matrices and chunk/hash tokens are deterministic mock layers. The contribution is the architecture, file formats, lifecycle rules and a tested reference implementation.
+I built a reference prototype of capsule-based context memory for LLMs and closed the prototype at v1.0.0; it is now at v1.1.0. It is a design and implementation study, not a deployable system: the default answer backend is deterministic FakeLLMBackend, real generation is opt-in via Ollama, an optional in-process llama.cpp GGUF backend, or the OpenCode Go subscription gateway, and KV values, LoRA matrices and chunk/hash tokens are deterministic mock layers. The contribution is the architecture, file formats, lifecycle rules and a tested reference implementation.
 
 The core idea: treat context as an indexed store of attempts rather than a token tape. A capsule stores one successful attempt (query, trace, answer, chunks) as a binary file on disk, indexed by SQLite plus ANN, with provenance edges, a GC-managed content status, an append-only NSI group, and optional adapter/agent metadata. VRAM keeps only the active slices; RAM holds bounded LRU caches; NVMe holds capsules (.capsule), adapters (.adpt) and KV checkpoints (.kvpt).
 
@@ -164,20 +166,20 @@ I am most interested in criticism of the model itself: capsule-as-attempt, the s
 Шесть фаз и breaking changes: Фаза 4 (prefetch перестал фильтровать draft-цели), Фаза 5 (strict и приоритет semantic-роутинга), Фаза 6 (strict стал транзитивным и блокирует только active/stale). Пост-прототип: мультиязычный fastembed, метаданные embedding_model, калибровка outcome, archive_transitive, float16/bfloat16 для ADPT/KVPT, opt-in Ollama, опциональные llama_cpp и OpenCode Go. Что отвергли: MoE, шифрование, JWT-паспорта, автокластеризация НСИ, семантические границы капсул — и почему.
 
 [Цифры]
-Только подтверждённое (v1.1.0 на main): 1244 passed / 1 skipped / 12 slow deselected, 96.91% branch coverage, 64 файла под mypy --strict. Benchmark 2 (синтетика, docs/BENCHMARK2.md): 21/21 системная проверка; multi-session — паритет с сильным RAG (176/180 на 1.5B, 180/180 на 7B, 60/60 в reduced-прогоне Go 30×2); outcome reuse — 36/36 при включённом routing vs 0/36 без него (1/36 у Go-baseline — substring-артефакт); provenance/NSI — 41,7% / 44,4% / 50,0% для 1.5B / 7B / OpenCode Go, при этом NSI-предупреждения работают лучше provenance; абляция C_full − C_no_provenance: +30,6 / +41,7 / +50,0 п.п. Не называйте тесты производительностью, не выдумывайте цифры для Фаз 1–4. Оговорки: малые синтетические задачи, нет llm_seed (#33), OpenCode Go — шлюз для сильных открытых моделей, не frontier; frontier API не измерялись.
+Только подтверждённое (v1.1.0): 1244 passed / 1 skipped / 12 slow deselected, 96.91% branch coverage, 64 файла под mypy --strict. Benchmark 2 (синтетика, docs/BENCHMARK2.md): 21/21 системная проверка; multi-session — паритет с сильным RAG (176/180 на 1.5B, 180/180 на 7B, 60/60 в reduced-прогоне Go 30×2); outcome reuse — 36/36 при включённом routing vs 0/36 без него (1/36 у Go-baseline — substring-артефакт); provenance/NSI — 41,7% / 44,4% / 50,0% для 1.5B / 7B / OpenCode Go, при этом NSI-предупреждения работают лучше provenance; абляция C_full − C_no_provenance: +30,6 / +41,7 / +50,0 п.п. Не называйте тесты производительностью, не выдумывайте цифры для Фаз 1–4. Оговорки: малые синтетические задачи, нет llm_seed (#33), OpenCode Go — шлюз для сильных открытых моделей, не frontier; frontier API не измерялись.
 
 [Честные ограничения]
 Что не сделано: реальные KV-значения, реальное внимание для attention_ema, реальное обучение/веса LoRA, реальный токенизатор для чанков/ANN, frontier-бенчмарки; HTTP API, распределённость, шифрование — вне скоупа. frontier OpenAI/Anthropic API — not measured (no API key/budget provided). Кому пригодится: исследователям памяти LLM, авторам KV-кэшей и агентных рантаймов, для обучения и как отправная точка для порта на реальную модель.
 
 [Ссылки и приглашение к обсуждению]
 Репозиторий: https://github.com/AL0R0T0M/capsule-memory
-README (RU): README.ru.md; архитектура (RU): docs/ARCHITECTURE.ru.md; Benchmark 2 (RU): docs/BENCHMARK2.ru.md; release notes v1.0.0: docs/RELEASE_NOTES_1.0.0.md; история фаз: docs/PHASES.ru.md.
+README (RU): README.ru.md; архитектура (RU): docs/ARCHITECTURE.ru.md; Benchmark 2 (RU): docs/BENCHMARK2.ru.md; release notes v1.1.0: docs/RELEASE_NOTES_1.1.0.md; release notes v1.0.0: docs/RELEASE_NOTES_1.0.0.md; история фаз: docs/PHASES.ru.md.
 Вопрос: какой инвариант или формат вы бы изменили первым при переходе на реальную модель?
 ```
 
 ## Twitter / X thread
 ```text
-1/ I closed a reference prototype of capsule-based context memory for LLMs (v1.0.0) and it is now at v1.1.0 on main. Architecture study, not a runner: default answers are deterministic FakeLLMBackend; real generation is opt-in via Ollama, optional llama.cpp GGUF or OpenCode Go. KV/LoRA/chunk-hash layers are mock.
+1/ I closed a reference prototype of capsule-based context memory for LLMs (v1.0.0) and it is now at v1.1.0. Architecture study, not a runner: default answers are deterministic FakeLLMBackend; real generation is opt-in via Ollama, optional llama.cpp GGUF or OpenCode Go. KV/LoRA/chunk-hash layers are mock.
 https://github.com/AL0R0T0M/capsule-memory
 
 2/ The idea: context is an indexed store of attempts, not a token tape. A capsule = one successful attempt (query, trace, answer, chunks) as a binary file on NVMe, indexed by SQLite + ANN, with provenance edges, NSI group, content status and adapter meta.
@@ -224,5 +226,5 @@ https://github.com/AL0R0T0M/capsule-memory
 | Copyright holder | `LICENSE` | `AL0R0T0M` |
 | GitHub repository | README badges, `docs/PUBLISHING.md` templates | `https://github.com/AL0R0T0M/capsule-memory` |
 | Code of Conduct contact | `CODE_OF_CONDUCT.md` | Telegram [@igkarpov0000](https://t.me/igkarpov0000) or email [gogakarpov25@gmail.com](mailto:gogakarpov25@gmail.com) |
-| Release dates | `CHANGELOG.md`, `CHANGELOG.ru.md`, `docs/RELEASE_NOTES_1.0.0.md` | `2026-12-28` for 0.6.0; `2026-12-31` for 1.0.0; `2027-01-01` for 1.1.0; `TBD` for 0.1.0–0.5.0 |
+| Release dates | `CHANGELOG.md`, `CHANGELOG.ru.md`, `docs/RELEASE_NOTES_1.0.0.md`, `docs/RELEASE_NOTES_1.1.0.md` | `2026-12-28` for 0.6.0; `2026-12-31` for 1.0.0; `2027-01-01` for 1.1.0; `TBD` for 0.1.0–0.5.0 |
 | Commit email | git metadata | `147801355+AL0R0T0M@users.noreply.github.com` |
