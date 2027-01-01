@@ -36,7 +36,7 @@ Transport = Callable[
 ]
 
 API_KEY_ENV = "OPENCODE_API_KEY"
-DEFAULT_USER_AGENT = "capsule-memory/1.1.0 (opencode_go)"
+DEFAULT_USER_AGENT = "capsule-memory/2.0.0.dev0 (opencode_go)"
 
 
 def _default_transport(

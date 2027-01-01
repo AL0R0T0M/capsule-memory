@@ -167,7 +167,7 @@ def test_check_available_uses_models_endpoint_and_headers() -> None:
     assert headers["Authorization"] == f"Bearer {SECRET}"
     assert headers["x-opencode-session"] == "stable-session"
     assert headers["Accept"] == "application/json"
-    assert headers["User-Agent"].startswith("capsule-memory/1.1.0")
+    assert headers["User-Agent"].startswith("capsule-memory/2.0.0.dev0")
     assert "Content-Type" not in headers
     # Header stability across requests (session affinity).
     assert calls[1][4]["x-opencode-session"] == "stable-session"
@@ -203,7 +203,7 @@ def test_generate_posts_chat_completions_with_messages_warnings_and_headers() ->
     assert headers["Authorization"] == f"Bearer {SECRET}"
     assert headers["Content-Type"] == "application/json"
     assert headers["Accept"] == "application/json"
-    assert headers["User-Agent"].startswith("capsule-memory/1.1.0")
+    assert headers["User-Agent"].startswith("capsule-memory/2.0.0.dev0")
     assert headers["x-opencode-session"]
     # A second call keeps the same session header.
     backend.generate("second query")

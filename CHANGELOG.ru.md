@@ -13,6 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Bootstrap staging-ветки `post-prototype` (`2.0.0.dev0`): `docs/POST_PROTOTYPE.md`
+  (EN + RU) с планом Фаз 1–3, политикой ветки/версии, стратегией выделения и границами
+  same-prefix / возможностей backend'ов; пустой скелет пакета `capsule_memory_runtime`
+  (`src/capsule_memory_runtime/`); CI-триггеры теперь также запускаются для ветки
+  `post-prototype` (push и pull requests); версия `2.0.0.dev0` в `pyproject.toml`,
+  `capsule_memory.__version__`, `capsule_memory_runtime.__version__`, `uv.lock` и
+  `User-Agent` OpenCode Go. `main` остаётся на `v1.1.0`.
+
 ## [1.1.0] - 2027-01-01
 
 **Feature-релиз поверх v1.0.0.** Сохраняет все шесть фаз и пост-прототипную работу от
