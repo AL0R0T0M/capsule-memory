@@ -119,7 +119,7 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
         ({"adapter_stale_after_days": 0.0}, "greater than 0"),
         ({"embed_backend": "openai"}, "Input should be 'hash' or 'fastembed'"),
         ({"fastembed_model": ""}, "at least 1 character"),
-        ({"llm_backend": "openai"}, "Input should be 'fake' or 'ollama'"),
+        ({"llm_backend": "openai"}, "Input should be 'fake', 'ollama' or 'llama_cpp'"),
         ({"llm_model": ""}, "at least 1 character"),
         ({"llm_model": "   "}, "must not be blank"),
         ({"llm_base_url": ""}, "at least 1 character"),

@@ -201,6 +201,21 @@ two spaces are never mixed. Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md
   (768 dims, ~1 GB) and `intfloat/multilingual-e5-large` (1024 dims, ~2.24 GB, prefixes
   required).
 
+## Run a local GGUF model with llama.cpp
+
+Use an existing local GGUF file. No server is required.
+
+```bash
+uv sync --extra llama-cpp
+export CAPSULE_MEMORY_LLM_BACKEND=llama_cpp
+export CAPSULE_MEMORY_LLM_MODEL_PATH=/path/to/model.gguf
+uv run --extra llama-cpp capsule-memory llm status
+uv run --extra llama-cpp capsule-memory llm generate "What is a capsule?"
+```
+
+The default uses the CPU. With a GPU build, select the number of offloaded layers with `CAPSULE_MEMORY_LLM_N_GPU_LAYERS` (0, 1, …, -1).
+Load failures raise LLMUnavailableError. The default backend remains fake.
+
 ## Real local LLM (Ollama)
 
 `llm_backend="fake"` remains the default: the deterministic `FakeLLMBackend` needs no model

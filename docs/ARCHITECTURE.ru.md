@@ -1036,8 +1036,13 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   Реальных вызовов модели в CI нет; slow-тесты пропускаются, если модель недоступна.
 * `runtime/llm.py::create_llm_backend(settings)`: `fake` → `FakeLLMBackend`, `ollama` →
   `OllamaBackend` (`Settings.llm_model`, `llm_base_url`, `llm_n_ctx`, `llm_max_tokens`,
-  `llm_temperature`, `llm_timeout_seconds`). `llama_cpp`/`transformers` не входят
-  (`TODO(Post-prototype)`); Protocol расширяемый.
+  `llm_temperature`, `llm_timeout_seconds`).
+* `llama_cpp` → `LlamaCppBackend` (`runtime/llm_llama_cpp.py`). Модель загружается один раз при проверке доступности. Настройки `llm_model_path` и
+  `llm_n_gpu_layers` задают путь к GGUF и число слоёв на GPU. Используются общий
+  промпт, `llm_n_ctx`, `llm_temperature` и `llm_max_tokens`. Методы `save_state()` и
+  `load_state()` работают в памяти с доверенным снимком той же модели и контекста.
+  KVPT содержит хеш-токены капсул. Для `state_save_file` и `state_load_file` нужен
+  отдельный формат с проверкой версии, модели и контекста.
 * `TurnExecutor(..., llm_backend=None)`: по умолчанию `FakeLLMBackend`; реальные бэкенды
   (`backend_name != "fake"`) проверяются `check_available()` в конструкторе (fail-fast,
   repository закрывается при ошибке), а ошибки `generate` пробрасываются как
@@ -1834,7 +1839,7 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 |---|---|---|
 | Семантический детектор границ капсулы | Границы капсулы — порог токенов `SlidingBuffer`; семантическая сегментация требует реальной LLM/обучаемого классификатора и заметно усложняет детерминизм; `rotate_on_confirmed` не добавлялся | `buffer/sliding.py`, `runtime/executor.py::_rotate` |
 | Автокластеризация НСИ | НСИ — ручной append-only словарь с seed/CLI/резолвером; авто-кластеризация требует ML-модели и политики слияний/переименований, не нужна для проверки механики групп/агентов | `nsi/` (TODO в доках) |
-| Другие real-LLM бэкенды (`llama_cpp`/`transformers`) ([#20](https://github.com/AL0R0T0M/capsule-memory/issues/20)) | 0.11.0 добавляет opt-in генерацию через Ollama по stdlib HTTP (`llm_backend="ollama"`); `FakeLLMBackend` остаётся детерминированным дефолтом для CI/demo; другие бэкенды/GPU-тюнинг — post-prototype | `core/llm.py`, `runtime/llm_ollama.py` |
+| `transformers` | Остаётся в планах. Поддержка GGUF добавлена в #20. | `runtime/llm.py` |
 | MoE | Не относится к механике капсульной памяти; требует реальной MoE-модели и роутера экспертов | — |
 | Реальное внимание для `attention_ema` ([#14](https://github.com/AL0R0T0M/capsule-memory/issues/14)) | Нужны реальные attention weights из LLM; в прототипе прокси-EMA по доступу | `cache/slice_cache.py`, `cache/eviction.py` |
 | Реальные KV-значения (prefill/attention) вместо SHAKE-256 fake-слоёв ([#13](https://github.com/AL0R0T0M/capsule-memory/issues/13)) | Нужна реальная модель; структура KVPT и политика demand-load проверены на fake-слоях | `core/kv_checkpoint.py`, `format/kv_checkpoint.py` |

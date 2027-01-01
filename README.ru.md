@@ -207,6 +207,21 @@ uv run python scripts/check_multilingual_fastembed.py
   альтернативы: `sentence-transformers/paraphrase-multilingual-mpnet-base-v2` (768
   размерностей, ~1 ГБ) и `intfloat/multilingual-e5-large` (1024, ~2.24 ГБ, нужны префиксы).
 
+## Локальная модель GGUF через llama.cpp
+
+Укажите путь к своему файлу GGUF. Сервер не нужен.
+
+```bash
+uv sync --extra llama-cpp
+export CAPSULE_MEMORY_LLM_BACKEND=llama_cpp
+export CAPSULE_MEMORY_LLM_MODEL_PATH=/path/to/model.gguf
+uv run --extra llama-cpp capsule-memory llm status
+uv run --extra llama-cpp capsule-memory llm generate "What is a capsule?"
+```
+
+По умолчанию используется CPU. Для сборки с GPU задайте число выгружаемых слоёв в `CAPSULE_MEMORY_LLM_N_GPU_LAYERS` (0, 1, …, -1).
+При ошибке загрузки возвращается LLMUnavailableError. Бэкенд fake остаётся вариантом по умолчанию.
+
 ## Реальная локальная LLM (Ollama)
 
 `llm_backend="fake"` остаётся дефолтом: детерминированный `FakeLLMBackend` не требует модели

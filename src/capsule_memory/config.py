@@ -74,7 +74,9 @@ class Settings(BaseSettings):
     # --- 0.11.0: opt-in real local LLM for answer generation -----------------------------
     # Default remains "fake" (FakeLLMBackend = deterministic Phase 1-6 behavior). Ollama is
     # the zero-dependency HTTP backend; hash tokens for chunks/ANN are never changed.
-    llm_backend: Literal["fake", "ollama"] = "fake"
+    llm_backend: Literal["fake", "ollama", "llama_cpp"] = "fake"
+    llm_model_path: Path | None = None
+    llm_n_gpu_layers: int = Field(default=0, ge=-1)
     llm_model: str = Field(default="qwen2.5:1.5b-instruct", min_length=1)
     llm_base_url: str = Field(default="http://localhost:11434", min_length=1)
     llm_n_ctx: int = Field(default=4096, ge=1)

@@ -12,6 +12,12 @@ Release dates: `2026-12-28` for 0.6.0 (initial public release), `2026-12-31` for
 Earlier phases 0.1.0–0.5.0 are marked `TBD` because their historical dates were not preserved.
 See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
+## [Unreleased]
+
+### Added
+
+- Added optional in-process GGUF generation via `llama_cpp` (#20).
+
 ## [1.1.0] - 2027-01-01
 
 ### Added

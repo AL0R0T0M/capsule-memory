@@ -1035,8 +1035,13 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   `ollama pull <model>`). No real model call in CI; slow tests skip when unavailable.
 * `runtime/llm.py::create_llm_backend(settings)`: `fake` → `FakeLLMBackend`, `ollama` →
   `OllamaBackend` (`Settings.llm_model`, `llm_base_url`, `llm_n_ctx`,
-  `llm_max_tokens`, `llm_temperature`, `llm_timeout_seconds`). `llama_cpp`/`transformers`
-  are not included (`TODO(Post-prototype)`); the Protocol is extensible.
+  `llm_max_tokens`, `llm_temperature`, `llm_timeout_seconds`).
+* `llama_cpp` → `LlamaCppBackend` (`runtime/llm_llama_cpp.py`). The first availability check loads the GGUF from `llm_model_path` once with
+  `llm_n_gpu_layers`. Generation uses the shared prompt, `llm_n_ctx`, `llm_temperature`
+  and `llm_max_tokens`. Use `save_state()` and `load_state()` only with trusted in-memory
+  snapshots from the same model and context. KVPT stores capsule hash tokens.
+  File persistence (`state_save_file` and `state_load_file`) needs a separate versioned
+  format that checks model and context compatibility.
 * `TurnExecutor(..., llm_backend=None)`: default `FakeLLMBackend`; real backends (by
   `backend_name != "fake"`) are checked with `check_available()` at construction (fail-fast,
   repository closed on error) and `generate` errors propagate as `LLMUnavailableError`
@@ -1824,7 +1829,7 @@ with the justifications below remain.
 |---|---|---|
 | Semantic capsule boundary detector | Capsule boundaries are the token threshold of `SlidingBuffer`; semantic segmentation requires a real LLM/trainable classifier and noticeably complicates determinism; `rotate_on_confirmed` was not added | `buffer/sliding.py`, `runtime/executor.py::_rotate` |
 | NSI auto-clustering | NSI is a manual append-only dictionary with seed/CLI/resolver; auto-clustering requires an ML model and merge/rename policies, not needed to validate the mechanics of groups/agents | `nsi/` (TODO in docs) |
-| Other real LLM backends (`llama_cpp`/`transformers`) ([#20](https://github.com/AL0R0T0M/capsule-memory/issues/20)) | 0.11.0 adds opt-in Ollama generation over stdlib HTTP (`llm_backend="ollama"`); `FakeLLMBackend` remains the deterministic default for CI/demo; other backends/GPU-specific tuning are post-prototype | `core/llm.py`, `runtime/llm_ollama.py` |
+| `transformers` | Future backend. GGUF support is covered by #20. | `runtime/llm.py` |
 | MoE | Not related to capsule memory mechanics; requires a real MoE model and expert router | — |
 | Real attention for `attention_ema` ([#14](https://github.com/AL0R0T0M/capsule-memory/issues/14)) | Requires real attention weights from the LLM; the prototype uses a proxy EMA by access | `cache/slice_cache.py`, `cache/eviction.py` |
 | Real KV values (prefill/attention) instead of SHAKE-256 fake layers ([#13](https://github.com/AL0R0T0M/capsule-memory/issues/13)) | Requires a real model; the KVPT structure and demand-load policy are validated on fake layers | `core/kv_checkpoint.py`, `format/kv_checkpoint.py` |
