@@ -366,7 +366,7 @@ at v1.1.0.
   extras and Ollama models are not required; slow real-model tests run with
   `uv run pytest -m slow`; optional-backend tests skip when the package/model is unavailable).
 * **96.91% coverage** (branch coverage; gate is 80%).
-* **64 source files under `mypy --strict`**, plus `ruff check src tests scripts benchmarks benchmarks2`.
+* **64 source files under `mypy --strict`**, plus `ruff check src tests scripts benchmarks benchmarks2 benchmarks3`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
 * **Version 1.1.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
@@ -448,9 +448,11 @@ Main sections of the architecture document:
 ```text
 benchmarks/              run.py (Benchmark 1 A/B/C harness), tasks/tasks.yaml; results/ is git-ignored
 benchmarks2/             run.py (Benchmark 2 system + multi-session LLM), tasks/; results/ ignored
+benchmarks3/             run.py (Benchmark 3 API L1/L2/L3), adapters/, datasets/ (cache ignored), tasks/
 config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
 docs/                    ARCHITECTURE.md / .ru.md, BENCHMARK.md / .ru.md,
-                         BENCHMARK2.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
+                         BENCHMARK2.md / .ru.md, BENCHMARK3.md / .ru.md, DETAILED.md,
+                         PHASES.md / .ru.md,
                          POST_PROTOTYPE.md, PUBLISHING.md, RELEASE_NOTES_1.0.0.md,
                          RELEASE_NOTES_1.1.0.md
 examples/                quickstart.py, README.md / README.ru.md
@@ -486,7 +488,7 @@ make all                                    # lint + typecheck + tests (when mak
 The baseline commands are:
 
 ```bash
-uv run ruff check src tests scripts benchmarks benchmarks2
+uv run ruff check src tests scripts benchmarks benchmarks2 benchmarks3
 uv run mypy --strict src
 uv run pytest -q --cov=capsule_memory --cov-fail-under=80
 ```

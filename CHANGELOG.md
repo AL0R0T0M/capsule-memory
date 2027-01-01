@@ -36,6 +36,22 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   to fake KV/prefill; CLI `kv show` supports v2; mock + slow tests (the GGUF slow test
   skips without a model), docs EN/RU. No SQLite schema change; native
   `state_save_file`/`state_load_file` persistence remains #38.
+- Benchmark 3 harness (`benchmarks3/`, API-model L1/L2/L3; `2.0.0.dev0`): resumable CLI
+  (`run.py`) with L1 public dataset loaders/sampling for LongMemEval (500 questions, 30
+  `_abs` abstention) and LoCoMo (10 dialogues, 446 adversarial; BEAM marked `not measured
+  (budget)`), default reduced sampling; L2 synthetic differentiator tasks (provenance, GC,
+  NSI, outcome reuse, trust boundary; `synthetic; not comparable to public leaderboards`);
+  adapters for Capsule Memory (with `C_full`/ablations and admin operations), FullContext,
+  NaiveRAG (BM25 + dense RRF), truncation, and lazy optional competitor placeholders
+  (Mem0/Zep/Letta/Cognee, `not measured (no key/SDK)` when unavailable; no new mandatory
+  or optional dependencies); shared OpenCode Go chat client (env `OPENCODE_API_KEY` only),
+  judge with deterministic checks + one/two LLM judges, paired cluster bootstrap CI, L3
+  operational metrics (latency p50/p95, tokens/usage, memory, API calls; USD cost
+  `not measured` on subscription). JSONL trial checkpoint with 429/auth stop and resume,
+  sanitized report, git-ignored `benchmarks3/results/` and dataset cache, offline mock
+  tests + slow live smoke (skips without key/dataset), `docs/BENCHMARK3.md`/`.ru.md`
+  methodology (results/`docs/BENCHMARK3_RESULTS.json` follow in the results PR), CI ruff
+  includes `benchmarks3`.
 
 ## [1.1.0] - 2027-01-01
 

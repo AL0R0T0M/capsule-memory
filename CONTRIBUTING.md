@@ -30,7 +30,7 @@ make all                                    # lint + typecheck + tests (when mak
 Equivalent commands on any platform:
 
 ```bash
-uv run ruff check src tests scripts benchmarks benchmarks2
+uv run ruff check src tests scripts benchmarks benchmarks2 benchmarks3
 uv run mypy --strict src
 uv run pytest -q --cov=capsule_memory --cov-fail-under=80
 uv run python -m capsule_memory.cli.demo
@@ -118,7 +118,7 @@ test(cache): add watermark eviction regression test
 
 - [ ] The change is scoped to one issue and does not touch unrelated modules.
 - [ ] Tests added/updated; `uv run pytest -q --cov=capsule_memory --cov-fail-under=80` passes.
-- [ ] `uv run ruff check src tests scripts benchmarks benchmarks2` passes.
+- [ ] `uv run ruff check src tests scripts benchmarks benchmarks2 benchmarks3` passes.
 - [ ] `uv run mypy --strict src` passes.
 - [ ] Demo still exits 0 (`uv run python -m capsule_memory.cli.demo`).
 - [ ] User-facing docs updated in EN and RU (with switchers) where behavior changed.
