@@ -127,9 +127,12 @@ and Capsule Memory (C) on 20 automated self-contained tasks (plus 2 optional hum
 tasks); methodology, results, raw artifact and limitations are in `docs/BENCHMARK.md` /
 `docs/BENCHMARK.ru.md`. The initial 1.5B run found no C-over-B quality gain (B 20/20,
 C 19/20). Benchmark 1 covers retrieval quality only; its scope and the features it does
-not measure are listed in `docs/BENCHMARK.md` (“What this benchmark does not measure”),
-and the follow-up for provenance/GC/NSI/outcome reuse/multi-session is
-[issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25). The prototype remains closed.
+not measure are listed in `docs/BENCHMARK.md` (“What this benchmark does not measure”).
+The follow-up [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) is implemented in `benchmarks2/` and documented in
+`docs/BENCHMARK2.md` / `.ru.md`: 20/20 deterministic system checks pass for
+provenance/GC/NSI/outcome mechanics, while 8 multi-session LLM tasks show no C-over-B
+gain (8/8 each); outcome-aware routing and provenance/NSI status in LLM context remain
+follow-ups [#28](https://github.com/AL0R0T0M/capsule-memory/issues/28) / [#29](https://github.com/AL0R0T0M/capsule-memory/issues/29). The prototype remains closed.
 
 ## Layer diagram
 
@@ -1802,7 +1805,8 @@ with the justifications below remain.
 | Multi-signal outcome with provenance and temporal validity ([#17](https://github.com/AL0R0T0M/capsule-memory/issues/17)) | One `Outcome` enum from one signal does not record per-signal provenance/confidence (`task_success`, `answer_quality`, `evidence_quality`, `reproducibility`, `confidence`) or `last_verified_at` / `valid_until`; stale facts can look fresh | `runtime/outcome.py`, `runtime/outcome_detector.py`, `core/capsule.py`, `core/status.py`, `format/codec.py`, `index/schema.sql` |
 | Trust boundary: provenance is not trust ([#18](https://github.com/AL0R0T0M/capsule-memory/issues/18)) | Provenance says where content came from, not that it is safe to follow; untrusted memory can carry prompt injection, stale instructions or cross-agent content; there is no trust label/filtering policy yet | `core/capsule.py`, `runtime/router.py`, `runtime/executor.py`, `runtime/prefetch.py`, new trust policy/audit module |
 | Standalone core library extraction ([#21](https://github.com/AL0R0T0M/capsule-memory/issues/21)) | Capsules/format/graph/NSI/GC currently ship inside the full runtime/CLI/optional-embedding package; extraction is packaging/reuse work beyond the prototype | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` |
-| Benchmark 2: differentiating features ([#25](https://github.com/AL0R0T0M/capsule-memory/issues/25)) | Benchmark 1 measures retrieval quality only; provenance/GC/lifecycle/NSI/outcome reuse/multi-session (the features that distinguish capsules from chunk RAG) were not tested | `benchmarks/`, `docs/BENCHMARK2*.md` (or a separated section in `docs/BENCHMARK*.md`) |
+| Outcome-aware routing ([#28](https://github.com/AL0R0T0M/capsule-memory/issues/28)) | Benchmark 2 found `_route()` ignores outcome; a failed capsule can still be selected. `prefetch_skip_outcomes` filters prefetch candidates only, not retrieval ranking | `runtime/executor.py` (`_route`), `benchmarks2/` |
+| Provenance/NSI status in LLM context ([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)) | Real-LLM context contains only history/payload text; dangling provenance and NSI resolution state are not surfaced, so LLM answers cannot use them | `runtime/executor.py`, `core/llm.py`, `benchmarks2/` |
 
 Notes: `hnswlib` is an optional extra (no wheel for Windows/cp312), default is `faiss-cpu`,
 `BruteForceIndex` is always available, auto-fallback `hnswlib → faiss → brute` (`index/ann.py`).

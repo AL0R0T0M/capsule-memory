@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   проверка переполнения, выбор через CLI/Settings и соответствующий учёт
   размера в KV prefetch. Байты float32/float16, дефолты, хеши сырых данных
   для прежних типов и версия форматов 1 не меняются; новых зависимостей нет.
+- Benchmark 2 (`benchmarks2/`, issue #25): 20 детерминированных системных проверок
+  provenance/dangling/cascade, GC/lifecycle, NSI merge/rename/split/fallback и outcome
+  tracking/фильтра prefetch, плюс 8 multi-session LLM-задач, сравнивающих B (общий
+  накопительный RAG-индекс) и C (Capsule Memory через сессии). Mock-тесты в обычном CI
+  и slow smoke с Ollama/fastembed; `benchmarks2/results/` в `.gitignore`.
+- `docs/BENCHMARK2.md` / `.ru.md` и `docs/BENCHMARK2_RESULTS_1.5B.json`: 20/20 системных
+  проверок проходят; multi-session LLM — 8/8 у B и C (прирост C над B не измерен);
+  outcome-aware routing и provenance/NSI-статус в LLM-контексте — задокументированные
+  gap'ы #28/#29.
 - Harness `benchmarks/` A/B/C (issue #22): 20 автоматических самодостаточных задач
   (7 coding, 7 QA, 6 multi-step) + 2 опциональные human-задачи; CLI `benchmarks/run.py` с
   `--config A|B|C`, `--tasks-file`, `--model`, `--out`, `--seed`; A — усечение до последних
@@ -41,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docs: уточнены границы Benchmark 1 («Что этот бенчмарк не измеряет») и добавлена
   ссылка на follow-up #25 (Benchmark 2: различающие возможности); обновлены
   CONTRIBUTING/ARCHITECTURE.
+- Документация Benchmark 1 теперь ссылается на реализованный Benchmark 2; в
+  `TODO(Post-prototype)` строка Benchmark 2 заменена двумя найденными gap'ами (#28,
+  #29); CONTRIBUTING убирает #25; lint в CI включает `benchmarks2`.
 
 ## [1.0.0] - 2026-12-31
 

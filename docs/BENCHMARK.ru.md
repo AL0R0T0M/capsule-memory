@@ -175,11 +175,13 @@ C 19/20). Это не значит, что у капсульной архите�
 - **Multi-session память** — накопление и recall через 3–5 сессий.
 - **Prefetch / `attention_ema` / KVPT** — fake- или прокси-механизмы прототипа.
 
-Follow-up: [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) — Benchmark 2: differentiating features (provenance, GC,
-NSI, outcome reuse, multi-session). Пока он не выполнен, нельзя утверждать, что Capsule
-Memory лучше или быстрее RAG; можно утверждать только, что retrieval лучше усечения на
-Benchmark 1. «Прирост C над B не измерен» не значит «его нет» — это значит, что Benchmark 1
-не проверяет то, чем C отличается от B.
+Benchmark 2 реализован: [docs/BENCHMARK2.ru.md](BENCHMARK2.ru.md) (tracking issue
+[#25](https://github.com/AL0R0T0M/capsule-memory/issues/25)). Он измеряет различающие возможности — provenance/dangling/cascade,
+GC/lifecycle, NSI и outcome tracking/фильтр prefetch как детерминированные системные
+проверки, а multi-session recall — как LLM-задачи C vs B. Benchmark 1 по-прежнему не
+позволяет утверждать, что Capsule Memory лучше RAG по одному качеству retrieval; gap
+outcome-aware routing и gap provenance/NSI-статуса в контексте отслеживаются в
+[#28](https://github.com/AL0R0T0M/capsule-memory/issues/28) и [#29](https://github.com/AL0R0T0M/capsule-memory/issues/29).
 
 ## Воспроизведение
 

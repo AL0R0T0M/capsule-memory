@@ -7,7 +7,7 @@ Capsule-based context memory for LLMs: indexable artifacts with provenance, grap
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.78%](https://img.shields.io/badge/coverage-96.78%25-brightgreen.svg)](#status-prototype-closed)
+[![Coverage: 96.80%](https://img.shields.io/badge/coverage-96.80%25-brightgreen.svg)](#status-prototype-closed)
 
 > Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
 > a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
@@ -293,11 +293,11 @@ Capsule Memory is a **closed reference prototype** (v1.0.0), not a production de
 * **Post-prototype 0.11.0** — opt-in real local LLM generation via Ollama (`LLMBackend`,
   `llm_backend="ollama"`, CLI `llm status`/`generate`; default stays deterministic
   `FakeLLMBackend`; issue #5).
-* **1149 tests passed, 1 skipped, 10 slow tests deselected** in the CI baseline (optional
+* **1185 tests passed, 1 skipped, 11 slow tests deselected** in the CI baseline (optional
   extras and Ollama models are not required; slow real-model tests run with
   `uv run pytest -m slow`; Ollama tests skip when the server/model is unavailable).
-* **96.78% coverage** (branch coverage; gate is 80%).
-* **61 source files under `mypy --strict`**, plus `ruff check src tests scripts benchmarks`.
+* **96.80% coverage** (branch coverage; gate is 80%).
+* **62 source files under `mypy --strict`**, plus `ruff check src tests scripts benchmarks benchmarks2`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
 * **Version 1.0.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
@@ -309,6 +309,11 @@ and Capsule Memory (C) on 20 self-contained coding/QA/multi-step tasks with the 
 model. The initial 1.5B run found that retrieval beats truncation, but Capsule Memory did
 not beat RAG (B 20/20, C 19/20); see [docs/BENCHMARK.md](docs/BENCHMARK.md) for
 methodology, raw numbers, limitations and the honest negative result.
+
+A second benchmark, [docs/BENCHMARK2.md](docs/BENCHMARK2.md), checks the differentiating
+features: 20 deterministic system checks (provenance/GC/NSI/outcome) pass, while 8
+multi-session LLM tasks show no C-over-B gain (8/8 each); the outcome-aware routing and
+provenance/NSI status gaps are tracked in #28 and #29.
 
 ## What's NOT done (honest)
 
@@ -355,10 +360,12 @@ Main sections of the architecture document:
 ## Repository layout
 
 ```text
-benchmarks/              run.py (A/B/C harness), tasks/tasks.yaml; results/ is git-ignored
+benchmarks/              run.py (Benchmark 1 A/B/C harness), tasks/tasks.yaml; results/ is git-ignored
+benchmarks2/             run.py (Benchmark 2 system + multi-session LLM), tasks/; results/ ignored
 config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
-docs/                    ARCHITECTURE.md / .ru.md, BENCHMARK.md / .ru.md, DETAILED.md,
-                         PHASES.md / .ru.md, PUBLISHING.md, RELEASE_NOTES_1.0.0.md
+docs/                    ARCHITECTURE.md / .ru.md, BENCHMARK.md / .ru.md,
+                         BENCHMARK2.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
+                         PUBLISHING.md, RELEASE_NOTES_1.0.0.md
 examples/                quickstart.py, README.md / README.ru.md
 scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py,
                          check_multilingual_fastembed.py
@@ -392,7 +399,7 @@ make all                                    # lint + typecheck + tests (when mak
 The baseline commands are:
 
 ```bash
-uv run ruff check src tests scripts benchmarks
+uv run ruff check src tests scripts benchmarks benchmarks2
 uv run mypy --strict src
 uv run pytest -q --cov=capsule_memory --cov-fail-under=80
 ```
@@ -432,9 +439,9 @@ stored `embedding_model`: startup logs `*_embeddings_model_mismatch`, vectors ar
 from the ANN until `embedding rebuild` fills the new model name. Rows migrated from
 <= 0.7.0 have `embedding_model = NULL` and also require a rebuild.
 
-**Where are the exact numbers?** Current main (v1.0.0 + benchmark harness): 1149 passed,
-1 skipped, 10 slow tests deselected, 96.78% branch coverage, `mypy --strict` on 61 source
-files. The v1.0.0 release was verified at 1142 passed / 96.77%. Historical Phase 5
+**Where are the exact numbers?** Current main (v1.0.0 + Benchmark 1/2 harness): 1185
+passed, 1 skipped, 11 slow tests deselected, 96.80% branch coverage, `mypy --strict` on 62
+source files. The v1.0.0 release was verified at 1142 passed / 96.77%. Historical Phase 5
 (895 tests / 96.78%) and Phase 6 (955 tests / 96.66%) metrics are preserved;
 earlier phase outcomes are described qualitatively in [docs/PHASES.md](docs/PHASES.md).
 

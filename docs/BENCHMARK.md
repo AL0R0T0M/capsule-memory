@@ -173,11 +173,13 @@ Not measured here:
 - **Multi-session memory** — accumulation and recall across 3–5 sessions.
 - **Prefetch / `attention_ema` / KVPT** — fake or proxy mechanisms in the prototype.
 
-Follow-up: [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) — Benchmark 2: differentiating features (provenance, GC,
-NSI, outcome reuse, multi-session). Until it is run, we cannot claim that Capsule Memory is
-better or faster than RAG; we can only claim that retrieval beats truncation on Benchmark 1.
-“No C-over-B gain was measured” does not mean “there is no gain” — it means Benchmark 1 does
-not check the features that distinguish C from B.
+Benchmark 2 is now implemented: [docs/BENCHMARK2.md](BENCHMARK2.md) (tracking issue
+[#25](https://github.com/AL0R0T0M/capsule-memory/issues/25)). It measures the differentiating features — provenance/dangling/cascade,
+GC/lifecycle, NSI and outcome tracking/prefetch filtering as deterministic system checks,
+plus multi-session recall as LLM C-vs-B tasks. Benchmark 1 still cannot support claims
+that Capsule Memory is better than RAG on retrieval quality alone; the outcome-aware
+routing gap and provenance/NSI status-in-context gap are tracked in [#28](https://github.com/AL0R0T0M/capsule-memory/issues/28) and
+[#29](https://github.com/AL0R0T0M/capsule-memory/issues/29).
 
 ## Reproduce
 
