@@ -56,6 +56,12 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   `not measured (no API key/budget provided)`. `docs/BENCHMARK2_RESULTS_1.5B.json` and
   Benchmark 1 untouched.
 
+### Security
+
+- `.env` and `.env.*` are ignored by git and a placeholder-only `.env.example` was added;
+  README/CONTRIBUTING (EN/RU) document copying `.env.example` to `.env` for local keys
+  such as `OPENCODE_API_KEY`.
+
 ## [1.1.0] - 2027-01-01
 
 ### Added

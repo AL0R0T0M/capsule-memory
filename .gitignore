@@ -22,6 +22,11 @@ embedding-rebuild-demo/
 
 .hypothesis/
 
+# Local environment / secrets (Settings reads .env; copy .env.example)
+.env
+.env.*
+!.env.example
+
 # Benchmark raw outputs (not committed)
 benchmarks/results/
 benchmarks2/results/
