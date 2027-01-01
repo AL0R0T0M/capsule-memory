@@ -140,8 +140,13 @@ provenance/NSI-статусе в real-LLM-контексте
 multi-session B 176/180 vs `C_full` 176/180 (разница 0,0 п.п., 95% CI −1,7…+1,7 п.п.);
 outcome-reuse `C_full` 36/36 vs B и `C_no_outcome` 0/36; provenance/NSI `C_full` 15/36
 (41,7%) vs B 0/36 и `C_no_provenance` 4/36 (11,1%) (`C_full` − `C_no_provenance`
-+30,6 п.п., 95% CI +8,3…+55,6 п.п.). Отрицательные/низкие результаты и ограничения
-приведены в `docs/BENCHMARK2.md`; прототип остаётся закрытым.
++30,6 п.п., 95% CI +8,3…+55,6 п.п.). Follow-up **7B full** (`qwen2.5:7b-instruct`,
+100% GPU) и **OpenCode Go reduced** (`deepseek-v4.1-flash`): multi-session паритет
+(180/180 и 60/60, разница 0,0 п.п.), outcome-reuse +100 п.п., но общий provenance/NSI
+остаётся низким (7B 44,4% = NSI 83,3% / provenance 5,6%; Go 50,0% = NSI 83,3% /
+provenance 16,7%; Go `C_full` − `C_no_provenance` +50,0 п.п., CI +25,0…+75,0);
+frontier OpenAI/Anthropic API не измерялись (нет ключа/бюджета). Отрицательные/низкие
+результаты и ограничения приведены в `docs/BENCHMARK2.md`; прототип остаётся закрытым.
 
 ## Диаграмма слоёв
 

@@ -346,6 +346,17 @@ scores **15/36 (41.7%)** vs **0/36** for B and **4/36 (11.1%)** for `C_no_proven
 (`C_full` − `C_no_provenance` +30.6 pp, 95% CI +8.3…+55.6 pp). Both opt-in flags (#28,
 #29) default `False`; negative/low results and limitations are documented honestly.
 
+Follow-up runs in the same report: full **`qwen2.5:7b-instruct`** (Ollama, Q4_K_M,
+100% GPU) keeps multi-session at **180/180 vs 180/180** (diff 0.0 pp) and outcome at
+**+100 pp**, with provenance/NSI **16/36 (44.4%)** — NSI 83.3%, provenance 5.6%; a reduced
+**OpenCode Go** run on `deepseek-v4.1-flash` (30 multi × 2 + 12×3 + 12×3, strong open
+models via subscription — not frontier) gives multi **60/60 vs 60/60**, outcome **+100 pp**,
+provenance/NSI **18/36 (50.0%)** — NSI 83.3%, provenance 16.7%; `C_full` − `C_no_provenance`
+**+50.0 pp** (95% CI +25.0…+75.0). Raw artifacts:
+[`docs/BENCHMARK2_RESULTS_7B.json`](docs/BENCHMARK2_RESULTS_7B.json) and
+[`docs/BENCHMARK2_RESULTS_GO.json`](docs/BENCHMARK2_RESULTS_GO.json) (no API key stored).
+Frontier OpenAI/Anthropic APIs are `not measured (no API key/budget provided)`.
+
 ## What's NOT done (honest)
 
 This is a prototype; the following are intentionally outside its scope and marked

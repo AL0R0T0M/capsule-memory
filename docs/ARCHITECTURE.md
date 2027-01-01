@@ -141,7 +141,12 @@ form (both default `False`). Headline results: 21/21 system checks; multi-sessio
 176/180 vs `C_full` 176/180 (diff 0.0 pp, 95% CI −1.7…+1.7 pp); outcome-reuse `C_full`
 36/36 vs B and `C_no_outcome` 0/36; provenance/NSI `C_full` 15/36 (41.7%) vs B 0/36 and
 `C_no_provenance` 4/36 (11.1%) (`C_full` − `C_no_provenance` +30.6 pp, 95% CI
-+8.3…+55.6 pp). Negative/low results and limitations are reported in
++8.3…+55.6 pp). Follow-up **7B full** (`qwen2.5:7b-instruct`, 100% GPU) and **OpenCode Go
+reduced** (`deepseek-v4.1-flash`) runs keep multi-session parity (180/180 and 60/60, diff
+0.0 pp) and outcome-reuse +100 pp, while provenance/NSI overall stays low (7B 44.4% =
+NSI 83.3% / provenance 5.6%; Go 50.0% = NSI 83.3% / provenance 16.7%; Go `C_full` −
+`C_no_provenance` +50.0 pp, CI +25.0…+75.0); frontier OpenAI/Anthropic APIs are not
+measured (no API key/budget). Negative/low results and limitations are reported in
 `docs/BENCHMARK2.md`; the prototype remains closed.
 
 ## Layer diagram

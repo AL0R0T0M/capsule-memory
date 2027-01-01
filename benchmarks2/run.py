@@ -2705,6 +2705,7 @@ def run_llm_suite(
     repeats: int = DEFAULT_REPEATS,
     multi_limit: int | None = None,
     multi_repeats: int | None = None,
+    llm_max_tokens: int = DEFAULT_LLM_MAX_TOKENS,
     temperature: float = DEFAULT_LLM_TEMPERATURE,
     bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
     bootstrap_seed: int = DEFAULT_BOOTSTRAP_SEED,
@@ -2729,6 +2730,8 @@ def run_llm_suite(
         raise ValueError(
             f"multi_limit must be between 1 and {len(task_set.tasks)}, got {multi_limit}"
         )
+    if llm_max_tokens < 1:
+        raise ValueError("llm_max_tokens must be >= 1")
     if not 0.0 <= temperature <= 2.0:
         raise ValueError("temperature must be in [0.0, 2.0]")
     if bootstrap_resamples < 1:
@@ -2739,7 +2742,7 @@ def run_llm_suite(
                 base_url=base_url,
                 model=model,
                 n_ctx=DEFAULT_LLM_N_CTX,
-                max_tokens=DEFAULT_LLM_MAX_TOKENS,
+                max_tokens=llm_max_tokens,
                 temperature=temperature,
                 timeout_seconds=DEFAULT_LLM_TIMEOUT_SECONDS,
             )
@@ -2747,7 +2750,7 @@ def run_llm_suite(
             backend = OpenAICompatBackend(
                 base_url=llm_opencode_base_url,
                 model=model,
-                max_tokens=DEFAULT_LLM_MAX_TOKENS,
+                max_tokens=llm_max_tokens,
                 temperature=temperature,
                 timeout_seconds=DEFAULT_LLM_TIMEOUT_SECONDS,
             )
@@ -2854,6 +2857,7 @@ def run_llm_suite(
             },
             "reduced_multi_session": reduced_multi,
             "temperature": temperature,
+            "llm_max_tokens": llm_max_tokens,
             "bootstrap_resamples": bootstrap_resamples,
             "bootstrap_seed": bootstrap_seed,
             "bootstrap_ci_level": 0.95,
@@ -2911,6 +2915,7 @@ def run_benchmark2(
     repeats: int = DEFAULT_REPEATS,
     multi_limit: int | None = None,
     multi_repeats: int | None = None,
+    llm_max_tokens: int = DEFAULT_LLM_MAX_TOKENS,
     temperature: float = DEFAULT_LLM_TEMPERATURE,
     bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
     bootstrap_seed: int = DEFAULT_BOOTSTRAP_SEED,
@@ -2931,6 +2936,8 @@ def run_benchmark2(
         raise ValueError("multi_repeats must be >= 1")
     if multi_limit is not None and multi_limit < 1:
         raise ValueError("multi_limit must be >= 1")
+    if llm_max_tokens < 1:
+        raise ValueError("llm_max_tokens must be >= 1")
     if not 0.0 <= temperature <= 2.0:
         raise ValueError("temperature must be in [0.0, 2.0]")
     if bootstrap_resamples < 1:
@@ -2964,6 +2971,7 @@ def run_benchmark2(
                 "repeats": repeats,
                 "llm_multi_limit": multi_limit,
                 "llm_multi_repeats": multi_repeats,
+                "llm_max_tokens": llm_max_tokens,
                 "bootstrap_resamples": bootstrap_resamples,
                 "bootstrap_seed": bootstrap_seed,
                 "timestamp_utc": datetime.now(UTC).isoformat(),
@@ -3007,6 +3015,7 @@ def run_benchmark2(
                 repeats=repeats,
                 multi_limit=multi_limit,
                 multi_repeats=multi_repeats,
+                llm_max_tokens=llm_max_tokens,
                 temperature=temperature,
                 bootstrap_resamples=bootstrap_resamples,
                 bootstrap_seed=bootstrap_seed,
@@ -3069,6 +3078,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="optional repeat count for multi-session only (reduced run)",
+    )
+    parser.add_argument(
+        "--llm-max-tokens",
+        type=int,
+        default=DEFAULT_LLM_MAX_TOKENS,
+        help="max output tokens for LLM calls (default: 256; reasoning models may need more)",
     )
     parser.add_argument("--temperature", type=float, default=DEFAULT_LLM_TEMPERATURE)
     parser.add_argument(
@@ -3147,6 +3162,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             repeats=args.repeats,
             multi_limit=args.llm_multi_limit,
             multi_repeats=args.llm_multi_repeats,
+            llm_max_tokens=args.llm_max_tokens,
             temperature=args.temperature,
             bootstrap_resamples=args.bootstrap_resamples,
             bootstrap_seed=args.bootstrap_seed,
