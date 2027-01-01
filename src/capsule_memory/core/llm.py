@@ -22,6 +22,11 @@ from typing import Protocol, runtime_checkable
 MAX_PROMPT_WARNINGS = 32
 MAX_PROMPT_WARNING_LENGTH = 240
 
+# OpenCode Go (OpenAI-compatible Chat Completions subscription gateway). The API key is
+# read only from the OPENCODE_API_KEY environment variable by the runtime backend.
+OPENCODE_GO_BASE_URL = "https://opencode.ai/inference/go"
+OPENCODE_GO_DEFAULT_MODEL = "deepseek-v4.1-flash"
+
 
 class LLMUnavailableError(RuntimeError):
     """The configured LLM backend or model is not available (clear message + hint)."""

@@ -1035,8 +1035,22 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   `ollama pull <model>`). No real model call in CI; slow tests skip when unavailable.
 * `runtime/llm.py::create_llm_backend(settings)`: `fake` → `FakeLLMBackend`, `ollama` →
   `OllamaBackend` (`Settings.llm_model`, `llm_base_url`, `llm_n_ctx`,
-  `llm_max_tokens`, `llm_temperature`, `llm_timeout_seconds`). `llama_cpp`/`transformers`
-  are not included (`TODO(Post-prototype)`); the Protocol is extensible.
+  `llm_max_tokens`, `llm_temperature`, `llm_timeout_seconds`), `opencode_go` →
+  `OpenAICompatBackend`. `llama_cpp`/`transformers` are not included
+  (`TODO(Post-prototype)`); the Protocol is extensible.
+* `OpenAICompatBackend` (`runtime/llm_openai_compat.py`, `backend_name="opencode_go"`):
+  OpenAI-compatible Chat Completions for the OpenCode Go subscription, stdlib
+  `urllib.request` only. The key is read from `OPENCODE_API_KEY` at request time and sent
+  only in `Authorization: Bearer ...`; it is never stored, logged or written to JSON/docs.
+  Base URL `Settings.llm_opencode_base_url` (default `https://opencode.ai/inference/go`);
+  `check_available()` does `GET {base}/v1/models` and checks the configured model id,
+  `generate()` does `POST {base}/openai/v1/chat/completions` with messages split from
+  `build_llm_prompt` into `system` (instructions/context/warnings) and `user` (query),
+  `temperature`, `max_tokens`, `stream: false`, stable `x-opencode-session` header and
+  explicit `User-Agent`. Errors map to `LLMUnavailableError` (missing key, 401/403, 429,
+  404/model not found, timeout/connection, invalid JSON, empty response) without leaking
+  the key. Default `llm_backend="fake"` and the Ollama `llm_base_url` default are
+  unchanged.
 * `TurnExecutor(..., llm_backend=None)`: default `FakeLLMBackend`; real backends (by
   `backend_name != "fake"`) are checked with `check_available()` at construction (fail-fast,
   repository closed on error) and `generate` errors propagate as `LLMUnavailableError`
@@ -1796,7 +1810,10 @@ generation settings: `llm_backend: Literal["fake", "ollama"] = "fake"`,
 `llm_model="qwen2.5:1.5b-instruct"` (non-blank), `llm_base_url="http://localhost:11434"`
 (http/https URL), `llm_n_ctx=4096` (≥ 1), `llm_max_tokens=512` (≥ 1),
 `llm_temperature=0.0` (∈ [0, 2]), `llm_timeout_seconds=60.0` (> 0); existing defaults
-are unchanged; env overrides use the `CAPSULE_MEMORY_*` prefix. Issue #28 adds
+are unchanged; env overrides use the `CAPSULE_MEMORY_*` prefix. OpenCode Go adds
+`llm_backend="opencode_go"`, `llm_opencode_base_url="https://opencode.ai/inference/go"`
+(http/https URL; separate from Ollama's `llm_base_url` default), and reads the key from
+`OPENCODE_API_KEY` only. Issue #28 adds
 `outcome_aware_routing: bool = False` (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`); the
 default keeps historical routing. Issue #29 adds
 `include_provenance_in_context: bool = False` (env

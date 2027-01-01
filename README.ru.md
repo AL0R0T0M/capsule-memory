@@ -9,7 +9,7 @@ v1.1.0 (прототип закрыт в v1.0.0).
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.82%](https://img.shields.io/badge/coverage-96.82%25-brightgreen.svg)](#статус-прототип-закрыт)
+[![Coverage: 96.89%](https://img.shields.io/badge/coverage-96.89%25-brightgreen.svg)](#статус-прототип-закрыт)
 
 > Референсный прототип капсульной памяти для LLM: бинарные капсулы на диске, графовый
 > индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
@@ -223,9 +223,10 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 ```
 
 В PowerShell используйте `$env:CAPSULE_MEMORY_LLM_BACKEND = "ollama"` и т.д. или
-`Settings(llm_backend="ollama", llm_model=...)`. Настройки: `llm_backend` (`fake` | `ollama`),
-`llm_model` (`qwen2.5:1.5b-instruct` по умолчанию), `llm_base_url`
-(`http://localhost:11434`), `llm_n_ctx` (4096), `llm_max_tokens` (512), `llm_temperature`
+`Settings(llm_backend="ollama", llm_model=...)`. Настройки: `llm_backend` (`fake` | `ollama` |
+`opencode_go`), `llm_model` (`qwen2.5:1.5b-instruct` по умолчанию), `llm_base_url`
+(`http://localhost:11434`), `llm_opencode_base_url` (`https://opencode.ai/inference/go`),
+`llm_n_ctx` (4096), `llm_max_tokens` (512), `llm_temperature`
 (0.0, диапазон 0–2), `llm_timeout_seconds` (60). Для 8 ГБ VRAM: модели 1.5B–3B комфортны,
 7B Q4 впритык (держите `llm_n_ctx=4096`). `TurnExecutor` передаёт бэкенду человекочитаемую
 историю и ответы найденных капсул; токены в капсулах/чанках остаются **hash**-токенами
@@ -238,6 +239,26 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 (`LLMBackend` расширяемый). Медленные тесты: `uv run pytest -m slow` — Ollama-тесты
 пропускаются с понятной причиной, если сервер/модель недоступны; базовый CI их не запускает
 и не требует установки Ollama.
+
+### OpenCode Go (опциональный OpenAI-совместимый backend)
+
+`llm_backend="opencode_go"` использует шлюз подписки OpenCode Go через тот же
+stdlib-`urllib` `LLMBackend` (`OpenAICompatBackend`). API-ключ хранится только в
+окружении — он читается из `OPENCODE_API_KEY` во время запроса и никогда не пишется в
+репозиторий, логи или JSON/docs:
+
+```bash
+export OPENCODE_API_KEY="..."  # держите в секрете; не коммитьте
+export CAPSULE_MEMORY_LLM_BACKEND=opencode_go
+export CAPSULE_MEMORY_LLM_MODEL=deepseek-v4.1-flash
+uv run python -m capsule_memory.cli llm generate "Объясни capsule memory одним предложением."
+```
+
+`llm_opencode_base_url` по умолчанию `https://opencode.ai/inference/go` и отделён от
+`llm_base_url` для Ollama; доступность проверяется через `GET /v1/models`, генерация идёт
+через `POST /openai/v1/chat/completions` со стабильным заголовком `x-opencode-session`.
+Дефолт `llm_backend="fake"` сохранён; отсутствие ключа/401/429/timeout/ошибка модели
+поднимают `LLMUnavailableError` с подсказками.
 
 ## Что интересного (vs RAG / KV-swap / tiered cache)
 
@@ -305,11 +326,11 @@ Capsule Memory — **закрытый референсный прототип** 
 * **Пост-прототип 0.11.0** — opt-in генерация ответов реальной локальной LLM через
   Ollama (`LLMBackend`, `llm_backend="ollama"`, CLI `llm status`/`generate`; дефолт —
   детерминированный `FakeLLMBackend`; issue #5).
-* **1211 тестов passed, 1 skipped, 11 slow-тестов deselected** в базовом CI (опциональные
+* **1233 тестов passed, 1 skipped, 11 slow-тестов deselected** в базовом CI (опциональные
   extras и модели Ollama не требуются; медленные real-model тесты запускаются через
   `uv run pytest -m slow`; Ollama-тесты пропускаются, если сервер/модель недоступны).
-* **Покрытие 96.82%** (branch coverage; порог — 80%).
-* **62 исходных файла под `mypy --strict`**, плюс `ruff check src tests scripts benchmarks benchmarks2`.
+* **Покрытие 96.89%** (branch coverage; порог — 80%).
+* **63 исходных файла под `mypy --strict`**, плюс `ruff check src tests scripts benchmarks benchmarks2`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
 * **Версия 1.1.0**; история семантического версионирования — в
@@ -460,8 +481,8 @@ prefill/внимание и обучение LoRA — явные `TODO(Post-prot
 исключаются из ANN до `embedding rebuild`, который заполняет имя новой модели. Строки после
 миграции с <= 0.7.0 имеют `embedding_model = NULL` и тоже требуют rebuild.
 
-**Где точные цифры?** Текущий main (v1.1.0): 1211 passed, 1 skipped, 11 slow-тестов
-deselected, покрытие 96.82% (branch coverage), `mypy --strict` на 62 исходных файлах.
+**Где точные цифры?** Текущий main (v1.1.0): 1233 passed, 1 skipped, 11 slow-тестов
+deselected, покрытие 96.89% (branch coverage), `mypy --strict` на 63 исходных файлах.
 Релиз v1.0.0 проверялся на 1142 passed / 96.77%. Исторические метрики
 Фазы 5 (895 tests / 96.78%) и Фазы 6 (955 tests / 96.66%)
 сохранены; итоги ранних фаз описаны качественно в [docs/PHASES.ru.md](docs/PHASES.ru.md).

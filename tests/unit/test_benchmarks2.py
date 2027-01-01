@@ -564,9 +564,85 @@ def test_multi_session_mock_and_all_suite_cli_system(tmp_path: Path) -> None:
     assert defaults.temperature == 0.3
     assert defaults.bootstrap_resamples == 10_000
     assert defaults.bootstrap_seed == 0
+    assert defaults.llm_backend == "ollama"
+    assert defaults.llm_opencode_base_url == "https://opencode.ai/inference/go"
+    assert defaults.llm_multi_limit is None
+    assert defaults.llm_multi_repeats is None
     assert parser.parse_args(["--llm-scenarios", "outcome_reuse"]).llm_scenarios == (
         "outcome_reuse"
     )
+    reduced = parser.parse_args(
+        [
+            "--llm-backend",
+            "opencode_go",
+            "--llm-multi-limit",
+            "30",
+            "--llm-multi-repeats",
+            "2",
+        ]
+    )
+    assert reduced.llm_backend == "opencode_go"
+    assert reduced.llm_multi_limit == 30
+    assert reduced.llm_multi_repeats == 2
+
+
+def test_reduced_multi_session_options_are_recorded(tmp_path: Path) -> None:
+    llm_file = _write_llm_tasks(tmp_path / "llm.yaml")
+    report = run_benchmark2(
+        suite="llm",
+        llm_tasks_file=llm_file,
+        llm_scenarios=["multi_session"],
+        base_url="http://localhost:11434",
+        llm_backend="ollama",
+        llm_opencode_base_url="https://opencode.ai/inference/go",
+        backend=_MockBackend(),
+        embed_backend="hash",
+        embedder=HashEmbedder(dim=16),
+        workdir=tmp_path / "work",
+        repeats=1,
+        multi_limit=1,
+        multi_repeats=2,
+        bootstrap_resamples=100,
+    )
+    metadata = report["llm"]["metadata"]
+    assert metadata["repeats"] == 1
+    assert metadata["multi_repeats"] == 2
+    assert metadata["multi_task_limit"] == 1
+    assert metadata["scenario_repeats"] == {"multi_session": 2}
+    assert metadata["reduced_multi_session"] is True
+    assert metadata["llm_backend"] == "ollama"
+    assert metadata["backend_name"] == "mock"
+    assert report["metadata"]["llm_multi_limit"] == 1
+    assert report["metadata"]["llm_multi_repeats"] == 2
+    scenario = report["llm"]["scenarios"]["multi_session"]
+    assert scenario["task_count"] == 1
+    for config in ("B", "C_full"):
+        summary = scenario["configs"][config]["summary"]
+        assert summary["tasks_total"] == 1
+        assert summary["repeats"] == 2
+        assert summary["task_trials"] == 2
+        assert len(scenario["configs"][config]["trials"]) == 2
+    assert scenario["comparisons"]["C_full_vs_B"]["bootstrap"]["resamples"] == 100
+
+
+def test_missing_opencode_key_fails_clear_when_backend_selected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from capsule_memory.core.llm import LLMUnavailableError
+
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    llm_file = _write_llm_tasks(tmp_path / "llm.yaml")
+    with pytest.raises(LLMUnavailableError, match="OPENCODE_API_KEY"):
+        run_benchmark2(
+            suite="llm",
+            llm_tasks_file=llm_file,
+            llm_scenarios=["multi_session"],
+            llm_backend="opencode_go",
+            model="deepseek-v4.1-flash",
+            embed_backend="hash",
+            embedder=HashEmbedder(dim=16),
+            workdir=tmp_path / "work",
+        )
 
 
 def test_benchmark2_rejects_invalid_options(tmp_path: Path) -> None:
@@ -586,3 +662,9 @@ def test_benchmark2_rejects_invalid_options(tmp_path: Path) -> None:
         run_benchmark2(suite="system", temperature=2.5, workdir=tmp_path)
     with pytest.raises(ValueError, match="bootstrap_resamples"):
         run_benchmark2(suite="system", bootstrap_resamples=0, workdir=tmp_path)
+    with pytest.raises(ValueError, match="llm_backend"):
+        run_benchmark2(suite="system", llm_backend="bad", workdir=tmp_path)
+    with pytest.raises(ValueError, match="multi_limit"):
+        run_benchmark2(suite="system", multi_limit=0, workdir=tmp_path)
+    with pytest.raises(ValueError, match="multi_repeats"):
+        run_benchmark2(suite="system", multi_repeats=0, workdir=tmp_path)
