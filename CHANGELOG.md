@@ -20,6 +20,15 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   CLI/Settings selection, and matching KV prefetch size accounting. Existing
   float32/float16 bytes and defaults, raw content hashes, and format version 1
   are unchanged for those dtypes; no extra dependencies.
+- Benchmark 2 (`benchmarks2/`, issue #25): 20 deterministic system checks for provenance/
+  dangling/cascade, GC/lifecycle, NSI merge/rename/split/fallback and outcome tracking/
+  prefetch filtering, plus 8 multi-session LLM tasks comparing B (persistent global RAG
+  index) and C (Capsule Memory across sessions). Mock tests in normal CI and a slow
+  Ollama/fastembed smoke; `benchmarks2/results/` ignored.
+- `docs/BENCHMARK2.md` / `.ru.md` and `docs/BENCHMARK2_RESULTS_1.5B.json`: 20/20 system
+  checks pass; multi-session LLM is 8/8 for both B and C (no C-over-B gain measured);
+  outcome-aware routing and provenance/NSI status in LLM context are documented gaps
+  tracked in #28/#29.
 - `benchmarks/` A/B/C harness (issue #22): 20 automated self-contained tasks (7 coding, 7 QA,
   6 multi-step) plus 2 optional human tasks; `benchmarks/run.py` CLI with
   `--config A|B|C`, `--tasks-file`, `--model`, `--out`, `--seed`; A=last-220-word
@@ -40,6 +49,9 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 - Docs: clarify Benchmark 1 scope ("What this benchmark does not measure") and link
   follow-up #25 (Benchmark 2: differentiating features); CONTRIBUTING/ARCHITECTURE
   updated.
+- Benchmark 1 docs now link the implemented Benchmark 2; `TODO(Post-prototype)` replaces
+  the Benchmark 2 row with the two gaps found by it (#28, #29); CONTRIBUTING drops #25;
+  CI lint includes `benchmarks2`.
 
 ## [1.0.0] - 2026-12-31
 

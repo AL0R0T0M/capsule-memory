@@ -31,7 +31,7 @@ make all                                    # lint + typecheck + tests (если
 Те же команды на любой платформе:
 
 ```bash
-uv run ruff check src tests scripts benchmarks
+uv run ruff check src tests scripts benchmarks benchmarks2
 uv run mypy --strict src
 uv run pytest -q --cov=capsule_memory --cov-fail-under=80
 uv run python -m capsule_memory.cli.demo
@@ -63,7 +63,6 @@ uv run pytest -m slow
 |---|---|---|---|---|
 | [#20](https://github.com/AL0R0T0M/capsule-memory/issues/20) — опциональный `llama_cpp` LLM-бэкенд | `enhancement`, `help wanted` | `core/llm.py`, `runtime/llm*.py`, `config.py`, опциональный extra | Medium–Hard | opt-in бэкенд за опциональным extra; интеграция с `LLMBackend`/`TurnExecutor`; fake-дефолт не меняется; mock + slow-тесты |
 | [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — выделить standalone core-библиотеку | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | core-пакет с минимальными зависимостями и документированным API, обратно совместимые импорты `capsule_memory`, тесты границ импорта |
-| [#25](https://github.com/AL0R0T0M/capsule-memory/issues/25) — Benchmark 2: различающие возможности | `research`, `benchmark`, `help wanted` | `benchmarks/`, `docs/BENCHMARK2*.md` (или раздел в `docs/BENCHMARK*.md`) | Medium–Hard | проверяемые сценарии provenance/GC/NSI/outcome reuse/multi-session, mock-тесты в CI, честные docs/результаты и ограничения |
 
 Research/hard-пункты (#13–#18) перечислены в таблице `TODO(Post-prototype)` и не являются
 good first issues.
@@ -91,7 +90,7 @@ good first issues.
 * **Типы:** `mypy --strict src` должен проходить для новых/изменённых файлов. Не добавляйте
   `# type: ignore` без короткой причины в комментарии.
 * **Тесты:** pytest, стремитесь к высокому branch coverage (порог 80%; базовая линия
-  96.78%). Предпочитайте детерминированные часы и временные каталоги. Hypothesis
+  96.80%). Предпочитайте детерминированные часы и временные каталоги. Hypothesis
   используется для инвариантов кэша — сохраняйте воспроизводимость (явный seed или
   `derandomize`).
 * **Логирование:** `capsule_memory.logging.get_logger` с event-именами и keyword-полями
@@ -120,7 +119,7 @@ test(cache): add watermark eviction regression test
 - [ ] Изменение относится к одному issue и не затрагивает несвязанные модули.
 - [ ] Тесты добавлены/обновлены; `uv run pytest -q --cov=capsule_memory --cov-fail-under=80`
       проходит.
-- [ ] `uv run ruff check src tests scripts benchmarks` проходит.
+- [ ] `uv run ruff check src tests scripts benchmarks benchmarks2` проходит.
 - [ ] `uv run mypy --strict src` проходит.
 - [ ] Демо по-прежнему завершается с кодом 0 (`uv run python -m capsule_memory.cli.demo`).
 - [ ] Пользовательская документация обновлена на EN и RU (со свитчерами), если поведение

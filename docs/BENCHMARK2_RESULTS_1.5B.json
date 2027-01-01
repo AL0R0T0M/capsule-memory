@@ -1,0 +1,942 @@
+{
+  "benchmark": "Capsule Memory Benchmark 2 — differentiating features (issue #25)",
+  "release_base": "v1.0.0 + PR #27 (bfloat16) benchmark-only additions",
+  "raw_reports": {
+    "system": {
+      "metadata": {
+        "benchmark": "Capsule Memory Benchmark 2 — differentiating features",
+        "issue": "#25",
+        "seed": 0,
+        "model": "qwen2.5:1.5b-instruct",
+        "temperature": 0.0,
+        "suite": "system",
+        "system_tasks_file": "benchmarks2/tasks/system.yaml",
+        "llm_tasks_file": "benchmarks2/tasks/llm_multi_session.yaml",
+        "timestamp_utc": "2027-01-01T00:14:25.701707+00:00",
+        "token_consumption_method": "word count of the full prompt returned by build_llm_prompt (prompt only; not a model tokenizer)",
+        "latency_method": "time.perf_counter around LLMBackend.generate",
+        "system_embed_backend": "hash (no model; deterministic system checks)",
+        "llm_embed_backend": null
+      },
+      "system": {
+        "summary": {
+          "tasks_total": 20,
+          "tasks_passed": 20,
+          "pass_rate": 1.0,
+          "tasks_failed": 0,
+          "by_category": {
+            "gc": {
+              "passed": 2,
+              "total": 2,
+              "pass_rate": 1.0
+            },
+            "nsi": {
+              "passed": 10,
+              "total": 10,
+              "pass_rate": 1.0
+            },
+            "outcome": {
+              "passed": 3,
+              "total": 3,
+              "pass_rate": 1.0
+            },
+            "provenance": {
+              "passed": 5,
+              "total": 5,
+              "pass_rate": 1.0
+            }
+          }
+        },
+        "tasks": [
+          {
+            "id": "prov_01_archive_marks_dangling",
+            "category": "provenance",
+            "scenario": "prov_archive_dangling",
+            "description": "Archiving provenance source A leaves B active with a dangling edge.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "a_status": "archived",
+              "b_status": "active",
+              "dangling_children": [
+                "B"
+              ],
+              "b_dangling_edges": 1
+            },
+            "actual": {
+              "a_status": "archived",
+              "b_status": "active",
+              "dangling_children": [
+                "B"
+              ],
+              "b_dangling_edges": 1,
+              "b_id": "01a2ce99-0a0c-7d44-bf9b-7c714dca0cdd"
+            }
+          },
+          {
+            "id": "prov_02_delete_dangling_blocked",
+            "category": "provenance",
+            "scenario": "prov_delete_dangling_blocked",
+            "description": "Default dangling delete is blocked while a live provenance dependent exists.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "blocked": true,
+              "a_exists": true,
+              "b_status": "active",
+              "dangling_children": []
+            },
+            "actual": {
+              "blocked": true,
+              "a_exists": true,
+              "b_status": "active",
+              "dangling_children": []
+            }
+          },
+          {
+            "id": "prov_03_delete_archive_cascades",
+            "category": "provenance",
+            "scenario": "prov_delete_archive_cascade",
+            "description": "cascade=\"archive\" archives direct live dependents and deletes A.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "archived_dependents": [
+                "B"
+              ],
+              "a_exists": false,
+              "b_status": "archived",
+              "dangling_children": [
+                "B"
+              ]
+            },
+            "actual": {
+              "archived_dependents": [
+                "B"
+              ],
+              "a_exists": false,
+              "b_status": "archived",
+              "dangling_children": [
+                "B"
+              ]
+            }
+          },
+          {
+            "id": "prov_04_delete_strict_blocked",
+            "category": "provenance",
+            "scenario": "prov_delete_strict_blocked",
+            "description": "cascade=\"strict\" blocks deletion when reachable live dependents exist.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "blocked": true,
+              "a_exists": true,
+              "b_status": "active",
+              "dangling_children": []
+            },
+            "actual": {
+              "blocked": true,
+              "a_exists": true,
+              "b_status": "active",
+              "dangling_children": []
+            }
+          },
+          {
+            "id": "prov_05_delete_archive_transitive_chain",
+            "category": "provenance",
+            "scenario": "prov_delete_archive_transitive_chain",
+            "description": "cascade=\"archive_transitive\" archives the whole live chain B -> A, C -> B.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "archived_dependents": [
+                "B",
+                "C"
+              ],
+              "a_exists": false,
+              "b_status": "archived",
+              "c_status": "archived",
+              "dangling_children": [
+                "B",
+                "C"
+              ]
+            },
+            "actual": {
+              "archived_dependents": [
+                "B",
+                "C"
+              ],
+              "a_exists": false,
+              "b_status": "archived",
+              "c_status": "archived",
+              "dangling_children": [
+                "B",
+                "C"
+              ]
+            }
+          },
+          {
+            "id": "gc_01_ttl_and_restore",
+            "category": "gc",
+            "scenario": "gc_ttl_restore",
+            "description": "TTL marks old capsules stale, keeps fresh ones active and restore revives an archived capsule.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "old_stale": 20,
+              "fresh_active": 20,
+              "restored_status": "active",
+              "capsule_files_preserved": true
+            },
+            "actual": {
+              "old_stale": 20,
+              "fresh_active": 20,
+              "restored_status": "active",
+              "capsule_files_preserved": true,
+              "memory_bytes": 4604403,
+              "fresh_count": 20
+            }
+          },
+          {
+            "id": "gc_02_archive_delete_recall",
+            "category": "gc",
+            "scenario": "gc_archive_delete_recall",
+            "description": "Archive/delete removes files, archived capsules are excluded and fresh/stale memory stays recallable.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "stale_old": 20,
+              "fresh_active": 1,
+              "fresh_recall": true,
+              "archived_excluded": true,
+              "stale_recallable": true,
+              "deleted_count": 10,
+              "memory_decreased": true
+            },
+            "actual": {
+              "stale_old": 20,
+              "fresh_active": 1,
+              "fresh_recall": true,
+              "archived_excluded": true,
+              "stale_recallable": true,
+              "deleted_count": 10,
+              "memory_decreased": true,
+              "memory_before_delete": 265287,
+              "memory_after_delete": 255754
+            }
+          },
+          {
+            "id": "nsi_01_rename_resolves_new_name",
+            "category": "nsi",
+            "scenario": "nsi_rename",
+            "description": "Renaming a group updates the resolved canonical name for an old capsule.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "entry_id": "code",
+              "canonical_name": "programming",
+              "status": "active",
+              "is_active": true,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 0
+            },
+            "actual": {
+              "entry_id": "code",
+              "canonical_name": "programming",
+              "status": "active",
+              "is_active": true,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 0,
+              "split_into_ids": [],
+              "origin_entry_id": "code",
+              "nsi_version": 1
+            }
+          },
+          {
+            "id": "nsi_02_merge_direct",
+            "category": "nsi",
+            "scenario": "nsi_merge_direct",
+            "description": "A capsule in a merged group resolves to the active target.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "entry_id": "general",
+              "canonical_name": "general",
+              "status": "active",
+              "is_active": true,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 1
+            },
+            "actual": {
+              "entry_id": "general",
+              "canonical_name": "general",
+              "status": "active",
+              "is_active": true,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 1,
+              "split_into_ids": [],
+              "origin_entry_id": "code",
+              "nsi_version": 1
+            }
+          },
+          {
+            "id": "nsi_03_merge_chain",
+            "category": "nsi",
+            "scenario": "nsi_merge_chain",
+            "description": "A two-hop merge chain resolves through the current NSI version.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "entry_id": "code",
+              "canonical_name": "code",
+              "status": "active",
+              "is_active": true,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 2
+            },
+            "actual": {
+              "entry_id": "code",
+              "canonical_name": "code",
+              "status": "active",
+              "is_active": true,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 2,
+              "split_into_ids": [],
+              "origin_entry_id": "math",
+              "nsi_version": 1
+            }
+          },
+          {
+            "id": "nsi_04_split_terminal",
+            "category": "nsi",
+            "scenario": "nsi_split",
+            "description": "A split group is a terminal non-active resolution with its target ids.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "entry_id": "general",
+              "canonical_name": "general",
+              "status": "split",
+              "is_active": false,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 1,
+              "split_into_ids": [
+                "code",
+                "math"
+              ]
+            },
+            "actual": {
+              "entry_id": "general",
+              "canonical_name": "general",
+              "status": "split",
+              "is_active": false,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 1,
+              "split_into_ids": [
+                "code",
+                "math"
+              ],
+              "origin_entry_id": "general",
+              "nsi_version": 1
+            }
+          },
+          {
+            "id": "nsi_05_merge_into_split",
+            "category": "nsi",
+            "scenario": "nsi_merge_into_split",
+            "description": "A merged group whose target was split resolves to the split terminal.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "entry_id": "general",
+              "canonical_name": "general",
+              "status": "split",
+              "is_active": false,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 2,
+              "split_into_ids": [
+                "math",
+                "misc"
+              ]
+            },
+            "actual": {
+              "entry_id": "general",
+              "canonical_name": "general",
+              "status": "split",
+              "is_active": false,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 2,
+              "split_into_ids": [
+                "math",
+                "misc"
+              ],
+              "origin_entry_id": "code",
+              "nsi_version": 1
+            }
+          },
+          {
+            "id": "nsi_06_deprecate_terminal",
+            "category": "nsi",
+            "scenario": "nsi_deprecate",
+            "description": "A deprecated group is a terminal non-active resolution.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "entry_id": "math",
+              "canonical_name": "math",
+              "status": "deprecated",
+              "is_active": false,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 1
+            },
+            "actual": {
+              "entry_id": "math",
+              "canonical_name": "math",
+              "status": "deprecated",
+              "is_active": false,
+              "fallback_used": false,
+              "dangling": false,
+              "chain_len": 1,
+              "split_into_ids": [],
+              "origin_entry_id": "math",
+              "nsi_version": 1
+            }
+          },
+          {
+            "id": "nsi_07_missing_entry_fallback",
+            "category": "nsi",
+            "scenario": "nsi_missing_entry_fallback",
+            "description": "A group id absent at the capsule's NSI version falls back to misc with dangling=true.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "entry_id": "misc",
+              "canonical_name": "misc",
+              "status": "active",
+              "is_active": false,
+              "fallback_used": true,
+              "dangling": true,
+              "chain_len": 0
+            },
+            "actual": {
+              "entry_id": "misc",
+              "canonical_name": "misc",
+              "status": "active",
+              "is_active": false,
+              "fallback_used": true,
+              "dangling": true,
+              "chain_len": 0,
+              "split_into_ids": [],
+              "origin_entry_id": "legacy-unknown",
+              "nsi_version": 1
+            }
+          },
+          {
+            "id": "nsi_08_unknown_version_fallback",
+            "category": "nsi",
+            "scenario": "nsi_unknown_version_fallback",
+            "description": "An unknown capsule NSI version falls back to misc with dangling=true.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "entry_id": "misc",
+              "canonical_name": "misc",
+              "status": "active",
+              "is_active": false,
+              "fallback_used": true,
+              "dangling": true,
+              "chain_len": 0
+            },
+            "actual": {
+              "entry_id": "misc",
+              "canonical_name": "misc",
+              "status": "active",
+              "is_active": false,
+              "fallback_used": true,
+              "dangling": true,
+              "chain_len": 0,
+              "split_into_ids": [],
+              "origin_entry_id": "code",
+              "nsi_version": null
+            }
+          },
+          {
+            "id": "nsi_09_assignment_follows_merge",
+            "category": "nsi",
+            "scenario": "nsi_assignment_follows_merge",
+            "description": "resolve_nsi_entry follows a merged group to its active target.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "resolved_entry_id": "general",
+              "canonical_name": "general",
+              "status": "active"
+            },
+            "actual": {
+              "resolved_entry_id": "general",
+              "canonical_name": "general",
+              "status": "active"
+            }
+          },
+          {
+            "id": "nsi_10_assignment_rejects_split",
+            "category": "nsi",
+            "scenario": "nsi_assignment_rejects_split",
+            "description": "resolve_nsi_entry rejects a split group as an assignment target.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "rejected": true,
+              "error_type": "NsiResolutionError"
+            },
+            "actual": {
+              "rejected": true,
+              "error_type": "NsiResolutionError"
+            }
+          },
+          {
+            "id": "outcome_01_tracker_transitions",
+            "category": "outcome",
+            "scenario": "outcome_tracker_transitions",
+            "description": "OutcomeTracker deterministically finalizes confirmed, failed, inferred and unknown windows.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "confirmed_outcome": "confirmed",
+              "failed_outcome": "failed",
+              "inferred_outcome": "inferred",
+              "unknown_outcome": "unknown"
+            },
+            "actual": {
+              "confirmed_outcome": "confirmed",
+              "failed_outcome": "failed",
+              "inferred_outcome": "inferred",
+              "unknown_outcome": "unknown"
+            }
+          },
+          {
+            "id": "outcome_02_prefetch_skips_failed",
+            "category": "outcome",
+            "scenario": "outcome_prefetch_filter",
+            "description": "prefetch_skip_outcomes=(\"failed\",) excludes failed neighbours while caching good ones.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "prefetch_cached_good": 2,
+              "prefetch_cached_failed": 0,
+              "prefetch_scheduled": 2
+            },
+            "actual": {
+              "prefetch_cached_good": 2,
+              "prefetch_cached_failed": 0,
+              "prefetch_scheduled": 2
+            }
+          },
+          {
+            "id": "outcome_03_routing_gap",
+            "category": "outcome",
+            "scenario": "outcome_routing_gap",
+            "description": "GAP: routing currently ignores outcome, so a failed capsule can still be selected.",
+            "success": true,
+            "detail": "ok",
+            "expected": {
+              "routed_count": 1,
+              "failed_routed": true,
+              "outcome_aware_routing": false
+            },
+            "actual": {
+              "routed_count": 1,
+              "failed_routed": true,
+              "outcome_aware_routing": false
+            }
+          }
+        ]
+      }
+    },
+    "llm_multi_session": {
+      "metadata": {
+        "benchmark": "Capsule Memory Benchmark 2 — differentiating features",
+        "issue": "#25",
+        "seed": 0,
+        "model": "qwen2.5:1.5b-instruct",
+        "temperature": 0.0,
+        "suite": "llm",
+        "system_tasks_file": "benchmarks2/tasks/system.yaml",
+        "llm_tasks_file": "benchmarks2/tasks/llm_multi_session.yaml",
+        "timestamp_utc": "2027-01-01T00:15:20.357057+00:00",
+        "token_consumption_method": "word count of the full prompt returned by build_llm_prompt (prompt only; not a model tokenizer)",
+        "latency_method": "time.perf_counter around LLMBackend.generate",
+        "system_embed_backend": "hash (no model; deterministic system checks)",
+        "llm_embed_backend": "fastembed"
+      },
+      "llm": {
+        "configs": {
+          "B": {
+            "summary": {
+              "tasks_total": 8,
+              "tasks_passed": 8,
+              "task_success": 1.0,
+              "token_consumption": 65.375,
+              "token_consumption_total": 523,
+              "latency_seconds_mean": 2.1751124000001028,
+              "latency_seconds_median": 2.1776827999992747,
+              "memory_growth_bytes": 113816,
+              "cost_per_successful_task": 65.375,
+              "cost_unit": "prompt_words_per_successful_task (conditional unit, not money)",
+              "by_category": {
+                "multi_session": {
+                  "passed": 8,
+                  "total": 8,
+                  "task_success": 1.0
+                }
+              },
+              "recall_at_k": "not measured",
+              "context_precision": "not measured"
+            },
+            "metadata": {
+              "config": "B",
+              "strategy": "persistent global fastembed chunk RAG index",
+              "chunk_chars": 400,
+              "overlap": 80,
+              "top_k": 3,
+              "chunk_count": 10,
+              "warmup_seconds": 2.105089300000145,
+              "embed_backend": "fastembed"
+            },
+            "tasks": [
+              {
+                "id": "multi_01_codename",
+                "category": "multi_session",
+                "success": true,
+                "detail": "expected 'northstar', got 'northstar'",
+                "latency_seconds": 2.1306524999999965,
+                "token_consumption": 64,
+                "answer": "Northstar",
+                "selected_context": [
+                  "Session 1 note: the project codename is Northstar. The launch city is Lisbon.",
+                  "Session 2 note: the approved pilot budget is 42,000 dollars.",
+                  "Session 4 note: the support email is help@example.org."
+                ],
+                "selected_chunk_ids": [
+                  "session-1:note0:chunk0",
+                  "session-2:note1:chunk0",
+                  "session-4:note1:chunk0"
+                ],
+                "memory_growth_bytes": 113816
+              },
+              {
+                "id": "multi_02_launch_city",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'lisbon'",
+                "latency_seconds": 2.1776827999992747,
+                "token_consumption": 62,
+                "answer": "The launch city recorded in session 1 was Lisbon.",
+                "selected_context": [
+                  "Session 1 note: the project codename is Northstar. The launch city is Lisbon.",
+                  "Session 5 note: the rollout will start with the Berlin office.",
+                  "Session 3 note: the backup strategy uses nightly snapshots."
+                ],
+                "selected_chunk_ids": [
+                  "session-1:note0:chunk0",
+                  "session-5:note1:chunk0",
+                  "session-3:note1:chunk0"
+                ],
+                "memory_growth_bytes": 113816
+              },
+              {
+                "id": "multi_03_pilot_contact",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'elena markov'",
+                "latency_seconds": 2.2462603000003583,
+                "token_consumption": 69,
+                "answer": "The primary contact for the pilot, according to session 2, is Dr. Elena Markov.",
+                "selected_context": [
+                  "Session 2 note: the primary contact for the pilot is Dr. Elena Markov.",
+                  "Session 2 note: the approved pilot budget is 42,000 dollars.",
+                  "Session 1 note: the project codename is Northstar. The launch city is Lisbon."
+                ],
+                "selected_chunk_ids": [
+                  "session-2:note0:chunk0",
+                  "session-2:note1:chunk0",
+                  "session-1:note0:chunk0"
+                ],
+                "memory_growth_bytes": 113816
+              },
+              {
+                "id": "multi_04_pilot_budget",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched '42,000'",
+                "latency_seconds": 2.138074299999971,
+                "token_consumption": 69,
+                "answer": "42,000 dollars",
+                "selected_context": [
+                  "Session 2 note: the approved pilot budget is 42,000 dollars.",
+                  "Session 2 note: the primary contact for the pilot is Dr. Elena Markov.",
+                  "Session 1 note: the project codename is Northstar. The launch city is Lisbon."
+                ],
+                "selected_chunk_ids": [
+                  "session-2:note1:chunk0",
+                  "session-2:note0:chunk0",
+                  "session-1:note0:chunk0"
+                ],
+                "memory_growth_bytes": 113816
+              },
+              {
+                "id": "multi_05_review_meeting",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched '14 april'",
+                "latency_seconds": 2.251317100000051,
+                "token_consumption": 69,
+                "answer": "The final review meeting is on 14 April at 15:00 UTC, according to session 5.",
+                "selected_context": [
+                  "Session 5 note: the final review meeting is on 14 April at 15:00 UTC.",
+                  "Session 3 note: the preferred deployment window is the last week of March.",
+                  "Session 5 note: the rollout will start with the Berlin office."
+                ],
+                "selected_chunk_ids": [
+                  "session-5:note0:chunk0",
+                  "session-3:note0:chunk0",
+                  "session-5:note1:chunk0"
+                ],
+                "memory_growth_bytes": 113816
+              },
+              {
+                "id": "multi_06_rollout_office",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'berlin'",
+                "latency_seconds": 2.1819012000005387,
+                "token_consumption": 70,
+                "answer": "The rollout will start with the Berlin office, according to session 5.",
+                "selected_context": [
+                  "Session 5 note: the rollout will start with the Berlin office.",
+                  "Session 5 note: the final review meeting is on 14 April at 15:00 UTC.",
+                  "Session 3 note: the preferred deployment window is the last week of March."
+                ],
+                "selected_chunk_ids": [
+                  "session-5:note1:chunk0",
+                  "session-5:note0:chunk0",
+                  "session-3:note0:chunk0"
+                ],
+                "memory_growth_bytes": 113816
+              },
+              {
+                "id": "multi_07_support_email",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'help@example.org'",
+                "latency_seconds": 2.1015714000004664,
+                "token_consumption": 61,
+                "answer": "help@example.org",
+                "selected_context": [
+                  "Session 4 note: the support email is help@example.org.",
+                  "Session 3 note: the backup strategy uses nightly snapshots.",
+                  "Session 4 note: the customer approved the blue theme for the dashboard."
+                ],
+                "selected_chunk_ids": [
+                  "session-4:note1:chunk0",
+                  "session-3:note1:chunk0",
+                  "session-4:note0:chunk0"
+                ],
+                "memory_growth_bytes": 113816
+              },
+              {
+                "id": "multi_08_deployment_window",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'last week of march'",
+                "latency_seconds": 2.1734396000001652,
+                "token_consumption": 59,
+                "answer": "The preferred deployment window in session 3 was the last week of March.",
+                "selected_context": [
+                  "Session 3 note: the preferred deployment window is the last week of March.",
+                  "Session 3 note: the backup strategy uses nightly snapshots.",
+                  "Session 4 note: the support email is help@example.org."
+                ],
+                "selected_chunk_ids": [
+                  "session-3:note0:chunk0",
+                  "session-3:note1:chunk0",
+                  "session-4:note1:chunk0"
+                ],
+                "memory_growth_bytes": 113816
+              }
+            ]
+          },
+          "C": {
+            "summary": {
+              "tasks_total": 8,
+              "tasks_passed": 8,
+              "task_success": 1.0,
+              "token_consumption": 65.625,
+              "token_consumption_total": 525,
+              "latency_seconds_mean": 2.1590511749998313,
+              "latency_seconds_median": 2.152449600000182,
+              "memory_growth_bytes": 201280,
+              "cost_per_successful_task": 65.625,
+              "cost_unit": "prompt_words_per_successful_task (conditional unit, not money)",
+              "by_category": {
+                "multi_session": {
+                  "passed": 8,
+                  "total": 8,
+                  "task_success": 1.0
+                }
+              },
+              "recall_at_k": "not measured",
+              "context_precision": "not measured"
+            },
+            "metadata": {
+              "config": "C",
+              "strategy": "shared Capsule Memory repository across sessions (fastembed text retrieval)",
+              "session_count": 5,
+              "note_count": 10,
+              "router_top_k": 3,
+              "prefetch_enabled": false,
+              "kv_checkpoints_enabled": false,
+              "ann_backend": "brute",
+              "chunk_token_space": "hash",
+              "warmup_seconds": 2.0705018999997264,
+              "embed_backend": "fastembed"
+            },
+            "tasks": [
+              {
+                "id": "multi_01_codename",
+                "category": "multi_session",
+                "success": true,
+                "detail": "expected 'northstar', got 'northstar'",
+                "latency_seconds": 2.105763699999443,
+                "token_consumption": 64,
+                "answer": "Northstar",
+                "selected_context": [
+                  "Session 1 note: the project codename is Northstar. The launch city is Lisbon.",
+                  "Session 2 note: the approved pilot budget is 42,000 dollars.",
+                  "Session 4 note: the support email is help@example.org."
+                ],
+                "memory_growth_bytes": 201280
+              },
+              {
+                "id": "multi_02_launch_city",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'lisbon'",
+                "latency_seconds": 2.1490851999997176,
+                "token_consumption": 62,
+                "answer": "The launch city recorded in session 1 was Lisbon.",
+                "selected_context": [
+                  "Session 1 note: the project codename is Northstar. The launch city is Lisbon.",
+                  "Session 5 note: the rollout will start with the Berlin office.",
+                  "Session 3 note: the backup strategy uses nightly snapshots."
+                ],
+                "memory_growth_bytes": 201280
+              },
+              {
+                "id": "multi_03_pilot_contact",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'elena markov'",
+                "latency_seconds": 2.233830499999385,
+                "token_consumption": 69,
+                "answer": "The primary contact for the pilot, according to session 2, is Dr. Elena Markov.",
+                "selected_context": [
+                  "Session 2 note: the primary contact for the pilot is Dr. Elena Markov.",
+                  "Session 2 note: the approved pilot budget is 42,000 dollars.",
+                  "Session 3 note: the preferred deployment window is the last week of March."
+                ],
+                "memory_growth_bytes": 201280
+              },
+              {
+                "id": "multi_04_pilot_budget",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched '42,000'",
+                "latency_seconds": 2.11536199999955,
+                "token_consumption": 69,
+                "answer": "42,000 dollars",
+                "selected_context": [
+                  "Session 2 note: the approved pilot budget is 42,000 dollars.",
+                  "Session 2 note: the primary contact for the pilot is Dr. Elena Markov.",
+                  "Session 1 note: the project codename is Northstar. The launch city is Lisbon."
+                ],
+                "memory_growth_bytes": 201280
+              },
+              {
+                "id": "multi_05_review_meeting",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched '14 april'",
+                "latency_seconds": 2.2232111000002988,
+                "token_consumption": 71,
+                "answer": "The final review meeting is on 14 April at 15:00 UTC, according to session 5.",
+                "selected_context": [
+                  "Session 5 note: the final review meeting is on 14 April at 15:00 UTC.",
+                  "Session 3 note: the preferred deployment window is the last week of March.",
+                  "Session 1 note: the project codename is Northstar. The launch city is Lisbon."
+                ],
+                "memory_growth_bytes": 201280
+              },
+              {
+                "id": "multi_06_rollout_office",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'berlin'",
+                "latency_seconds": 2.152449600000182,
+                "token_consumption": 70,
+                "answer": "The rollout will start with the Berlin office, according to session 5.",
+                "selected_context": [
+                  "Session 5 note: the rollout will start with the Berlin office.",
+                  "Session 5 note: the final review meeting is on 14 April at 15:00 UTC.",
+                  "Session 3 note: the preferred deployment window is the last week of March."
+                ],
+                "memory_growth_bytes": 201280
+              },
+              {
+                "id": "multi_07_support_email",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'help@example.org'",
+                "latency_seconds": 2.1203991000002134,
+                "token_consumption": 61,
+                "answer": "help@example.org",
+                "selected_context": [
+                  "Session 4 note: the support email is help@example.org.",
+                  "Session 3 note: the backup strategy uses nightly snapshots.",
+                  "Session 4 note: the customer approved the blue theme for the dashboard."
+                ],
+                "memory_growth_bytes": 201280
+              },
+              {
+                "id": "multi_08_deployment_window",
+                "category": "multi_session",
+                "success": true,
+                "detail": "matched 'last week of march'",
+                "latency_seconds": 2.1723081999998612,
+                "token_consumption": 59,
+                "answer": "The preferred deployment window in session 3 was the last week of March.",
+                "selected_context": [
+                  "Session 3 note: the preferred deployment window is the last week of March.",
+                  "Session 3 note: the backup strategy uses nightly snapshots.",
+                  "Session 4 note: the support email is help@example.org."
+                ],
+                "memory_growth_bytes": 201280
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

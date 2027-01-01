@@ -1,0 +1,305 @@
+version: 1
+kind: system
+description: >-
+  Deterministic system checks for the differentiating Capsule Memory features.
+  Each task runs in a fresh data directory through public APIs with an injected
+  clock; no LLM or embedding model is used (hash embeddings only).
+tasks:
+  - id: prov_01_archive_marks_dangling
+    category: provenance
+    scenario: prov_archive_dangling
+    description: Archiving provenance source A leaves B active with a dangling edge.
+    setup_actions:
+      - create capsule A in the current NSI group
+      - create capsule B with a PROVENANCE edge to A
+      - gc.archive(A)
+    expected:
+      a_status: archived
+      b_status: active
+      dangling_children: [B]
+      b_dangling_edges: 1
+
+  - id: prov_02_delete_dangling_blocked
+    category: provenance
+    scenario: prov_delete_dangling_blocked
+    description: Default dangling delete is blocked while a live provenance dependent exists.
+    setup_actions:
+      - create A and B with PROVENANCE B -> A
+      - gc.delete_capsule(A, cascade="dangling")
+    expected:
+      blocked: true
+      a_exists: true
+      b_status: active
+      dangling_children: []
+
+  - id: prov_03_delete_archive_cascades
+    category: provenance
+    scenario: prov_delete_archive_cascade
+    description: cascade="archive" archives direct live dependents and deletes A.
+    setup_actions:
+      - create A and B with PROVENANCE B -> A
+      - gc.delete_capsule(A, cascade="archive")
+    expected:
+      archived_dependents: [B]
+      a_exists: false
+      b_status: archived
+      dangling_children: [B]
+
+  - id: prov_04_delete_strict_blocked
+    category: provenance
+    scenario: prov_delete_strict_blocked
+    description: cascade="strict" blocks deletion when reachable live dependents exist.
+    setup_actions:
+      - create A and B with PROVENANCE B -> A
+      - gc.delete_capsule(A, cascade="strict")
+    expected:
+      blocked: true
+      a_exists: true
+      b_status: active
+      dangling_children: []
+
+  - id: prov_05_delete_archive_transitive_chain
+    category: provenance
+    scenario: prov_delete_archive_transitive_chain
+    description: cascade="archive_transitive" archives the whole live chain B -> A, C -> B.
+    setup_actions:
+      - create chain C -> B -> A through PROVENANCE edges
+      - gc.delete_capsule(A, cascade="archive_transitive")
+    expected:
+      archived_dependents: [B, C]
+      a_exists: false
+      b_status: archived
+      c_status: archived
+      dangling_children: [B, C]
+
+  - id: gc_01_ttl_and_restore
+    category: gc
+    scenario: gc_ttl_restore
+    description: TTL marks old capsules stale, keeps fresh ones active and restore revives an archived capsule.
+    setup_actions:
+      - create 20 old capsules at T0 and 20 fresh capsules at T0 + 25 days
+      - advance clock to T0 + 31 days and run gc.run()
+      - archive one old capsule, then gc.restore() it
+    expected:
+      old_stale: 20
+      fresh_active: 20
+      restored_status: active
+      capsule_files_preserved: true
+
+  - id: gc_02_archive_delete_recall
+    category: gc
+    scenario: gc_archive_delete_recall
+    description: Archive/delete removes files, archived capsules are excluded and fresh/stale memory stays recallable.
+    setup_actions:
+      - create 20 old capsules and 1 fresh target capsule
+      - advance clock to T0 + 31 days and run gc.run()
+      - archive 10 old capsules, check recall, delete them and compare data_dir size
+    expected:
+      stale_old: 20
+      fresh_active: 1
+      fresh_recall: true
+      archived_excluded: true
+      stale_recallable: true
+      deleted_count: 10
+      memory_decreased: true
+
+  - id: nsi_01_rename_resolves_new_name
+    category: nsi
+    scenario: nsi_rename
+    description: Renaming a group updates the resolved canonical name for an old capsule.
+    setup_actions:
+      - create capsule in group code at NSI v1
+      - nsi.rename_entry("code", "programming")
+      - repository.resolve_group(capsule)
+    expected:
+      entry_id: code
+      canonical_name: programming
+      status: active
+      is_active: true
+      fallback_used: false
+      dangling: false
+      chain_len: 0
+
+  - id: nsi_02_merge_direct
+    category: nsi
+    scenario: nsi_merge_direct
+    description: A capsule in a merged group resolves to the active target.
+    setup_actions:
+      - create capsule in group code at NSI v1
+      - nsi.merge_entries("code", "general")
+      - repository.resolve_group(capsule)
+    expected:
+      entry_id: general
+      canonical_name: general
+      status: active
+      is_active: true
+      fallback_used: false
+      dangling: false
+      chain_len: 1
+
+  - id: nsi_03_merge_chain
+    category: nsi
+    scenario: nsi_merge_chain
+    description: A two-hop merge chain resolves through the current NSI version.
+    setup_actions:
+      - create capsule in group math at NSI v1
+      - nsi.merge_entries("math", "general")
+      - nsi.merge_entries("general", "code")
+      - repository.resolve_group(capsule)
+    expected:
+      entry_id: code
+      canonical_name: code
+      status: active
+      is_active: true
+      fallback_used: false
+      dangling: false
+      chain_len: 2
+
+  - id: nsi_04_split_terminal
+    category: nsi
+    scenario: nsi_split
+    description: A split group is a terminal non-active resolution with its target ids.
+    setup_actions:
+      - create capsule in group general at NSI v1
+      - nsi.split_entry("general", ["code", "math"])
+      - repository.resolve_group(capsule)
+    expected:
+      entry_id: general
+      canonical_name: general
+      status: split
+      is_active: false
+      fallback_used: false
+      dangling: false
+      chain_len: 1
+      split_into_ids: [code, math]
+
+  - id: nsi_05_merge_into_split
+    category: nsi
+    scenario: nsi_merge_into_split
+    description: A merged group whose target was split resolves to the split terminal.
+    setup_actions:
+      - create capsule in group code at NSI v1
+      - nsi.merge_entries("code", "general")
+      - nsi.split_entry("general", ["math", "misc"])
+      - repository.resolve_group(capsule)
+    expected:
+      entry_id: general
+      canonical_name: general
+      status: split
+      is_active: false
+      fallback_used: false
+      dangling: false
+      chain_len: 2
+      split_into_ids: [math, misc]
+
+  - id: nsi_06_deprecate_terminal
+    category: nsi
+    scenario: nsi_deprecate
+    description: A deprecated group is a terminal non-active resolution.
+    setup_actions:
+      - create capsule in group math at NSI v1
+      - nsi.deprecate_entry("math")
+      - repository.resolve_group(capsule)
+    expected:
+      entry_id: math
+      canonical_name: math
+      status: deprecated
+      is_active: false
+      fallback_used: false
+      dangling: false
+      chain_len: 1
+
+  - id: nsi_07_missing_entry_fallback
+    category: nsi
+    scenario: nsi_missing_entry_fallback
+    description: A group id absent at the capsule's NSI version falls back to misc with dangling=true.
+    setup_actions:
+      - create capsule with group_id "legacy-unknown" at NSI v1
+      - repository.resolve_group(capsule)
+    expected:
+      entry_id: misc
+      canonical_name: misc
+      status: active
+      is_active: false
+      fallback_used: true
+      dangling: true
+      chain_len: 0
+
+  - id: nsi_08_unknown_version_fallback
+    category: nsi
+    scenario: nsi_unknown_version_fallback
+    description: An unknown capsule NSI version falls back to misc with dangling=true.
+    setup_actions:
+      - create capsule with nsi_version=999 and group code
+      - repository.resolve_group(capsule)
+    expected:
+      entry_id: misc
+      canonical_name: misc
+      status: active
+      is_active: false
+      fallback_used: true
+      dangling: true
+      chain_len: 0
+
+  - id: nsi_09_assignment_follows_merge
+    category: nsi
+    scenario: nsi_assignment_follows_merge
+    description: resolve_nsi_entry follows a merged group to its active target.
+    setup_actions:
+      - nsi.merge_entries("code", "general")
+      - repository.resolve_nsi_entry("code")
+    expected:
+      resolved_entry_id: general
+      canonical_name: general
+      status: active
+
+  - id: nsi_10_assignment_rejects_split
+    category: nsi
+    scenario: nsi_assignment_rejects_split
+    description: resolve_nsi_entry rejects a split group as an assignment target.
+    setup_actions:
+      - nsi.split_entry("code", ["general", "math"])
+      - repository.resolve_nsi_entry("code")
+    expected:
+      rejected: true
+      error_type: NsiResolutionError
+
+  - id: outcome_01_tracker_transitions
+    category: outcome
+    scenario: outcome_tracker_transitions
+    description: OutcomeTracker deterministically finalizes confirmed, failed, inferred and unknown windows.
+    setup_actions:
+      - register draft and observe "спасибо" -> confirmed
+      - register draft and observe "переделай" -> failed
+      - register draft and observe a neutral turn -> inferred
+      - register draft and expire the time window -> unknown
+    expected:
+      confirmed_outcome: confirmed
+      failed_outcome: failed
+      inferred_outcome: inferred
+      unknown_outcome: unknown
+
+  - id: outcome_02_prefetch_skips_failed
+    category: outcome
+    scenario: outcome_prefetch_filter
+    description: prefetch_skip_outcomes=("failed",) excludes failed neighbours while caching good ones.
+    setup_actions:
+      - seed anchor with failed and good SEMANTIC_KNN / SEQ_NEXT neighbours
+      - run one turn with a synchronous prefetcher and prefetch_skip_outcomes=("failed",)
+      - inspect PrefetchCache and skipped_by_outcome
+    expected:
+      prefetch_cached_good: 2
+      prefetch_cached_failed: 0
+      prefetch_scheduled: 2
+
+  - id: outcome_03_routing_gap
+    category: outcome
+    scenario: outcome_routing_gap
+    description: "GAP: routing currently ignores outcome, so a failed capsule can still be selected."
+    setup_actions:
+      - seed one FAILED capsule whose summary matches the query
+      - run TurnExecutor with router_top_k=1 and inspect routed ids
+    expected:
+      routed_count: 1
+      failed_routed: true
+      outcome_aware_routing: false

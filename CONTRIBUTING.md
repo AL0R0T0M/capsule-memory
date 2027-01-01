@@ -30,7 +30,7 @@ make all                                    # lint + typecheck + tests (when mak
 Equivalent commands on any platform:
 
 ```bash
-uv run ruff check src tests scripts benchmarks
+uv run ruff check src tests scripts benchmarks benchmarks2
 uv run mypy --strict src
 uv run pytest -q --cov=capsule_memory --cov-fail-under=80
 uv run python -m capsule_memory.cli.demo
@@ -62,7 +62,6 @@ issue before starting a large PR.
 |---|---|---|---|---|
 | [#20](https://github.com/AL0R0T0M/capsule-memory/issues/20) — optional `llama_cpp` LLM backend | `enhancement`, `help wanted` | `core/llm.py`, `runtime/llm*.py`, `config.py`, optional extra | Medium–Hard | opt-in backend behind an optional extra; `LLMBackend`/`TurnExecutor` integration; fake default unchanged; mock + slow tests |
 | [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — extract standalone core library | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | minimal-dependency core package with documented API, backward-compatible `capsule_memory` imports and import-boundary tests |
-| [#25](https://github.com/AL0R0T0M/capsule-memory/issues/25) — Benchmark 2: differentiating features | `research`, `benchmark`, `help wanted` | `benchmarks/`, `docs/BENCHMARK2*.md` (or a section in `docs/BENCHMARK*.md`) | Medium–Hard | verifiable provenance/GC/NSI/outcome-reuse/multi-session scenarios, mock CI tests, honest docs/results and limitations |
 
 Research/hard items (#13–#18) are tracked in the `TODO(Post-prototype)` table and are not
 good first issues.
@@ -89,7 +88,7 @@ good first issues.
   Line length 100, Python 3.12, `from __future__ import annotations` in new modules.
 * **Types:** `mypy --strict src` must pass for new or changed files. Do not add
   `# type: ignore` without a short reason in a comment.
-* **Tests:** pytest, target high branch coverage (the gate is 80%; the baseline is 96.78%).
+* **Tests:** pytest, target high branch coverage (the gate is 80%; the baseline is 96.80%).
   Prefer deterministic clocks and temporary directories. Hypothesis is used for cache
   invariants — keep randomized tests reproducible with an explicit seed or `derandomize`.
 * **Logging:** use `capsule_memory.logging.get_logger` with event-style names and keyword
@@ -117,7 +116,7 @@ test(cache): add watermark eviction regression test
 
 - [ ] The change is scoped to one issue and does not touch unrelated modules.
 - [ ] Tests added/updated; `uv run pytest -q --cov=capsule_memory --cov-fail-under=80` passes.
-- [ ] `uv run ruff check src tests scripts benchmarks` passes.
+- [ ] `uv run ruff check src tests scripts benchmarks benchmarks2` passes.
 - [ ] `uv run mypy --strict src` passes.
 - [ ] Demo still exits 0 (`uv run python -m capsule_memory.cli.demo`).
 - [ ] User-facing docs updated in EN and RU (with switchers) where behavior changed.
