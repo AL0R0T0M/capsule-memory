@@ -60,7 +60,6 @@ issue before starting a large PR.
 
 | Issue | Labels | Area / where | Size | What success looks like |
 |---|---|---|---|---|
-| [#20](https://github.com/AL0R0T0M/capsule-memory/issues/20) — optional `llama_cpp` LLM backend | `enhancement`, `help wanted` | `core/llm.py`, `runtime/llm*.py`, `config.py`, optional extra | Medium–Hard | opt-in backend behind an optional extra; `LLMBackend`/`TurnExecutor` integration; fake default unchanged; mock + slow tests |
 | [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — extract standalone core library | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | minimal-dependency core package with documented API, backward-compatible `capsule_memory` imports and import-boundary tests |
 
 Research/hard items (#13–#18) are tracked in the `TODO(Post-prototype)` table and are not

@@ -7,7 +7,7 @@ Capsule-based context memory for LLMs: indexable artifacts with provenance, grap
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.89%](https://img.shields.io/badge/coverage-96.89%25-brightgreen.svg)](#status-prototype-closed)
+[![Coverage: 96.91%](https://img.shields.io/badge/coverage-96.91%25-brightgreen.svg)](#status-prototype-closed)
 
 > Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
 > a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
@@ -213,8 +213,17 @@ uv run --extra llama-cpp capsule-memory llm status
 uv run --extra llama-cpp capsule-memory llm generate "What is a capsule?"
 ```
 
-The default uses the CPU. With a GPU build, select the number of offloaded layers with `CAPSULE_MEMORY_LLM_N_GPU_LAYERS` (0, 1, …, -1).
-Load failures raise LLMUnavailableError. The default backend remains fake.
+The default uses the CPU (`llm_n_gpu_layers=0`). With a GPU build, select the number of
+offloaded layers with `CAPSULE_MEMORY_LLM_N_GPU_LAYERS` (0, 1, …, -1; `-1` = all layers);
+model path is `CAPSULE_MEMORY_LLM_MODEL_PATH` (`Settings.llm_model_path`). Load failures
+raise `LLMUnavailableError` with hints. The default backend remains fake.
+
+> **Build note:** `llama-cpp-python` is an **optional** extra only (`uv sync --extra
+> llama-cpp`); normal `uv sync`/CI never installs it. In `uv.lock` it is an sdist (~79 MB,
+> no wheel), so installing the extra may require a C/C++ toolchain — on Windows, MSVC
+> Build Tools; GPU builds depend on the wheel/backend selected for `llama-cpp-python`.
+> Persistent native state files (`state_save_file`/`state_load_file`) are not implemented
+> yet; see [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38).
 
 ## Real local LLM (Ollama)
 
@@ -233,7 +242,8 @@ uv run python -m capsule_memory.cli llm generate "Explain capsule memory in one 
 
 In PowerShell use `$env:CAPSULE_MEMORY_LLM_BACKEND = "ollama"` etc., or
 `Settings(llm_backend="ollama", llm_model=...)`. Settings: `llm_backend` (`fake` | `ollama` |
-`opencode_go`), `llm_model` (`qwen2.5:1.5b-instruct` by default), `llm_base_url`
+`llama_cpp` | `opencode_go`), `llm_model` (`qwen2.5:1.5b-instruct` by default),
+`llm_model_path` (GGUF path, `None` by default), `llm_n_gpu_layers` (0), `llm_base_url`
 (`http://localhost:11434`), `llm_opencode_base_url` (`https://opencode.ai/inference/go`),
 `llm_n_ctx` (4096), `llm_max_tokens` (512), `llm_temperature`
 (0.0, range 0–2), `llm_timeout_seconds` (60). For 8 GB VRAM: 1.5B–3B models fit comfortably;
@@ -244,8 +254,9 @@ optional `llm_model` in `.capsule` META, `llm_generated` trace and logs (omitted
 fake capsules/trace are unchanged). An unavailable server/model raises
 `LLMUnavailableError` with an `ollama serve` / `ollama pull <model>` hint — there is no
 silent fallback to fake. Still fake/unchanged: KV checkpoints (`.kvpt`), `attention_ema`
-proxy (real attention is a TODO), LoRA weights/composition; `llama.cpp`/`transformers`
-backends are not included (`LLMBackend` is extensible). Slow tests: `uv run pytest -m slow` —
+proxy (real attention is a TODO), LoRA weights/composition; the `transformers` backend is
+not included (`LLMBackend` is extensible; optional `llama_cpp` is above). Slow tests:
+`uv run pytest -m slow` —
 Ollama tests skip with a clear reason when the server/model is unavailable; baseline CI
 never runs them and needs no Ollama install.
 
@@ -334,11 +345,11 @@ not a production deployment.
 * **Post-prototype 0.11.0** — opt-in real local LLM generation via Ollama (`LLMBackend`,
   `llm_backend="ollama"`, CLI `llm status`/`generate`; default stays deterministic
   `FakeLLMBackend`; issue #5).
-* **1233 tests passed, 1 skipped, 11 slow tests deselected** in the CI baseline (optional
+* **1244 tests passed, 1 skipped, 12 slow tests deselected** in the CI baseline (optional
   extras and Ollama models are not required; slow real-model tests run with
-  `uv run pytest -m slow`; Ollama tests skip when the server/model is unavailable).
-* **96.89% coverage** (branch coverage; gate is 80%).
-* **63 source files under `mypy --strict`**, plus `ruff check src tests scripts benchmarks benchmarks2`.
+  `uv run pytest -m slow`; optional-backend tests skip when the package/model is unavailable).
+* **96.91% coverage** (branch coverage; gate is 80%).
+* **64 source files under `mypy --strict`**, plus `ruff check src tests scripts benchmarks benchmarks2`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
 * **Version 1.1.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
@@ -377,7 +388,8 @@ Frontier OpenAI/Anthropic APIs are `not measured (no API key/budget provided)`.
 This is a prototype; the following are intentionally outside its scope and marked
 `TODO(Post-prototype)` (rationales in the architecture table):
 
-* other real LLM backends (`llama.cpp`/`transformers`) and real prefill; real KV values
+* the `transformers` backend and real prefill (optional `llama_cpp` GGUF backend is
+  available via `uv sync --extra llama-cpp`); real KV values
   (SHAKE-256 fake layers) and real attention weights for `attention_ema`; real tokenizer
   for chunk/ANN tokens (hash tokens stay);
 * real LoRA training/weights and real matrix composition (fake-applied only);
@@ -496,8 +508,8 @@ stored `embedding_model`: startup logs `*_embeddings_model_mismatch`, vectors ar
 from the ANN until `embedding rebuild` fills the new model name. Rows migrated from
 <= 0.7.0 have `embedding_model = NULL` and also require a rebuild.
 
-**Where are the exact numbers?** Current main (v1.1.0): 1233 passed, 1 skipped, 11 slow
-tests deselected, 96.89% branch coverage, `mypy --strict` on 63 source files. The v1.0.0
+**Where are the exact numbers?** Current main (v1.1.0): 1244 passed, 1 skipped, 12 slow
+tests deselected, 96.91% branch coverage, `mypy --strict` on 64 source files. The v1.0.0
 release was verified at 1142 passed / 96.77%. Historical Phase 5
 (895 tests / 96.78%) and Phase 6 (955 tests / 96.66%) metrics are preserved;
 earlier phase outcomes are described qualitatively in [docs/PHASES.md](docs/PHASES.md).

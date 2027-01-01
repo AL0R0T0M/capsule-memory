@@ -31,7 +31,7 @@ def llama(monkeypatch):
     return constructor
 
 
-def test_generation_and_native_state(settings, llama):
+def test_generation_uses_shared_prompt_and_settings(settings, llama):
     backend = create_llm_backend(settings)
     assert isinstance(backend, LlamaCppBackend)
     llama.assert_not_called()
@@ -51,8 +51,8 @@ def test_generation_and_native_state(settings, llama):
         max_tokens=12,
         stream=False,
     )
-    backend.load_state(backend.save_state())
-    model.load_state.assert_called_once_with(model.save_state.return_value)
+    assert not hasattr(backend, "save_state")
+    assert not hasattr(backend, "load_state")
 
 
 def test_missing_model_or_package(settings, monkeypatch):

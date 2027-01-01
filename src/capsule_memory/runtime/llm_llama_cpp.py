@@ -82,19 +82,3 @@ class LlamaCppBackend:
         if not isinstance(text, str) or not text.strip():
             raise LLMUnavailableError("llama_cpp returned an empty completion")
         return text.strip()
-
-    def save_state(self) -> object:
-        """Snapshot native inference state in memory, independently of capsule KVPT."""
-        self.check_available()
-        try:
-            return self._model.save_state()
-        except Exception as exc:
-            raise LLMUnavailableError(f"Cannot snapshot llama_cpp state: {exc}") from exc
-
-    def load_state(self, state: object) -> None:
-        """Restore a trusted snapshot produced by this same model and context."""
-        self.check_available()
-        try:
-            self._model.load_state(state)
-        except Exception as exc:
-            raise LLMUnavailableError(f"Cannot restore llama_cpp state: {exc}") from exc
