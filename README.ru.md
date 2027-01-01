@@ -340,7 +340,9 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 ## Статус: прототип закрыт
 
 Capsule Memory — **закрытый референсный прототип** (feature-релиз v1.1.0 поверх v1.0.0),
-а не production-развёртывание.
+а не production-развёртывание. В ветке `post-prototype` версия пакета — `2.0.0.dev0`
+(staging; см. [docs/POST_PROTOTYPE.md](docs/POST_PROTOTYPE.md)); `main` остаётся на
+v1.1.0.
 
 * **v1.1.0** — opt-in outcome-aware routing (#28): `Settings.outcome_aware_routing`
   (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`, дефолт `False`); opt-in предупреждения
@@ -454,7 +456,8 @@ benchmarks2/             run.py (Benchmark 2 system + multi-session LLM), tasks/
 config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
 docs/                    ARCHITECTURE.md / .ru.md, BENCHMARK.md / .ru.md,
                          BENCHMARK2.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
-                         PUBLISHING.md, RELEASE_NOTES_1.0.0.md, RELEASE_NOTES_1.1.0.md
+                         POST_PROTOTYPE.md, PUBLISHING.md, RELEASE_NOTES_1.0.0.md,
+                         RELEASE_NOTES_1.1.0.md
 examples/                quickstart.py, README.md / README.ru.md
 scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py,
                          check_multilingual_fastembed.py

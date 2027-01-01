@@ -330,7 +330,9 @@ uses `POST /openai/v1/chat/completions` with a stable `x-opencode-session` heade
 ## Status: prototype closed
 
 Capsule Memory is a **closed reference prototype** (v1.1.0 feature release on v1.0.0),
-not a production deployment.
+not a production deployment. On the `post-prototype` branch the package version is
+`2.0.0.dev0` (staging; see [docs/POST_PROTOTYPE.md](docs/POST_PROTOTYPE.md)); `main` stays
+at v1.1.0.
 
 * **v1.1.0** — opt-in outcome-aware routing (#28): `Settings.outcome_aware_routing`
   (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`, default `False`); opt-in provenance/NSI/
@@ -439,7 +441,8 @@ benchmarks2/             run.py (Benchmark 2 system + multi-session LLM), tasks/
 config/                  nsi_seed.yaml, adapter_seed.yaml, outcome_anchors.yaml
 docs/                    ARCHITECTURE.md / .ru.md, BENCHMARK.md / .ru.md,
                          BENCHMARK2.md / .ru.md, DETAILED.md, PHASES.md / .ru.md,
-                         PUBLISHING.md, RELEASE_NOTES_1.0.0.md, RELEASE_NOTES_1.1.0.md
+                         POST_PROTOTYPE.md, PUBLISHING.md, RELEASE_NOTES_1.0.0.md,
+                         RELEASE_NOTES_1.1.0.md
 examples/                quickstart.py, README.md / README.ru.md
 scripts/                 train_zstd_dict.py, seed_nsi.py, seed_adapters.py,
                          check_multilingual_fastembed.py

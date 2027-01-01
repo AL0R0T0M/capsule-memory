@@ -14,6 +14,16 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
 ## [Unreleased]
 
+### Added
+
+- `post-prototype` staging branch bootstrap (`2.0.0.dev0`): `docs/POST_PROTOTYPE.md`
+  (EN + RU) with the Phase 1–3 plan, branch/version policy, extraction strategy and
+  same-prefix / backend capability boundaries; empty `capsule_memory_runtime` package
+  skeleton (`src/capsule_memory_runtime/`); CI triggers now also run for the
+  `post-prototype` branch (push and pull requests); version `2.0.0.dev0` in
+  `pyproject.toml`, `capsule_memory.__version__`, `capsule_memory_runtime.__version__`,
+  `uv.lock` and the OpenCode Go `User-Agent`. `main` stays at `v1.1.0`.
+
 ## [1.1.0] - 2027-01-01
 
 **Feature release on top of v1.0.0.** Keeps all six phases and the post-prototype work from
