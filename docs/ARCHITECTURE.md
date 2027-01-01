@@ -129,13 +129,20 @@ tasks); methodology, results, raw artifact and limitations are in `docs/BENCHMAR
 C 19/20). Benchmark 1 covers retrieval quality only; its scope and the features it does
 not measure are listed in `docs/BENCHMARK.md` (“What this benchmark does not measure”).
 The follow-up [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) is implemented in `benchmarks2/` and documented in
-`docs/BENCHMARK2.md` / `.ru.md`: 20/20 deterministic system checks pass for
-provenance/GC/NSI/outcome mechanics, while 8 multi-session LLM tasks show no C-over-B
-gain (8/8 each); outcome-aware routing
+`docs/BENCHMARK2.md` / `.ru.md`: the v1.1.0 stronger rerun has 21 deterministic system
+checks for provenance/GC/NSI/outcome mechanics and three repeated LLM scenarios
+(60 multi-session, 12 outcome-reuse, 12 provenance/NSI tasks; 3 repeats at
+temperature 0.3; ablations `B`/`C_full`/`C_no_outcome`/`C_no_provenance`; paired cluster
+bootstrap 95% CIs). Outcome-aware routing
 ([#28](https://github.com/AL0R0T0M/capsule-memory/issues/28)) and provenance/NSI status
 warnings in real-LLM context
 ([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)) are implemented in opt-in
-form (both default `False`). The prototype remains closed.
+form (both default `False`). Headline results: 21/21 system checks; multi-session B
+176/180 vs `C_full` 176/180 (diff 0.0 pp, 95% CI −1.7…+1.7 pp); outcome-reuse `C_full`
+36/36 vs B and `C_no_outcome` 0/36; provenance/NSI `C_full` 15/36 (41.7%) vs B 0/36 and
+`C_no_provenance` 4/36 (11.1%) (`C_full` − `C_no_provenance` +30.6 pp, 95% CI
++8.3…+55.6 pp). Negative/low results and limitations are reported in
+`docs/BENCHMARK2.md`; the prototype remains closed.
 
 ## Layer diagram
 

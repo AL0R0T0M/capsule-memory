@@ -58,17 +58,25 @@ def test_benchmark2_llm_multi_session_smoke(tmp_path: Path) -> None:
     report = run_benchmark2(
         suite="llm",
         llm_tasks_file=tasks_file,
+        llm_scenarios=("multi_session",),
+        repeats=1,
+        bootstrap_resamples=100,
         model=model,
         backend=backend,
         embed_backend="fastembed",
         workdir=tmp_path / "work",
     )
-    configs = report["llm"]["configs"]
-    assert set(configs) == {"B", "C"}
-    for config in ("B", "C"):
+    scenario = report["llm"]["scenarios"]["multi_session"]
+    configs = scenario["configs"]
+    assert set(configs) == {"B", "C_full"}
+    for config in ("B", "C_full"):
         summary = configs[config]["summary"]
         assert summary["tasks_total"] == 1
+        assert summary["task_trials"] == 1
         assert summary["memory_growth_bytes"] > 0
-        assert configs[config]["tasks"][0]["answer"].strip()
+        assert configs[config]["trials"][0]["answer"].strip()
     # Both configs see the same note; at least one must answer Paris on the smoke model.
-    assert any(configs[config]["summary"]["tasks_passed"] >= 1 for config in ("B", "C"))
+    assert any(
+        configs[config]["summary"]["trials_passed"] >= 1
+        for config in ("B", "C_full")
+    )

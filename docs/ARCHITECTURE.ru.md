@@ -128,13 +128,20 @@ human-задачи); методология, результаты, сырой а
 над B (B 20/20, C 19/20). Benchmark 1 покрывает только качество retrieval; его границы и
 то, что он не измеряет, перечислены в `docs/BENCHMARK.ru.md` («Что этот бенчмарк не
 измеряет»). Follow-up [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) реализован в `benchmarks2/` и описан в
-`docs/BENCHMARK2.md` / `.ru.md`: 20/20 детерминированных системных проверок проходят для
-механики provenance/GC/НСИ/outcome, а 8 multi-session LLM-задач не показывают прироста C
-над B (по 8/8); outcome-aware routing
+`docs/BENCHMARK2.md` / `.ru.md`: усиленный перепрогон v1.1.0 включает 21
+детерминированную системную проверку механики provenance/GC/НСИ/outcome и три LLM-сценария
+с повторами (60 multi-session, 12 outcome-reuse, 12 provenance/NSI задач; 3 повтора при
+temperature 0.3; ablations `B`/`C_full`/`C_no_outcome`/`C_no_provenance`; парные cluster
+bootstrap 95% CI). Outcome-aware routing
 ([#28](https://github.com/AL0R0T0M/capsule-memory/issues/28)) и предупреждения о
 provenance/NSI-статусе в real-LLM-контексте
 ([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)) реализованы в opt-in-виде
-(оба флага по умолчанию `False`). Прототип остаётся закрытым.
+(оба флага по умолчанию `False`). Ключевые результаты: 21/21 системная проверка;
+multi-session B 176/180 vs `C_full` 176/180 (разница 0,0 п.п., 95% CI −1,7…+1,7 п.п.);
+outcome-reuse `C_full` 36/36 vs B и `C_no_outcome` 0/36; provenance/NSI `C_full` 15/36
+(41,7%) vs B 0/36 и `C_no_provenance` 4/36 (11,1%) (`C_full` − `C_no_provenance`
++30,6 п.п., 95% CI +8,3…+55,6 п.п.). Отрицательные/низкие результаты и ограничения
+приведены в `docs/BENCHMARK2.md`; прототип остаётся закрытым.
 
 ## Диаграмма слоёв
 

@@ -2,12 +2,12 @@
 
 **English** | [Русский](README.ru.md)
 
-Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v1.0.0 (prototype closed).
+Capsule-based context memory for LLMs: indexable artifacts with provenance, graph index, NSI, GC, LoRA bank, KV checkpoints, prefetch. Reference prototype, v1.1.0 (prototype closed at v1.0.0).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.80%](https://img.shields.io/badge/coverage-96.80%25-brightgreen.svg)](#status-prototype-closed)
+[![Coverage: 96.82%](https://img.shields.io/badge/coverage-96.82%25-brightgreen.svg)](#status-prototype-closed)
 
 > Reference prototype of capsule-based context memory for LLMs: binary capsules on disk,
 > a SQLite graph + ANN index, versioned NSI dictionary, status GC with provenance,
@@ -279,8 +279,13 @@ never runs them and needs no Ollama install.
 
 ## Status: prototype closed
 
-Capsule Memory is a **closed reference prototype** (v1.0.0), not a production deployment.
+Capsule Memory is a **closed reference prototype** (v1.1.0 feature release on v1.0.0),
+not a production deployment.
 
+* **v1.1.0** — opt-in outcome-aware routing (#28), opt-in provenance/NSI/dangling
+  warnings in real-LLM context (#29), and the stronger Benchmark 2 rerun (21 system
+  checks; 60 multi-session + 12 outcome-reuse + 12 provenance/NSI LLM tasks; 3 repeats;
+  ablations; paired cluster bootstrap CIs).
 * **v1.0.0** — release closing the reference prototype: all six phases and the
   post-prototype items from 0.7.0 to 0.11.0 are included; all prototype issues are closed.
 * **6 phases** — capsule format/index/cache, NSI/GC/provenance, LoRA bank/agents, KV
@@ -293,14 +298,14 @@ Capsule Memory is a **closed reference prototype** (v1.0.0), not a production de
 * **Post-prototype 0.11.0** — opt-in real local LLM generation via Ollama (`LLMBackend`,
   `llm_backend="ollama"`, CLI `llm status`/`generate`; default stays deterministic
   `FakeLLMBackend`; issue #5).
-* **1185 tests passed, 1 skipped, 11 slow tests deselected** in the CI baseline (optional
+* **1211 tests passed, 1 skipped, 11 slow tests deselected** in the CI baseline (optional
   extras and Ollama models are not required; slow real-model tests run with
   `uv run pytest -m slow`; Ollama tests skip when the server/model is unavailable).
-* **96.80% coverage** (branch coverage; gate is 80%).
+* **96.82% coverage** (branch coverage; gate is 80%).
 * **62 source files under `mypy --strict`**, plus `ruff check src tests scripts benchmarks benchmarks2`.
 * **~50 `TODO(Post-prototype)`** items with justifications, collected in the table in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); zero phase-numbered TODOs remain in source.
-* **Version 1.0.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
+* **Version 1.1.0**; semantic version history in [CHANGELOG.md](CHANGELOG.md).
 
 ## Benchmark
 
@@ -310,11 +315,15 @@ model. The initial 1.5B run found that retrieval beats truncation, but Capsule M
 not beat RAG (B 20/20, C 19/20); see [docs/BENCHMARK.md](docs/BENCHMARK.md) for
 methodology, raw numbers, limitations and the honest negative result.
 
-A second benchmark, [docs/BENCHMARK2.md](docs/BENCHMARK2.md), checks the differentiating
-features: 20 deterministic system checks (provenance/GC/NSI/outcome) pass, while 8
-multi-session LLM tasks show no C-over-B gain (8/8 each); outcome-aware routing (#28)
-and provenance/NSI status warnings in real-LLM context (#29) are implemented in opt-in
-form (both flags default `False`).
+A second benchmark, [docs/BENCHMARK2.md](docs/BENCHMARK2.md), is the v1.1.0 stronger
+rerun: **21/21 deterministic system checks** pass; on **60 multi-session tasks × 3
+repeats** B and `C_full` both score **176/180 (97.8%)** (paired diff 0.0 pp, 95% CI
+−1.7…+1.7 pp — no C-over-B gain); on **12 isolated outcome-reuse tasks × 3 repeats**
+`C_full` (outcome-aware routing) scores **36/36** vs **0/36** for B and `C_no_outcome`;
+on **12 isolated provenance/NSI tasks × 3 repeats** `C_full` (warnings in context)
+scores **15/36 (41.7%)** vs **0/36** for B and **4/36 (11.1%)** for `C_no_provenance`
+(`C_full` − `C_no_provenance` +30.6 pp, 95% CI +8.3…+55.6 pp). Both opt-in flags (#28,
+#29) default `False`; negative/low results and limitations are documented honestly.
 
 ## What's NOT done (honest)
 
@@ -440,9 +449,9 @@ stored `embedding_model`: startup logs `*_embeddings_model_mismatch`, vectors ar
 from the ANN until `embedding rebuild` fills the new model name. Rows migrated from
 <= 0.7.0 have `embedding_model = NULL` and also require a rebuild.
 
-**Where are the exact numbers?** Current main (v1.0.0 + Benchmark 1/2 harness): 1185
-passed, 1 skipped, 11 slow tests deselected, 96.80% branch coverage, `mypy --strict` on 62
-source files. The v1.0.0 release was verified at 1142 passed / 96.77%. Historical Phase 5
+**Where are the exact numbers?** Current main (v1.1.0): 1211 passed, 1 skipped, 11 slow
+tests deselected, 96.82% branch coverage, `mypy --strict` on 62 source files. The v1.0.0
+release was verified at 1142 passed / 96.77%. Historical Phase 5
 (895 tests / 96.78%) and Phase 6 (955 tests / 96.66%) metrics are preserved;
 earlier phase outcomes are described qualitatively in [docs/PHASES.md](docs/PHASES.md).
 

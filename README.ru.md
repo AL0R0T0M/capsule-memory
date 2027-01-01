@@ -4,12 +4,12 @@
 
 Капсульная память для контекста LLM: индексируемые артефакты с provenance, графовый
 индекс, НСИ, GC, банк LoRA-адаптеров, KV-чекпоинты, prefetch. Референсный прототип,
-v1.0.0 (прототип закрыт).
+v1.1.0 (прототип закрыт в v1.0.0).
 
 [![CI](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml/badge.svg)](https://github.com/AL0R0T0M/capsule-memory/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![Coverage: 96.80%](https://img.shields.io/badge/coverage-96.80%25-brightgreen.svg)](#статус-прототип-закрыт)
+[![Coverage: 96.82%](https://img.shields.io/badge/coverage-96.82%25-brightgreen.svg)](#статус-прототип-закрыт)
 
 > Референсный прототип капсульной памяти для LLM: бинарные капсулы на диске, графовый
 > индекс SQLite + ANN, версионируемый словарь НСИ, GC статусов с provenance, банк
@@ -286,8 +286,13 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 
 ## Статус: прототип закрыт
 
-Capsule Memory — **закрытый референсный прототип** (v1.0.0), а не production-развёртывание.
+Capsule Memory — **закрытый референсный прототип** (feature-релиз v1.1.0 поверх v1.0.0),
+а не production-развёртывание.
 
+* **v1.1.0** — opt-in outcome-aware routing (#28), opt-in предупреждения
+  provenance/NSI/dangling в real-LLM-контексте (#29) и усиленный перепрогон Benchmark 2
+  (21 системная проверка; 60 multi-session + 12 outcome-reuse + 12 provenance/NSI
+  LLM-задач; 3 повтора; ablations; парные cluster bootstrap CI).
 * **v1.0.0** — релиз, закрывающий референсный прототип: включены все шесть фаз и
   пост-прототипные пункты от 0.7.0 до 0.11.0; все issues прототипа закрыты.
 * **6 фаз** — формат капсул/индекс/кэш, НСИ/GC/provenance, банк LoRA/агенты,
@@ -300,14 +305,14 @@ Capsule Memory — **закрытый референсный прототип** 
 * **Пост-прототип 0.11.0** — opt-in генерация ответов реальной локальной LLM через
   Ollama (`LLMBackend`, `llm_backend="ollama"`, CLI `llm status`/`generate`; дефолт —
   детерминированный `FakeLLMBackend`; issue #5).
-* **1185 тестов passed, 1 skipped, 11 slow-тестов deselected** в базовом CI (опциональные
+* **1211 тестов passed, 1 skipped, 11 slow-тестов deselected** в базовом CI (опциональные
   extras и модели Ollama не требуются; медленные real-model тесты запускаются через
   `uv run pytest -m slow`; Ollama-тесты пропускаются, если сервер/модель недоступны).
-* **Покрытие 96.80%** (branch coverage; порог — 80%).
+* **Покрытие 96.82%** (branch coverage; порог — 80%).
 * **62 исходных файла под `mypy --strict`**, плюс `ruff check src tests scripts benchmarks benchmarks2`.
 * **~50 `TODO(Post-prototype)`** пунктов с обоснованиями, собраны в таблице в
   [docs/ARCHITECTURE.ru.md](docs/ARCHITECTURE.ru.md); фазовых TODO в исходниках — ноль.
-* **Версия 1.0.0**; история семантического версионирования — в
+* **Версия 1.1.0**; история семантического версионирования — в
   [CHANGELOG.ru.md](CHANGELOG.ru.md).
 
 ## Бенчмарк
@@ -318,11 +323,16 @@ Capsule Memory — **закрытый референсный прототип** 
 не обошла RAG (B 20/20, C 19/20); методология, сырые числа, ограничения и честный
 отрицательный результат — в [docs/BENCHMARK.ru.md](docs/BENCHMARK.ru.md).
 
-Второй бенчмарк, [docs/BENCHMARK2.ru.md](docs/BENCHMARK2.ru.md), проверяет различающие
-возможности: 20 детерминированных системных проверок (provenance/GC/NSI/outcome)
-проходят, а 8 multi-session LLM-задач не показывают прироста C над B (по 8/8);
-outcome-aware routing (#28) и предупреждения о provenance/NSI-статусе в real-LLM-контексте
-(#29) реализованы в opt-in-виде (оба флага по умолчанию `False`).
+Второй бенчмарк, [docs/BENCHMARK2.ru.md](docs/BENCHMARK2.ru.md), — усиленный
+перепрогон v1.1.0: проходят **21/21 детерминированная системная проверка**; на **60
+multi-session задачах × 3 повтора** B и `C_full` набирают по **176/180 (97,8%)**
+(парная разница 0,0 п.п., 95% CI −1,7…+1,7 п.п. — прироста C над B нет); на **12
+изолированных outcome-reuse задачах × 3 повтора** `C_full` (outcome-aware routing)
+набирает **36/36** против **0/36** у B и `C_no_outcome`; на **12 изолированных
+provenance/NSI задачах × 3 повтора** `C_full` (warnings в контексте) набирает **15/36
+(41,7%)** против **0/36** у B и **4/36 (11,1%)** у `C_no_provenance` (`C_full` −
+`C_no_provenance` +30,6 п.п., 95% CI +8,3…+55,6 п.п.). Оба opt-in-флага (#28, #29) по
+умолчанию `False`; отрицательные/низкие результаты и ограничения описаны честно.
 
 ## Что НЕ сделано (честно)
 
@@ -450,9 +460,9 @@ prefill/внимание и обучение LoRA — явные `TODO(Post-prot
 исключаются из ANN до `embedding rebuild`, который заполняет имя новой модели. Строки после
 миграции с <= 0.7.0 имеют `embedding_model = NULL` и тоже требуют rebuild.
 
-**Где точные цифры?** Текущий main (v1.0.0 + Benchmark 1/2 harness): 1185 passed, 1 skipped,
-11 slow-тестов deselected, покрытие 96.80% (branch coverage), `mypy --strict` на 62
-исходных файлах. Релиз v1.0.0 проверялся на 1142 passed / 96.77%. Исторические метрики
+**Где точные цифры?** Текущий main (v1.1.0): 1211 passed, 1 skipped, 11 slow-тестов
+deselected, покрытие 96.82% (branch coverage), `mypy --strict` на 62 исходных файлах.
+Релиз v1.0.0 проверялся на 1142 passed / 96.77%. Исторические метрики
 Фазы 5 (895 tests / 96.78%) и Фазы 6 (955 tests / 96.66%)
 сохранены; итоги ранних фаз описаны качественно в [docs/PHASES.ru.md](docs/PHASES.ru.md).
 
