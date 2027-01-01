@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Opt-in outcome-aware routing (#28): `Settings.outcome_aware_routing` (дефолт `False`,
+  env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`). При включении `_route()` исключает
+  `failed`-капсулы на всех путях (история сессии, ANN-хиты, соседи `SEMANTIC_KNN`,
+  окно ANN расширяется до фильтрации) и разрешает равенство score в пользу
+  `confirmed`/`inferred` против `draft`/`unknown` (затем `capsule_id`). Без числового
+  boost или band-priority; `archived` никогда не маршрутизируется; дефолт `False`
+  сохраняет прежнее routing и demo-числа. Обновлены docs/архитектура; новый
+  `tests/unit/runtime/test_outcome_routing.py`.
 - Опциональный `bfloat16` для ADPT и KVPT (#19): двухбайтовые little-endian
   значения, прямое округление binary64 к ближайшему с выбором чётного,
   проверка переполнения, выбор через CLI/Settings и соответствующий учёт

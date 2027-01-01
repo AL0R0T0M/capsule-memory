@@ -72,6 +72,7 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
     assert settings.adapter_router_top_k == 2
     assert settings.adapter_router_min_score == 0.5
     assert settings.prefetch_skip_outcomes == ()
+    assert settings.outcome_aware_routing is False
     assert settings.outcome_positive_keywords == DEFAULT_POSITIVE_KEYWORDS
     assert settings.outcome_negative_keywords == DEFAULT_NEGATIVE_KEYWORDS
     assert settings.capsules_dir == tmp_path / "capsules"
@@ -196,6 +197,16 @@ def test_llm_settings_accept_values_and_env_override(
     assert env.llm_base_url == "http://localhost:11435"
     assert (env.llm_n_ctx, env.llm_max_tokens) == (8192, 128)
     assert (env.llm_temperature, env.llm_timeout_seconds) == (0.5, 15.0)
+
+
+def test_outcome_aware_routing_accepts_env_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    defaults = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert defaults.outcome_aware_routing is False
+    monkeypatch.setenv("CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING", "true")
+    env = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert env.outcome_aware_routing is True
 
 
 def test_prefetch_skip_outcomes_dedupes_and_keeps_order(tmp_path: Path) -> None:

@@ -90,6 +90,9 @@ class Settings(BaseSettings):
     ann_ef_search: int = Field(default=50, gt=0)
     router_top_k: int = Field(default=3, ge=1)
     semantic_knn_k: int = Field(default=6, ge=1, le=6)
+    # 1.1.0: opt-in outcome-aware routing (issue #28). Default False preserves the historical
+    # routing: failed capsules can be routed; confirmed/inferred get no tie-break priority.
+    outcome_aware_routing: bool = False
 
     # --- slices / sliding buffer ---------------------------------------------------------
     # Semantic slice selection: chunk-ANN top-k with a minimum cosine score, falling back
