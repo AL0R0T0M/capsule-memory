@@ -4,7 +4,8 @@ Run as ``python -m capsule_memory.cli.kv ...`` or via the root CLI:
 ``python -m capsule_memory.cli kv ...``. One ``.kvpt`` file per (capsule, chunk):
 ``<data_dir>/kv/<capsule_id>.<chunk_id>.kvpt``; the index column
 ``chunks.kv_checkpoint_path`` is the source of truth for the link. Layer values are
-deterministic fake matrices (fake KV prefill); the KVPT structure is real.
+deterministic fake matrices (fake KV prefill) for KVPT v1; ``kv create`` writes v1 fake
+checkpoints, while ``kv show`` also displays KVPT v2 real-state checkpoints (``2.0.0.dev0``).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from capsule_memory.cli.common import (
 )
 from capsule_memory.core.kv_checkpoint import KvCheckpointDtype
 from capsule_memory.format.header import FormatError
-from capsule_memory.format.kv_checkpoint import KvCheckpointReader
+from capsule_memory.format.kv_checkpoint import KV_VERSION_V2, KvCheckpointReader
 from capsule_memory.format.reader import CapsuleReader
 from capsule_memory.index.repository import SqliteIndexRepository
 from capsule_memory.logging import configure_logging
@@ -117,14 +118,57 @@ def show(
             f"kv checkpoint file is missing: {path} "
             "(run `kv create` to rebuild it)"
         )
+    reader = KvCheckpointReader.from_dict_path(settings.zstd_dict_path)
     try:
-        reader = KvCheckpointReader.from_dict_path(settings.zstd_dict_path)
         header = reader.read_header(path)
+    except (FormatError, OSError) as exc:
+        fail(f"cannot read kv checkpoint {path}: {exc}")
+    size = path.stat().st_size
+    if header.version == KV_VERSION_V2:
+        try:
+            state_meta = reader.read_state_meta(path)
+            state_table = reader.read_chunk_table(path)
+        except (FormatError, OSError) as exc:
+            fail(f"cannot read kv checkpoint {path}: {exc}")
+        linked = (
+            f"  linked_at: {link[1].isoformat()}" if link is not None else ""
+        )
+        typer.echo(f"kv checkpoint {state_meta.checkpoint_id} (real state, KVPT v2)")
+        typer.echo(
+            f"  capsule: {state_meta.capsule_id}  chunk: {state_meta.chunk_id}  "
+            f"tokens: [{state_meta.token_range.start},{state_meta.token_range.end}) "
+            f"({state_meta.token_range.length} tokens)"
+        )
+        typer.echo(f"  model_fingerprint: {state_meta.model_fingerprint}")
+        typer.echo(
+            f"  n_ctx={state_meta.n_ctx}  rope_theta={state_meta.rope_theta}  "
+            f"tokenizer_id={state_meta.tokenizer_id}  dtype={state_meta.dtype.value}"
+        )
+        typer.echo(
+            f"  prefix_token_count={state_meta.prefix_token_count}  "
+            f"prefix_sha256={state_meta.prefix_sha256}"
+        )
+        typer.echo(f"  state_sha256: {state_meta.state_sha256}")
+        typer.echo(f"  content_hash: {state_meta.content_hash}")
+        typer.echo(
+            f"  created_at: {state_meta.created_at.isoformat()}{linked}"
+        )
+        typer.echo(
+            f"  file: {path} ({size} B, version={header.version}, "
+            f"comp_id=0x{header.comp_id:02x})"
+        )
+        for entry in state_table:
+            typer.echo(
+                f"  state frame {entry.chunk_id}: offset={entry.data_offset} "
+                f"comp_len={entry.compressed_len} uncomp_len={entry.uncompressed_len} "
+                f"checksum={entry.checksum}"
+            )
+        return
+    try:
         meta = reader.read_meta(path)
         table = reader.read_chunk_table(path)
     except (FormatError, OSError) as exc:
         fail(f"cannot read kv checkpoint {path}: {exc}")
-    size = path.stat().st_size
     typer.echo(f"kv checkpoint {meta.checkpoint_id}")
     typer.echo(
         f"  capsule: {meta.capsule_id}  chunk: {meta.chunk_id}  "

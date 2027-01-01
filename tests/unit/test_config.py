@@ -51,6 +51,7 @@ def test_defaults_match_agreed_values(tmp_path: Path) -> None:
     assert settings.kv_n_layers == 2
     assert settings.kv_n_heads == 4
     assert settings.kv_dtype is KvCheckpointDtype.FLOAT32
+    assert settings.kv_real_state is False
     assert settings.kv_dir == tmp_path / "kv"
     assert settings.prefetch_enabled is True
     assert settings.prefetch_queue_size == 128
@@ -297,6 +298,16 @@ def test_include_provenance_in_context_accepts_env_override(
     monkeypatch.setenv("CAPSULE_MEMORY_INCLUDE_PROVENANCE_IN_CONTEXT", "true")
     env = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
     assert env.include_provenance_in_context is True
+
+
+def test_kv_real_state_accepts_env_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    defaults = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert defaults.kv_real_state is False
+    monkeypatch.setenv("CAPSULE_MEMORY_KV_REAL_STATE", "true")
+    env = Settings(_env_file=None, data_dir=tmp_path)  # type: ignore[call-arg]
+    assert env.kv_real_state is True
 
 
 def test_prefetch_skip_outcomes_dedupes_and_keeps_order(tmp_path: Path) -> None:

@@ -23,6 +23,19 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   `post-prototype` branch (push and pull requests); version `2.0.0.dev0` in
   `pyproject.toml`, `capsule_memory.__version__`, `capsule_memory_runtime.__version__`,
   `uv.lock` and the OpenCode Go `User-Agent`. `main` stays at `v1.1.0`.
+- Real KV state checkpoints (KVPT v2, issue #13; `Refs #13` on `post-prototype`):
+  `version=2` KVPT with raw `llama_cpp` state bytes in a single frame, META
+  `KvCheckpointStateMeta` (`model_fingerprint`, `n_ctx`, `rope_theta`, `tokenizer_id`,
+  `state_sha256`, `prefix_sha256`, `prefix_token_count`, `dtype`, `content_hash`),
+  same-prefix guard, v1 artifacts/readers unchanged; `LlamaCppBackend` in-memory
+  `save_state`/`load_state`, `model_fingerprint`, `tokenizer_id`, `rope_theta`,
+  `tokenize_text`, `capture_prefix_state` (`generate` unchanged); `KvCheckpointBank`
+  `create_real_state`/`load_real_state` + `KVCheckpointIncompatibleError`;
+  `Settings.kv_real_state=False` (env `CAPSULE_MEMORY_KV_REAL_STATE`) is opt-in and only
+  active with `llm_backend="llama_cpp"`: same-prefix load or real prefill, with fallback
+  to fake KV/prefill; CLI `kv show` supports v2; mock + slow tests (the GGUF slow test
+  skips without a model), docs EN/RU. No SQLite schema change; native
+  `state_save_file`/`state_load_file` persistence remains #38.
 
 ## [1.1.0] - 2027-01-01
 

@@ -13,10 +13,13 @@ from typer.testing import CliRunner
 from capsule_memory.cli.app import app
 from capsule_memory.config import Settings
 from capsule_memory.core.capsule import Capsule
+from capsule_memory.core.chunk import TokenRange
 from capsule_memory.format.writer import CapsuleWriter
 from capsule_memory.index.repository import SqliteIndexRepository
+from capsule_memory.logging import configure_logging
 from capsule_memory.nsi.seed import seed_nsi
 from capsule_memory.nsi.store import NsiStore
+from capsule_memory.runtime.kv_checkpoint_bank import KvCheckpointBank
 
 SEED_PATH = Path(__file__).resolve().parents[3] / "config" / "nsi_seed.yaml"
 runner = CliRunner()
@@ -282,3 +285,96 @@ def test_kv_delete_chunk_handles_missing_and_corrupt_files(
         shown = _run("kv", "show", str(cid), chunk, "--data-dir", data_arg)
         assert shown.exit_code == 1 and "no kv checkpoint" in _out(shown)
     assert not (data_dir / "kv" / f"{cid}.1.kvpt").exists()
+
+
+class _CliStateProvider:
+    @property
+    def n_ctx(self) -> int:
+        return 4096
+
+    def model_fingerprint(self) -> str:
+        return "a" * 64
+
+    def rope_theta(self) -> float:
+        return 10000.0
+
+    def tokenizer_id(self) -> str:
+        return "llama_cpp:gguf:cli-test"
+
+    def save_state(self) -> bytes:
+        return b"raw-state"
+
+    def load_state(self, state: bytes) -> None:
+        del state
+
+
+def test_kv_show_real_state_v2(prepared: tuple[Path, Capsule], make_settings) -> None:
+    configure_logging(level="INFO", json=False)
+    data_dir, capsule = prepared
+    cid = capsule.capsule_id
+    settings = make_settings(data_dir=data_dir, ann_backend="brute")
+    with SqliteIndexRepository.from_settings(settings) as repository:
+        bank = KvCheckpointBank.from_settings(repository, settings)
+        created = bank.create_real_state(
+            cid,
+            0,
+            TokenRange(0, 3),
+            provider=_CliStateProvider(),
+            state=b"raw-state",
+            prefix_tokens=(1, 2, 3),
+        )
+    result = _run("kv", "show", str(cid), "0", "--data-dir", str(data_dir))
+    assert result.exit_code == 0, _out(result)
+    out = _out(result)
+    assert "(real state, KVPT v2)" in out
+    assert f"model_fingerprint: {'a' * 64}" in out
+    assert "n_ctx=4096" in out and "rope_theta=10000.0" in out
+    assert "tokenizer_id=llama_cpp:gguf:cli-test" in out
+    assert "prefix_token_count=3" in out
+    assert f"prefix_sha256={created.meta.prefix_sha256}" in out
+    assert f"state_sha256: {created.meta.state_sha256}" in out
+    assert f"content_hash: {created.meta.content_hash}" in out
+    assert "state frame 0:" in out and "version=2" in out
+    assert "n_layers" not in out
+    deleted = _run("kv", "delete", str(cid), "--data-dir", str(data_dir))
+    assert deleted.exit_code == 0 and "deleted 1 kv checkpoint" in _out(deleted)
+    shown = _run("kv", "show", str(cid), "0", "--data-dir", str(data_dir))
+    assert shown.exit_code == 1 and "no kv checkpoint" in _out(shown)
+
+
+def test_kv_show_reports_corrupt_v2_and_v1_artifacts(
+    prepared: tuple[Path, Capsule], make_settings
+) -> None:
+    configure_logging(level="INFO", json=False)
+    data_dir, capsule = prepared
+    cid = capsule.capsule_id
+    settings = make_settings(data_dir=data_dir, ann_backend="brute")
+    data_arg = str(data_dir)
+    with SqliteIndexRepository.from_settings(settings) as repository:
+        bank = KvCheckpointBank.from_settings(repository, settings)
+        bank.create_real_state(
+            cid,
+            0,
+            TokenRange(0, 3),
+            provider=_CliStateProvider(),
+            state=b"raw-state",
+            prefix_tokens=(1, 2, 3),
+        )
+        bank.create(cid, 1, TokenRange(3, 5))
+    # v2: header is intact, META frame CRC is corrupted -> read_state_meta fails
+    path_v2 = data_dir / "kv" / f"{cid}.0.kvpt"
+    raw = bytearray(path_v2.read_bytes())
+    raw[41] ^= 0xFF
+    path_v2.write_bytes(bytes(raw))
+    shown_v2 = _run("kv", "show", str(cid), "0", "--data-dir", data_arg)
+    assert shown_v2.exit_code == 1
+    assert "cannot read kv checkpoint" in _out(shown_v2)
+    assert "Traceback" not in _out(shown_v2)
+    # v1: corrupt the META frame of a fake checkpoint for chunk 1
+    path_v1 = data_dir / "kv" / f"{cid}.1.kvpt"
+    raw = bytearray(path_v1.read_bytes())
+    raw[41] ^= 0xFF
+    path_v1.write_bytes(bytes(raw))
+    shown_v1 = _run("kv", "show", str(cid), "1", "--data-dir", data_arg)
+    assert shown_v1.exit_code == 1
+    assert "cannot read kv checkpoint" in _out(shown_v1)

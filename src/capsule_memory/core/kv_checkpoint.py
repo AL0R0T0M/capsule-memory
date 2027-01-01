@@ -17,6 +17,13 @@ layers in the target dtype (raw bytes; verified before unpacking on read);
 ``checkpoint_id`` and ``created_at`` are not content and are excluded.
 
 TODO(Post-prototype): real KV prefill / real attention weights instead of hash-generated values.
+
+KVPT v2 (``post-prototype``, issue #13) adds an opaque real-state checkpoint for the
+optional ``llama_cpp`` backend: ``KvCheckpointStateMeta`` + ``KvCheckpointState`` carry raw
+llama.cpp state bytes instead of fake layer matrices. A v2 state is valid for the exact
+token prefix only (same-prefix reuse): ``model_fingerprint``, ``n_ctx``, ``tokenizer_id``,
+``state_sha256`` and ``prefix_sha256`` / ``prefix_token_count`` bind it to one model and
+one prefix. The v1 fake models and hashes above are unchanged.
 """
 
 from __future__ import annotations
@@ -25,6 +32,7 @@ import hashlib
 import json
 import math
 import struct
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -515,3 +523,304 @@ def make_kv_checkpoint(
         created_at=created_at,
     )
     return KvCheckpoint(meta=meta, layers=layers)
+
+
+# --- KVPT v2: opaque real state (llama_cpp, same-prefix only) -----------------------------
+
+KV_STATE_HASH_DOMAIN = b"capsule-memory/kv/v2\0"
+KV_STATE_PREFIX_HASH_DOMAIN = b"capsule-memory/kv/v2\0prefix\0"
+
+
+def _require_non_empty_str(value: object, field: str) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be a string")
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError(f"{field} must not be blank")
+    return stripped
+
+
+def _require_positive_float_or_none(value: object, field: str) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{field} must be a positive number or None")
+    number = float(value)
+    if not math.isfinite(number) or number <= 0.0:
+        raise ValueError(f"{field} must be a positive finite number or None")
+    return number
+
+
+def _require_prefix_tokens(tokens: object) -> tuple[int, ...]:
+    if isinstance(tokens, (str, bytes)) or not isinstance(tokens, Sequence):
+        raise ValueError("prefix_tokens must be a sequence of token ids")
+    result: list[int] = []
+    for token in tokens:
+        if isinstance(token, bool) or not isinstance(token, int):
+            raise ValueError("prefix_tokens must contain integer token ids")
+        if not 0 <= token <= _U32_MAX:
+            raise ValueError(f"prefix token id {token} does not fit into u32")
+        result.append(token)
+    if not result:
+        raise ValueError("prefix_tokens must be non-empty")
+    return tuple(result)
+
+
+def compute_kv_state_sha256(raw_state: bytes) -> str:
+    """SHA-256 of the raw llama.cpp state bytes (``state_sha256`` in KVPT v2 META)."""
+    if not isinstance(raw_state, (bytes, bytearray)):
+        raise ValueError("raw_state must be bytes")
+    return hashlib.sha256(bytes(raw_state)).hexdigest()
+
+
+def compute_prefix_sha256(prefix_tokens: Sequence[int]) -> str:
+    """SHA-256 of the exact llama.cpp token-id prefix (same-prefix guard for KVPT v2)."""
+    tokens = _require_prefix_tokens(prefix_tokens)
+    digest = hashlib.sha256()
+    digest.update(KV_STATE_PREFIX_HASH_DOMAIN)
+    digest.update(json.dumps(list(tokens), separators=(",", ":")).encode("ascii"))
+    return digest.hexdigest()
+
+
+def _state_content_document(
+    *,
+    capsule_id: UUID,
+    chunk_id: int,
+    token_range: TokenRange,
+    model_fingerprint: str,
+    n_ctx: int,
+    rope_theta: float | None,
+    tokenizer_id: str,
+    state_sha256: str,
+    prefix_sha256: str,
+    prefix_token_count: int,
+    dtype: KvCheckpointDtype,
+) -> bytes:
+    """Canonical JSON of the content-defining KVPT v2 state parameters."""
+    document: dict[str, Any] = {
+        "capsule_id": str(capsule_id),
+        "chunk_id": chunk_id,
+        "dtype": dtype.value,
+        "model_fingerprint": model_fingerprint,
+        "n_ctx": n_ctx,
+        "prefix_sha256": prefix_sha256,
+        "prefix_token_count": prefix_token_count,
+        "rope_theta": rope_theta,
+        "state_sha256": state_sha256,
+        "token_range": [token_range.start, token_range.end],
+        "tokenizer_id": tokenizer_id,
+    }
+    return json.dumps(
+        document, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+
+
+def compute_kv_state_content_hash_from_raw(
+    *,
+    capsule_id: UUID,
+    chunk_id: int,
+    token_range: TokenRange,
+    model_fingerprint: str,
+    n_ctx: int,
+    rope_theta: float | None,
+    tokenizer_id: str,
+    state_sha256: str,
+    prefix_sha256: str,
+    prefix_token_count: int,
+    dtype: KvCheckpointDtype,
+    raw_state: bytes,
+) -> str:
+    """SHA-256 over the v2 meta parameters + raw state bytes (domain ``kv/v2``).
+
+    The reader verifies this hash against the raw decompressed state frame before
+    returning the checkpoint; ``checkpoint_id`` and ``created_at`` are not content.
+    """
+    capsule_id = _require_uuid7(capsule_id, "capsule_id")
+    chunk_id = _require_int(chunk_id, "chunk_id", minimum=0)
+    token_range = _require_token_range(token_range)
+    model_fingerprint = _require_hash(model_fingerprint, "model_fingerprint")
+    n_ctx = _require_int(n_ctx, "n_ctx", minimum=1)
+    rope_theta = _require_positive_float_or_none(rope_theta, "rope_theta")
+    tokenizer_id = _require_non_empty_str(tokenizer_id, "tokenizer_id")
+    state_sha256 = _require_hash(state_sha256, "state_sha256")
+    prefix_sha256 = _require_hash(prefix_sha256, "prefix_sha256")
+    prefix_token_count = _require_int(prefix_token_count, "prefix_token_count", minimum=1)
+    dtype = _require_dtype(dtype)
+    if not isinstance(raw_state, (bytes, bytearray)):
+        raise ValueError("raw_state must be bytes")
+    digest = hashlib.sha256()
+    digest.update(KV_STATE_HASH_DOMAIN)
+    digest.update(
+        _state_content_document(
+            capsule_id=capsule_id,
+            chunk_id=chunk_id,
+            token_range=token_range,
+            model_fingerprint=model_fingerprint,
+            n_ctx=n_ctx,
+            rope_theta=rope_theta,
+            tokenizer_id=tokenizer_id,
+            state_sha256=state_sha256,
+            prefix_sha256=prefix_sha256,
+            prefix_token_count=prefix_token_count,
+            dtype=dtype,
+        )
+    )
+    digest.update(b"\0")
+    digest.update(bytes(raw_state))
+    return digest.hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class KvCheckpointStateMeta:
+    """KVPT v2 META: binds opaque llama.cpp state to model, context and token prefix."""
+
+    checkpoint_id: UUID
+    capsule_id: UUID
+    chunk_id: int
+    token_range: TokenRange
+    model_fingerprint: str
+    n_ctx: int
+    rope_theta: float | None
+    tokenizer_id: str
+    state_sha256: str
+    prefix_sha256: str
+    prefix_token_count: int
+    dtype: KvCheckpointDtype
+    content_hash: str
+    created_at: datetime
+
+    def __post_init__(self) -> None:
+        _require_uuid7(self.checkpoint_id, "checkpoint_id")
+        _require_uuid7(self.capsule_id, "capsule_id")
+        _require_int(self.chunk_id, "chunk_id", minimum=0)
+        _require_token_range(self.token_range)
+        _require_hash(self.model_fingerprint, "model_fingerprint")
+        _require_int(self.n_ctx, "n_ctx", minimum=1)
+        object.__setattr__(
+            self, "rope_theta", _require_positive_float_or_none(self.rope_theta, "rope_theta")
+        )
+        object.__setattr__(
+            self, "tokenizer_id", _require_non_empty_str(self.tokenizer_id, "tokenizer_id")
+        )
+        _require_hash(self.state_sha256, "state_sha256")
+        _require_hash(self.prefix_sha256, "prefix_sha256")
+        _require_int(self.prefix_token_count, "prefix_token_count", minimum=1)
+        object.__setattr__(self, "dtype", _require_dtype(self.dtype))
+        _require_hash(self.content_hash, "content_hash")
+        _require_aware(self.created_at, "created_at")
+
+
+@dataclass(frozen=True, slots=True)
+class KvCheckpointState:
+    """KVPT v2 checkpoint: META + raw llama.cpp state bytes (opaque, same-prefix only)."""
+
+    meta: KvCheckpointStateMeta
+    state: bytes
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.meta, KvCheckpointStateMeta):
+            raise ValueError("meta must be a KvCheckpointStateMeta")
+        if not isinstance(self.state, (bytes, bytearray)):
+            raise ValueError("state must be bytes")
+        raw = bytes(self.state)
+        if not raw:
+            raise ValueError("state must be non-empty")
+        object.__setattr__(self, "state", raw)
+        if compute_kv_state_sha256(raw) != self.meta.state_sha256:
+            raise ValueError("state bytes do not match meta.state_sha256")
+
+    @property
+    def checkpoint_id(self) -> UUID:
+        """UUIDv7 of this state checkpoint."""
+        return self.meta.checkpoint_id
+
+    @property
+    def capsule_id(self) -> UUID:
+        """Capsule the checkpoint belongs to."""
+        return self.meta.capsule_id
+
+    @property
+    def chunk_id(self) -> int:
+        """Chunk of the capsule associated with this state checkpoint."""
+        return self.meta.chunk_id
+
+    @property
+    def token_range(self) -> TokenRange:
+        """Capsule chunk token range associated with this state checkpoint."""
+        return self.meta.token_range
+
+    @property
+    def content_hash(self) -> str:
+        """Stored v2 content hash (meta + raw state bytes)."""
+        return self.meta.content_hash
+
+
+def make_kv_state_checkpoint(
+    *,
+    capsule_id: UUID,
+    chunk_id: int,
+    token_range: TokenRange,
+    created_at: datetime,
+    state: bytes,
+    model_fingerprint: str,
+    n_ctx: int,
+    rope_theta: float | None,
+    tokenizer_id: str,
+    prefix_tokens: Sequence[int],
+    dtype: KvCheckpointDtype = KvCheckpointDtype.FLOAT32,
+    checkpoint_id: UUID | None = None,
+) -> KvCheckpointState:
+    """Assemble a KVPT v2 state checkpoint from raw llama.cpp state bytes.
+
+    ``prefix_tokens`` are the exact llama.cpp token ids whose KV state is captured; they
+    are reduced to ``prefix_sha256`` + ``prefix_token_count`` in META (the tokens
+    themselves are not stored).
+    """
+    capsule_id = _require_uuid7(capsule_id, "capsule_id")
+    chunk_id = _require_int(chunk_id, "chunk_id", minimum=0)
+    token_range = _require_token_range(token_range)
+    _require_aware(created_at, "created_at")
+    if not isinstance(state, (bytes, bytearray)):
+        raise ValueError("state must be bytes")
+    raw_state = bytes(state)
+    if not raw_state:
+        raise ValueError("state must be non-empty")
+    model_fingerprint = _require_hash(model_fingerprint, "model_fingerprint")
+    n_ctx = _require_int(n_ctx, "n_ctx", minimum=1)
+    rope_theta = _require_positive_float_or_none(rope_theta, "rope_theta")
+    tokenizer_id = _require_non_empty_str(tokenizer_id, "tokenizer_id")
+    dtype = _require_dtype(dtype)
+    tokens = _require_prefix_tokens(prefix_tokens)
+    prefix_sha = compute_prefix_sha256(tokens)
+    state_sha = compute_kv_state_sha256(raw_state)
+    content_hash = compute_kv_state_content_hash_from_raw(
+        capsule_id=capsule_id,
+        chunk_id=chunk_id,
+        token_range=token_range,
+        model_fingerprint=model_fingerprint,
+        n_ctx=n_ctx,
+        rope_theta=rope_theta,
+        tokenizer_id=tokenizer_id,
+        state_sha256=state_sha,
+        prefix_sha256=prefix_sha,
+        prefix_token_count=len(tokens),
+        dtype=dtype,
+        raw_state=raw_state,
+    )
+    meta = KvCheckpointStateMeta(
+        checkpoint_id=checkpoint_id if checkpoint_id is not None else uuid7(),
+        capsule_id=capsule_id,
+        chunk_id=chunk_id,
+        token_range=token_range,
+        model_fingerprint=model_fingerprint,
+        n_ctx=n_ctx,
+        rope_theta=rope_theta,
+        tokenizer_id=tokenizer_id,
+        state_sha256=state_sha,
+        prefix_sha256=prefix_sha,
+        prefix_token_count=len(tokens),
+        dtype=dtype,
+        content_hash=content_hash,
+        created_at=created_at,
+    )
+    return KvCheckpointState(meta=meta, state=raw_state)

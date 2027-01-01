@@ -382,6 +382,63 @@ BODY
   `kv_checkpoint_ref` remains null (`TODO(Post-prototype): embed checkpoint ref in capsule file
   when format v2 is introduced`). The "chunk → checkpoint" link is stored in the index
   (`chunks.kv_checkpoint_path`), not in the capsule.
+
+### KVPT v2 — real state (post-prototype `2.0.0.dev0`, issue #13)
+
+Same 40-byte header with `version=2` (header validation accepts versions 1 and 2; any
+other value → `UnsupportedVersionError`). V1 fake-matrix artifacts and the v1 API
+(`write`, `read_meta`, `read_chunk_table`, `read_layer`, `read_all`) are unchanged; v2 is
+written/read with `KvCheckpointWriter.write_state` / `KvCheckpointReader.read_state` /
+`read_state_meta`, and calling a v1 method on a v2 file (or vice versa) raises
+`UnsupportedVersionError`.
+
+```
+HEADER (40 bytes, version=2)
+META_FRAME    zstd(msgpack(KvCheckpointStateMeta))
+CHUNK_TABLE   count=1 + one 24-byte record (chunk_id=0, data_offset, comp_len,
+              uncomp_len, checksum CRC32 of the state frame)
+STATE_DATA    ONE zstd frame with opaque raw llama.cpp state bytes
+```
+
+* `KvCheckpointStateMeta`: `checkpoint_id` (UUIDv7), `capsule_id`, `chunk_id`,
+  `token_range`, `model_fingerprint` (SHA-256 of the GGUF file bytes),
+  `n_ctx`, `rope_theta` (optional positive float or `None`), `tokenizer_id`,
+  `state_sha256` (SHA-256 of raw state bytes), `prefix_sha256` + `prefix_token_count`
+  (same-prefix guard: SHA-256 and length of the exact llama.cpp token-id prefix),
+  `dtype` (kept field, default `float32`), `content_hash`, `created_at`.
+* `state_sha256` is verified against the raw decompressed state bytes before returning;
+  `content_hash` = SHA-256 over domain `capsule-memory/kv/v2\0` + canonical JSON of the
+  content fields (ids/created_at excluded) + `\0` + raw state bytes. V1 hashes/bytes are
+  not touched. CRC32 per section, truncation, duplicate/extra table entries and tampered
+  hashes → `FormatError`/`CorruptDataError`. Partial layer reads are a v1 feature; a v2
+  state is atomic opaque bytes (single frame, no layer slicing).
+* **Same-prefix only:** a v2 state is a snapshot of one llama.cpp context for one exact
+  token prefix. It is bound to `model_fingerprint`, `n_ctx`, `tokenizer_id`, `rope_theta`
+  (when both sides know it) and `prefix_sha256`/`prefix_token_count`; it must never be
+  spliced into the middle of another context. It is not universal KV memory.
+* **Backend hooks (`runtime/llm_llama_cpp.py`):** `model_fingerprint()` (streaming
+  SHA-256 of the GGUF, cached; does not load the model), `tokenizer_id()`,
+  `n_ctx`, `rope_theta()` (from `llama.rope.freq_base` metadata when present),
+  `tokenize_text()`, `save_state()`/`load_state()` (in-memory through
+  `llama_cpp.Llama`), and `capture_prefix_state(text)` (tokenize, reset, `eval(prefix)`,
+  `save_state()`, reset). `generate()` is unchanged. Native `state_save_file` /
+  `state_load_file` persistence remains issue #38.
+* **Bank and executor (opt-in):** `Settings.kv_real_state=False` by default (env
+  `CAPSULE_MEMORY_KV_REAL_STATE`); the real branch is used only when
+  `llm_backend="llama_cpp"` (otherwise warning `kv_real_state_ignored` and the old path).
+  `KvCheckpointBank.create_real_state(...)` writes a v2 artifact atomically and links the
+  chunk via `set_kv_checkpoint` (no schema change); `load_real_state(...)` validates
+  KVPT v2, identity, fingerprint/`n_ctx`/tokenizer/RoPE/prefix and raises
+  `KVCheckpointIncompatibleError` on mismatch (a v1 fake artifact is incompatible with
+  real KV; a lost file resets the link + `KvCheckpointNotFoundError`). In
+  `TurnExecutor._demand_load_kv` with real enabled: existing compatible v2 → load state
+  into the backend (`kv_real_state_loaded`); otherwise prefill = `capture_prefix_state`
+  for the capsule snippet → `kv_real_state_created`. Any incompatibility/failure logs
+  `kv_real_state_load_failed`/`kv_real_prefill_failed`/`kv_real_state_tokenize_failed`
+  and falls back to the existing fake v1 path. With `False` (default) demo numbers and
+  v1 behavior are byte-for-byte unchanged. Prefetched v1 fake checkpoints are not treated
+  as real state. CLI `kv show` prints v2 meta/state frame; `kv create` stays fake v1.
+  Slow test with a real GGUF skips without the package or model.
 ## Index (`index/`)
 
 ### Schema (`schema.sql`)
@@ -1096,8 +1153,9 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   `TurnOutput.llm_backend` (`"fake"` default) / `TurnOutput.llm_model` (`None` default);
   `turn_completed`/`capsule_created` logs carry both fields. `model_id` keeps its previous
   meaning (`settings.model_id`). CLI: `llm status` and `llm generate TEXT`.
-* Real KV values, real attention for `attention_ema` and real LoRA training/composition
-  remain `TODO(Post-prototype)`; KVPT stays fake.
+* Real KV for `llama_cpp` is opt-in on the `post-prototype` branch (KVPT v2, same-prefix
+  only; see "KVPT v2" in the KV format section); fake KV stays the default. Real attention
+  for `attention_ema` and real LoRA training/composition remain `TODO(Post-prototype)`.
 
 ### Slice selection in `TurnExecutor`
 
@@ -1428,6 +1486,10 @@ deterministic mock answer; `CAPSULE_MEMORY_LLM_BACKEND=ollama` selects Ollama.
      `chunk_embeddings_dim_mismatch`, `adapter_embeddings_rebuilt`, `embeddings_rebuilt` are visible.
      The mini-DB does not affect the files/summary of the main session.
 ## KV checkpoints and prefetch (Phase 4)
+
+This section describes the default Phase 4 fake KV model. The opt-in KVPT v2 real state
+for `llama_cpp` (`kv_real_state`, same-prefix) is described in "KVPT v2 — real state" in
+the KVPT format section above.
 
 ### Domain and fake layers (`core/kv_checkpoint.py`)
 
@@ -1867,7 +1929,7 @@ with the justifications below remain.
 | Reproducible Ollama generation (`llm_seed`) ([#33](https://github.com/AL0R0T0M/capsule-memory/issues/33)) | `OllamaBackend` does not expose a seed option; repeats estimate sampling variability but cannot be reproduced exactly. Needs an optional `llm_seed` setting, `/api/generate` plumbing and benchmark/CLI flags; default behavior stays unchanged | `config.py`, `runtime/llm_ollama.py`, `runtime/llm.py`, `benchmarks2/run.py` |
 | MoE | Not related to capsule memory mechanics; requires a real MoE model and expert router | — |
 | Real attention for `attention_ema` ([#14](https://github.com/AL0R0T0M/capsule-memory/issues/14)) | Requires real attention weights from the LLM; the prototype uses a proxy EMA by access | `cache/slice_cache.py`, `cache/eviction.py` |
-| Real KV values (prefill/attention) instead of SHAKE-256 fake layers ([#13](https://github.com/AL0R0T0M/capsule-memory/issues/13)) | Requires a real model; the KVPT structure and demand-load policy are validated on fake layers | `core/kv_checkpoint.py`, `format/kv_checkpoint.py` |
+| Real KV for other backends / per-layer K/V ([#13](https://github.com/AL0R0T0M/capsule-memory/issues/13)) | Opt-in KVPT v2 real state for `llama_cpp` is implemented on the `post-prototype` branch (`2.0.0.dev0`; same-prefix only, in-memory state; v1 fake remains the default). Real per-layer K/V for `transformers`, native llama.cpp state files (#38) and promotion to `main` remain post-prototype | `core/kv_checkpoint.py`, `format/kv_checkpoint.py`, `runtime/llm_llama_cpp.py`, `runtime/kv_checkpoint_bank.py`, `runtime/executor.py` |
 | `kv_checkpoint_ref` in `CHUNK_TABLE` (capsule format v2) | The "chunk → KV checkpoint" link works fully through the index (`chunks.kv_checkpoint_path`, source of truth); changing capsule format v1 was not required | `format/kv_checkpoint.py`, `format/header.py` |
 | HTTP/API, Docker, k8s, distribution, Postgres/Redis/Celery/Kafka | The prototype is single-process SQLite + files; operational plumbing/scaling is outside the prototype's task | — |
 | Encryption (`enc_id=0x00` reserved) | Removed in Phase 1 as out of scope; any other value → `UnsupportedFeatureError` | `format/header.py` |
