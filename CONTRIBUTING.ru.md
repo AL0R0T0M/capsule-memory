@@ -62,9 +62,10 @@ uv run pytest -m slow
 | Issue | Метки | Область / где | Размер | Критерий готовности |
 |---|---|---|---|---|
 | [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — выделить standalone core-библиотеку | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | core-пакет с минимальными зависимостями и документированным API, обратно совместимые импорты `capsule_memory`, тесты границ импорта |
+| [#33](https://github.com/AL0R0T0M/capsule-memory/issues/33) — опциональный `llm_seed` для воспроизводимой генерации Ollama | `enhancement`, `help wanted` | `config.py`, `runtime/llm_ollama.py`, `runtime/llm.py`, `benchmarks2/run.py` | Medium | опциональный `llm_seed`, передаваемый в Ollama `/api/generate` (плюс флаги CLI/benchmark), дефолт не меняется; mock + slow-тесты, docs EN/RU |
 
-Research/hard-пункты (#13–#18) перечислены в таблице `TODO(Post-prototype)` и не являются
-good first issues.
+Research/hard-пункты (#13–#18, #38) перечислены в таблице `TODO(Post-prototype)` и не
+являются good first issues.
 
 ## Процесс работы
 

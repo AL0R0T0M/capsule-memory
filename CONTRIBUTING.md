@@ -61,9 +61,10 @@ issue before starting a large PR.
 | Issue | Labels | Area / where | Size | What success looks like |
 |---|---|---|---|---|
 | [#21](https://github.com/AL0R0T0M/capsule-memory/issues/21) — extract standalone core library | `enhancement`, `help wanted` | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` | Hard | minimal-dependency core package with documented API, backward-compatible `capsule_memory` imports and import-boundary tests |
+| [#33](https://github.com/AL0R0T0M/capsule-memory/issues/33) — optional `llm_seed` for reproducible Ollama generation | `enhancement`, `help wanted` | `config.py`, `runtime/llm_ollama.py`, `runtime/llm.py`, `benchmarks2/run.py` | Medium | optional `llm_seed` passed to Ollama `/api/generate` (plus CLI/benchmark flags), default unchanged; mock + slow tests, docs EN/RU |
 
-Research/hard items (#13–#18) are tracked in the `TODO(Post-prototype)` table and are not
-good first issues.
+Research/hard items (#13–#18, #38) are tracked in the `TODO(Post-prototype)` table and are
+not good first issues.
 
 ## Workflow
 

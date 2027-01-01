@@ -9,10 +9,12 @@ from capsule_memory.runtime.llm_openai_compat import OpenAICompatBackend
 
 
 def create_llm_backend(settings: Settings) -> LLMBackend:
-    """Build the fake, Ollama or llama.cpp backend selected by ``settings.llm_backend``.
+    """Build the chosen LLM backend (fake, Ollama, llama.cpp or OpenCode Go).
 
     ``fake`` (default) -> deterministic :class:`FakeLLMBackend`; ``ollama`` ->
-    :class:`OllamaBackend` (``Settings.llm_*``); ``opencode_go`` ->
+    :class:`OllamaBackend` (``Settings.llm_*``); ``llama_cpp`` ->
+    :class:`~capsule_memory.runtime.llm_llama_cpp.LlamaCppBackend` (optional
+    ``llama-cpp-python`` extra, local GGUF via ``llm_model_path``); ``opencode_go`` ->
     :class:`OpenAICompatBackend` (OpenCode Go subscription; key from env
     ``OPENCODE_API_KEY`` only). No silent fallback to fake: an unavailable real backend
     raises :class:`~capsule_memory.core.llm.LLMUnavailableError` on ``check_available()`` /

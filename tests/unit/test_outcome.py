@@ -50,7 +50,8 @@ def test_detect_signal_negative_has_priority() -> None:
 
 
 def test_detect_signal_is_substring_based_and_crude() -> None:
-    # Documents the known crudeness of the heuristic (TODO(Post-prototype): semantic detector).
+    # Documents the known crudeness of the keyword heuristic; the anchor-based semantic
+    # detector (runtime/outcome_detector.py) is tested separately.
     assert detect_signal("удача", positive=POSITIVE, negative=NEGATIVE) is Signal.POSITIVE
 
 
