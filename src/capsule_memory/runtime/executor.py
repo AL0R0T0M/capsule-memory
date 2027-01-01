@@ -863,24 +863,60 @@ class TurnExecutor:
         """Pick capsules: session history + ANN hits + SEMANTIC_KNN expansion.
 
         Draft capsules are visible to the router (fresh context); archived ones never are.
+        With ``outcome_aware_routing=True`` (issue #28), ``failed`` capsules are excluded on
+        every path and ``confirmed``/``inferred`` win score ties over ``draft``/``unknown``.
+        Default ``False`` keeps the historical routing unchanged.
         """
         top_k = self._settings.router_top_k
+        outcome_aware = self._settings.outcome_aware_routing
         candidates: dict[UUID, RouteCandidate] = {}
+        priorities: dict[UUID, int] = {}
 
-        def consider(capsule_id: UUID, score: float, source: str) -> None:
+        def consider(capsule_id: UUID, score: float, source: str, priority: int = 0) -> None:
             existing = candidates.get(capsule_id)
             if existing is None or score > existing.score:
                 candidates[capsule_id] = RouteCandidate(
                     capsule_id=capsule_id, score=score, source=source
                 )
+                priorities[capsule_id] = priority
+
+        def outcome_priority(record: CapsuleRow) -> int:
+            # Tie-break only (after score): confirmed/inferred ahead of draft/unknown.
+            if record.outcome in (Outcome.CONFIRMED, Outcome.INFERRED):
+                return 0
+            return 1
+
+        def excluded_outcome(record: CapsuleRow) -> bool:
+            return outcome_aware and record.outcome is Outcome.FAILED
 
         latest = self._repository.latest_in_session(self._session_id)
-        if latest is not None and latest.content_status is not ContentStatus.ARCHIVED:
-            consider(latest.capsule_id, 1.0, "history")
+        if (
+            latest is not None
+            and latest.content_status is not ContentStatus.ARCHIVED
+            and not excluded_outcome(latest)
+        ):
+            consider(
+                latest.capsule_id,
+                1.0,
+                "history",
+                outcome_priority(latest) if outcome_aware else 0,
+            )
 
-        ann_hits = self._repository.find_similar(query, top_k)
+        # With outcome filtering enabled, fetch a wider ANN window so excluded failed hits
+        # do not starve the top-k; with the default flag the historical top_k query is kept.
+        ann_fetch = max(top_k * 4, 16) if outcome_aware else top_k
+        ann_hits = [
+            hit
+            for hit in self._repository.find_similar(query, ann_fetch)
+            if not excluded_outcome(hit.record)
+        ]
         for hit in ann_hits:
-            consider(hit.capsule_id, max(0.0, hit.score), "ann")
+            consider(
+                hit.capsule_id,
+                max(0.0, hit.score),
+                "ann",
+                outcome_priority(hit.record) if outcome_aware else 0,
+            )
 
         for hit in ann_hits:
             neighbors = self._repository.neighbors(
@@ -890,11 +926,33 @@ class TurnExecutor:
                 if neighbor_id in candidates:
                     continue
                 record = self._repository.get_capsule(neighbor_id)
-                if record is None or record.content_status is ContentStatus.ARCHIVED:
+                if (
+                    record is None
+                    or record.content_status is ContentStatus.ARCHIVED
+                    or excluded_outcome(record)
+                ):
                     continue
-                consider(neighbor_id, 0.5 * max(0.0, hit.score), "semantic_knn")
+                consider(
+                    neighbor_id,
+                    0.5 * max(0.0, hit.score),
+                    "semantic_knn",
+                    outcome_priority(record) if outcome_aware else 0,
+                )
 
-        ranked = sorted(candidates.values(), key=lambda item: (-item.score, str(item.capsule_id)))
+        if outcome_aware:
+            ranked = sorted(
+                candidates.values(),
+                key=lambda item: (
+                    -item.score,
+                    priorities.get(item.capsule_id, 1),
+                    str(item.capsule_id),
+                ),
+            )
+        else:
+            ranked = sorted(
+                candidates.values(),
+                key=lambda item: (-item.score, str(item.capsule_id)),
+            )
         return ranked[:top_k]
 
     # --- slices ----------------------------------------------------------------------------

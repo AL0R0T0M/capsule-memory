@@ -130,8 +130,10 @@ human-задачи); методология, результаты, сырой а
 измеряет»). Follow-up [issue #25](https://github.com/AL0R0T0M/capsule-memory/issues/25) реализован в `benchmarks2/` и описан в
 `docs/BENCHMARK2.md` / `.ru.md`: 20/20 детерминированных системных проверок проходят для
 механики provenance/GC/НСИ/outcome, а 8 multi-session LLM-задач не показывают прироста C
-над B (по 8/8); outcome-aware routing и provenance/NSI-статус в LLM-контексте остаются
-follow-up [#28](https://github.com/AL0R0T0M/capsule-memory/issues/28) / [#29](https://github.com/AL0R0T0M/capsule-memory/issues/29). Прототип остаётся закрытым.
+над B (по 8/8); outcome-aware routing реализован в opt-in-виде
+([#28](https://github.com/AL0R0T0M/capsule-memory/issues/28)), а provenance/NSI-статус
+в LLM-контексте остаётся follow-up
+([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)). Прототип остаётся закрытым.
 
 ## Диаграмма слоёв
 
@@ -1588,7 +1590,9 @@ TurnInput(text, group_id=None, adapter_ids=(), agent_id=None)
   │     trace += adapter_applied (после user); TurnOutput.applied_adapters, routing_source
   ├─ 1. Router: последняя капсула сессии (1.0, "history") + ANN top-k ("ann", текстовое
   │     пространство) + соседи хитов по SEMANTIC_KNN ("semantic_knn", 0.5*score); archived
-  │     исключаются; stale и draft видны; топ router_top_k
+  │     исключаются; stale и draft видны; топ router_top_k; при
+  │     outcome_aware_routing=True failed-капсулы исключаются на всех путях, а
+  │     confirmed/inferred выигрывают только равенство score у draft/unknown (затем capsule_id)
   ├─ 2. Demand load (на каждую routed-капсулу): PrefetchCache.get -> при хите запись
   │     инвалидируется и prefetch_hit=True (токены срезов берутся из распакованной
   │     Capsule в записи, если она есть); KV-чекпоинты для чанков, реально читаемых
@@ -1654,6 +1658,14 @@ fallback на fake нет); внедрённый `llm_backend` использу�
 иначе позитив → `confirmed`; иначе был хотя бы один наблюдённый ход → `inferred`; иначе
 `unknown`. Ход после истечения окна не считается наблюдением; финализированный outcome
 неизменяем, final хранится в SQLite (файл капсулы сохраняет `draft`). Router видит `draft`.
+С issue #28 opt-in outcome-aware routing (`outcome_aware_routing=False` по умолчанию) делает
+outcome видимым для `_route()`: `failed`-капсулы исключаются из history, ANN-хитов и
+соседей `SEMANTIC_KNN`; `confirmed`/`inferred` выигрывают только равенство score у
+`draft`/`unknown` (ключ сортировки `(-score, outcome_priority, capsule_id)`); числового
+boost или band-priority нет, поэтому confirmed с меньшим score не обходит более релевантный
+draft. При включённом флаге окно ANN расширяется до `max(top_k * 4, 16)` до фильтрации,
+чтобы failed-хиты не обнуляли top-k. `archived`-капсулы никогда не маршрутизируются.
+Дефолт `False` сохраняет историческое routing и demo-числа.
 Prefetch с Фазы 4 по умолчанию outcome не фильтрует (см. «Prefetch»): `draft`-капсулы —
 основные цели спекулятивной загрузки; `archived`/отсутствующие исключаются; с Фазы 5
 фильтр по outcome цели включается настройкой `prefetch_skip_outcomes` (по умолчанию пусто).
@@ -1770,7 +1782,9 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 `llm_base_url="http://localhost:11434"` (http/https URL), `llm_n_ctx=4096` (≥ 1),
 `llm_max_tokens=512` (≥ 1), `llm_temperature=0.0` (∈ [0, 2]),
 `llm_timeout_seconds=60.0` (> 0); существующие дефолты не меняются; env-переопределения
-используют префикс `CAPSULE_MEMORY_*`.
+используют префикс `CAPSULE_MEMORY_*`. Issue #28 добавляет
+`outcome_aware_routing: bool = False` (env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`);
+дефолт сохраняет историческое routing.
 
 ## Закрытые фазы (кратко)
 
@@ -1814,7 +1828,6 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 | Мульти-сигнальный outcome с provenance и temporal validity ([#17](https://github.com/AL0R0T0M/capsule-memory/issues/17)) | Один `Outcome` из одного сигнала не хранит provenance/confidence по сигналам (`task_success`, `answer_quality`, `evidence_quality`, `reproducibility`, `confidence`) и `last_verified_at` / `valid_until`; устаревшие факты выглядят свежими | `runtime/outcome.py`, `runtime/outcome_detector.py`, `core/capsule.py`, `core/status.py`, `format/codec.py`, `index/schema.sql` |
 | Граница доверия: provenance ≠ trust ([#18](https://github.com/AL0R0T0M/capsule-memory/issues/18)) | Provenance говорит, откуда пришёл контент, но не что ему безопасно следовать; недоверенная память может нести prompt injection, устаревшие инструкции или контент другого агента; меток доверия и политики фильтрации пока нет | `core/capsule.py`, `runtime/router.py`, `runtime/executor.py`, `runtime/prefetch.py`, новый модуль trust-политики/аудита |
 | Выделение standalone core-библиотеки ([#21](https://github.com/AL0R0T0M/capsule-memory/issues/21)) | Капсулы/формат/граф/НСИ/GC сейчас поставляются внутри полного пакета с runtime/CLI/опциональными эмбеддингами; выделение — упаковочная работа для переиспользования вне прототипа | `core/`, `format/`, `index/`, `nsi/`, `gc/`, `pyproject.toml` |
-| Outcome-aware routing ([#28](https://github.com/AL0R0T0M/capsule-memory/issues/28)) | Benchmark 2 показал, что `_route()` игнорирует outcome: failed-капсула всё ещё может быть выбрана. `prefetch_skip_outcomes` фильтрует только кандидатов prefetch, а не ранжирование retrieval | `runtime/executor.py` (`_route`), `benchmarks2/` |
 | Provenance/NSI-статус в LLM-контексте ([#29](https://github.com/AL0R0T0M/capsule-memory/issues/29)) | Реальный LLM-контекст содержит только историю/текст payload; dangling provenance и состояние резолва НСИ не передаются, поэтому LLM-ответы не могут их использовать | `runtime/executor.py`, `core/llm.py`, `benchmarks2/` |
 
 Примечания: `hnswlib` — optional extra (нет wheel для Windows/cp312), дефолт `faiss-cpu`,

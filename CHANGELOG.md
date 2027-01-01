@@ -15,6 +15,14 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
 ### Added
 
+- Opt-in outcome-aware routing (#28): `Settings.outcome_aware_routing` (default `False`,
+  env `CAPSULE_MEMORY_OUTCOME_AWARE_ROUTING`). When enabled, `_route()` excludes
+  `failed` capsules on all paths (session history, ANN hits, `SEMANTIC_KNN` neighbors,
+  widening the ANN fetch window before filtering) and breaks score ties in favor of
+  `confirmed`/`inferred` over `draft`/`unknown` (then `capsule_id`). No numeric boost or
+  band priority; `archived` is never routed; default `False` keeps the previous routing
+  and demo numbers unchanged. Docs/architecture updated; new
+  `tests/unit/runtime/test_outcome_routing.py`.
 - Opt-in `bfloat16` storage for ADPT and KVPT (#19): two-byte little-endian
   values, direct binary64 round-to-nearest-even, finite overflow validation,
   CLI/Settings selection, and matching KV prefetch size accounting. Existing

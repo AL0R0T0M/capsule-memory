@@ -320,8 +320,9 @@ Capsule Memory — **закрытый референсный прототип** 
 
 Второй бенчмарк, [docs/BENCHMARK2.ru.md](docs/BENCHMARK2.ru.md), проверяет различающие
 возможности: 20 детерминированных системных проверок (provenance/GC/NSI/outcome)
-проходят, а 8 multi-session LLM-задач не показывают прироста C над B (по 8/8); gap'ы
-outcome-aware routing и provenance/NSI-статуса отслеживаются в #28 и #29.
+проходят, а 8 multi-session LLM-задач не показывают прироста C над B (по 8/8);
+outcome-aware routing реализован в opt-in-виде (#28), а gap provenance/NSI-статуса
+отслеживается в #29.
 
 ## Что НЕ сделано (честно)
 
