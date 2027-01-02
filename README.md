@@ -225,8 +225,29 @@ raise `LLMUnavailableError` with hints. The default backend remains fake.
 > llama-cpp`); normal `uv sync`/CI never installs it. In `uv.lock` it is an sdist (~79 MB,
 > no wheel), so installing the extra may require a C/C++ toolchain — on Windows, MSVC
 > Build Tools; GPU builds depend on the wheel/backend selected for `llama-cpp-python`.
-> Persistent native state files (`state_save_file`/`state_load_file`) are not implemented
-> yet; see [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38).
+
+### Native llama.cpp state
+
+With the GGUF path set above, opt in explicitly from Python.
+
+```python
+from capsule_memory.config import Settings
+from capsule_memory.runtime.llm_llama_cpp import LlamaCppBackend
+
+settings = Settings(llm_backend="llama_cpp")
+backend = LlamaCppBackend(settings)
+backend.generate("Once upon a time")
+backend.state_save_file("session.cmll")
+del backend
+restored = LlamaCppBackend(settings)
+restored.state_load_file("session.cmll")
+```
+
+Load only trusted local files. Snapshots can contain private prompt data.
+The checksum detects corruption but cannot authenticate the source. Each call
+reads the entire GGUF for SHA-256. Use the same llama-cpp-python version, context
+size and GPU layer count. The snapshot restores model context for prefix reuse.
+Pass your prompt as usual. Conversation history, capsules and KVPT remain separate.
 
 ## Real local LLM (Ollama)
 
