@@ -79,8 +79,11 @@ extra chat model if `/models` exposes one, otherwise the answer model as single 
 `--no-judge`, `--repeats`, `--seed`, `--embed-backend hash|fastembed`, `--top-k`,
 `--max-context-chars`, `--answer-max-tokens`, `--temperature`, `--capsule-variant`,
 `--full-l1`, `--lme-answerable`, `--lme-abstention`, `--locomo-normal`,
-`--locomo-adversarial`, `--bootstrap-resamples`, `--bootstrap-seed`, `--lme-file`,
-`--locomo-file`, `--no-download`.
+`--locomo-adversarial`, `--locomo-dialogues`, `--bootstrap-resamples`, `--bootstrap-seed`,
+`--lme-file`, `--locomo-file`, `--no-download`, `--workers N` (parallel answer/judge calls
+per episode; default 1). The chat client sends the required `x-opencode-session` header and
+retries transient transport errors; judge calls use 256 max tokens (reasoning models need
+room for reasoning before the YES/NO answer).
 
 ### Resumability and rate limits
 

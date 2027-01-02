@@ -52,6 +52,20 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   tests + slow live smoke (skips without key/dataset), `docs/BENCHMARK3.md`/`.ru.md`
   methodology (results/`docs/BENCHMARK3_RESULTS.json` follow in the results PR), CI ruff
   includes `benchmarks3`.
+- Benchmark 3 pilot results (`docs/BENCHMARK3_RESULTS.json`, `docs/BENCHMARK3.md`/`.ru.md`):
+  sanitized report of L1 pilot (LongMemEval 1 answerable + 1 abstention, LoCoMo 1 dialogue
+  with 1 normal + 1 adversarial; 4 systems × 2 repeats = 32 trials; `deepseek-v4.1-flash`
+  answer + two LLM judges `deepseek-v4.1-flash`/`mimo-v2.6-flash`; hash embeddings),
+  L2 synthetic differentiators (20 tasks × 4 systems × 2 repeats = 160 trials; 94
+  completed, 66 `not supported`; deterministic checks only) and L3 operational metrics
+  (126 completed trials, 190 API calls). `capsule_memory:C_full` 36/40 (90.0%) on L2 vs
+  12/18 (66.7%) on baseline-supported tasks, with a real trust-boundary failure (answered
+  an injected WiFi password) and two heuristic abstention-detector false negatives; L1
+  pilot shows no Capsule Memory advantage (tied on LongMemEval 2/4, below `fullcontext`
+  2/4 vs 4/4 on LoCoMo). Agreed reduced L1, full L1 and BEAM are `not measured (budget /
+  gateway latency)`; competitors `not measured (no key/SDK)`. Harness: OpenCode Go
+  `x-opencode-session` header, transient transport retries, judge max tokens 256,
+  `--workers` parallel calls, `--locomo-dialogues` limit, judge latency aggregation fix.
 
 ## [1.1.0] - 2027-01-01
 

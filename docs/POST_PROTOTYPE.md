@@ -86,8 +86,8 @@ for them adapters stay metadata and KV checkpoints stay fake or absent.
 
 ## Phase 2 — Benchmark 3
 
-Benchmark 3 (`benchmarks3/`, results under `docs/POST_PROTOTYPE_RESULTS/`) builds on
-Benchmark 2 with three levels:
+Benchmark 3 (`benchmarks3/`, results in `docs/BENCHMARK3_RESULTS.json` and
+`docs/BENCHMARK3.md`/`.ru.md`) builds on Benchmark 2 with three levels:
 
 - **L1 — public tasks:** reproducible public datasets/prompts, multiple models, fixed
   seeds where available (`llm_seed`, #33), per-task and aggregate quality.
@@ -97,9 +97,12 @@ Benchmark 2 with three levels:
 - **L3 — operational:** restart/restore, cache and persistence behaviour, backup/restore,
   retry/timeout and redaction checks for the production-lite runtime.
 
-Harness status: `benchmarks3/` (adapters, dataset loaders/sampling, judge, L2 tasks, CLI,
-mock tests) is implemented on `post-prototype` (`2.0.0.dev0`, `feat/benchmarks3-harness`);
-reduced L1/L2/L3 results and `docs/BENCHMARK3_RESULTS.json` follow in the results PR.
+Status: `benchmarks3/` (adapters, dataset loaders/sampling, judge, L2 tasks, CLI, mock
+tests) is on `post-prototype` (`2.0.0.dev0`); the results PR adds an L1 pilot (32 trials),
+L2 (160 trials) and L3 operational metrics in `docs/BENCHMARK3_RESULTS.json` with tables
+and honest conclusions in `docs/BENCHMARK3.md`/`.ru.md`. The agreed reduced L1, full L1 and
+BEAM remain `not measured (budget / gateway latency)`; competitors are `not measured (no
+key/SDK)`.
 
 Benchmark 1 and Benchmark 2 artifacts (`docs/BENCHMARK_RESULTS_1.5B.json`,
 `docs/BENCHMARK2_RESULTS_*.json`) are frozen and are not rewritten by Benchmark 3.
@@ -229,8 +232,8 @@ llama.cpp для точного токенного префикса. KVPT v2 —
 
 ## Фаза 2 — Benchmark 3
 
-Benchmark 3 (`benchmarks3/`, результаты в `docs/POST_PROTOTYPE_RESULTS/`) развивает
-Benchmark 2 на трёх уровнях:
+Benchmark 3 (`benchmarks3/`, результаты в `docs/BENCHMARK3_RESULTS.json` и
+`docs/BENCHMARK3.md`/`.ru.md`) развивает Benchmark 2 на трёх уровнях:
 
 - **L1 — публичные задачи:** воспроизводимые публичные датасеты/промпты, несколько
   моделей, фиксированные seed'ы там, где доступны (`llm_seed`, #33), качество по задачам
@@ -242,10 +245,12 @@ Benchmark 2 на трёх уровнях:
 - **L3 — операционные:** restart/restore, поведение кэшей и персистентности, backup/restore,
   проверки retry/timeout и redaction для production-lite runtime.
 
-Статус harness: `benchmarks3/` (адаптеры, загрузчики/сэмплирование датасетов, judge,
-L2-задачи, CLI, mock-тесты) реализован в `post-prototype` (`2.0.0.dev0`,
-`feat/benchmarks3-harness`); reduced-результаты L1/L2/L3 и `docs/BENCHMARK3_RESULTS.json`
-— в PR результатов.
+Статус: `benchmarks3/` (адаптеры, загрузчики/сэмплирование датасетов, judge, L2-задачи,
+CLI, mock-тесты) в `post-prototype` (`2.0.0.dev0`); PR результатов добавляет L1 pilot
+(32 trial), L2 (160 trial) и L3-операционные метрики в `docs/BENCHMARK3_RESULTS.json` с
+таблицами и честными выводами в `docs/BENCHMARK3.md`/`.ru.md`. Согласованный reduced L1,
+полный L1 и BEAM остаются `not measured (budget / gateway latency)`; конкуренты —
+`not measured (no key/SDK)`.
 
 Артефакты Benchmark 1 и Benchmark 2 (`docs/BENCHMARK_RESULTS_1.5B.json`,
 `docs/BENCHMARK2_RESULTS_*.json`) заморожены и не перезаписываются Benchmark 3.

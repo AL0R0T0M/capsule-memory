@@ -724,6 +724,7 @@ def test_chat_client_chat_models_and_errors(monkeypatch) -> None:
     call = calls[0]
     assert call["method"] == "POST"
     assert call["headers"]["Authorization"] == "Bearer test-secret-key"
+    assert call["headers"]["x-opencode-session"]
     assert "test-secret-key" not in json.dumps(call["body"])
     assert call["body"]["model"] == "deepseek-v4.1-flash"
     assert call["body"]["max_tokens"] == 100
@@ -786,6 +787,45 @@ def test_chat_client_chat_models_and_errors(monkeypatch) -> None:
         ChatClient("m", temperature=3.0)
     with pytest.raises(ValueError):
         ChatClient("m").chat([])
+    with pytest.raises(ValueError):
+        ChatClient("m", session_id=" ")
+    with pytest.raises(ValueError):
+        ChatClient("m", transport_retries=-1)
+    with pytest.raises(ValueError):
+        ChatClient("m", retry_backoff_seconds=-1)
+
+    # transient transport errors are retried; the session header is stable
+    attempts: list[dict[str, Any]] = []
+
+    def flaky_transport(method, url, body, timeout, headers):
+        del method, url, body, timeout
+        attempts.append(dict(headers))
+        if len(attempts) < 3:
+            raise OSError("transient TLS EOF")
+        return 200, json.dumps(
+            {"choices": [{"message": {"content": "recovered"}}]}
+        ).encode("utf-8")
+
+    flaky = ChatClient(
+        "m",
+        session_id="fixed-session",
+        transport=flaky_transport,
+        transport_retries=2,
+        retry_backoff_seconds=0.0,
+    )
+    recovered = flaky.chat([{"role": "user", "content": "x"}])
+    assert recovered.text == "recovered" and len(attempts) == 3
+    assert {header["x-opencode-session"] for header in attempts} == {"fixed-session"}
+
+    def always_fail(method, url, body, timeout, headers):
+        del method, url, body, timeout, headers
+        raise TimeoutError("timed out")
+
+    failing = ChatClient(
+        "m", transport=always_fail, transport_retries=1, retry_backoff_seconds=0.0
+    )
+    with pytest.raises(BenchmarkLLMError, match="request to"):
+        failing.chat([{"role": "user", "content": "x"}])
     # URL normalization variants
     assert ChatClient("m", base_url="https://x.test/v1").chat_url.endswith("/openai/v1/chat/completions")
     assert ChatClient("m", base_url="https://x.test/openai/v1").chat_url.endswith(
@@ -962,8 +1002,9 @@ def test_resolve_specs_and_parser() -> None:
     with pytest.raises(ValueError, match="unknown capsule variant"):
         _resolve_specs(["capsule_memory:bad"], layer="l1", capsule_variant=None)
     args = build_parser().parse_args(["--layer", "l2", "--systems", "fullcontext",
-                                      "--repeats", "3", "--no-judge"])
+                                      "--repeats", "3", "--no-judge", "--workers", "4"])
     assert args.layer == "l2" and args.repeats == 3 and args.no_judge is True
+    assert args.workers == 4
 
 
 def _write_tiny_l2(tmp_path: Path) -> Path:
@@ -1109,6 +1150,7 @@ def test_run_l1_mock_and_l3_and_sanitization(
     assert locomo_full["adversarial"]["trials"] == 2
     assert locomo_full["adversarial"]["success_rate"] == 1.0
     assert locomo_full["operational"]["latency_seconds"]["answer"]["p95"] is not None
+    assert locomo_full["operational"]["latency_seconds"]["judge"]["p50"] == pytest.approx(0.01)
     assert locomo_full["operational"]["token_consumption"]["usage_samples"] == 4
     assert locomo_full["operational"]["cost"]["usd_per_query"] is None
     assert report["results"]["l3"]["overall"]["completed_trials"] == 14

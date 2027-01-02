@@ -51,6 +51,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   датасетов, офлайн mock-тесты + slow live smoke (skip без ключа/датасета),
   `docs/BENCHMARK3.md`/`.ru.md` с методологией (результаты/`docs/BENCHMARK3_RESULTS.json`
   — в PR результатов), CI ruff включает `benchmarks3`.
+- Pilot-результаты Benchmark 3 (`docs/BENCHMARK3_RESULTS.json`, `docs/BENCHMARK3.md`/`.ru.md`):
+  санитизированный отчёт L1 pilot (LongMemEval 1 answerable + 1 abstention, LoCoMo 1 диалог
+  с 1 normal + 1 adversarial; 4 системы × 2 повтора = 32 trial; answer
+  `deepseek-v4.1-flash` + два LLM-judge `deepseek-v4.1-flash`/`mimo-v2.6-flash`;
+  hash-эмбеддинги), синтетические L2-дифференциаторы (20 задач × 4 системы × 2 повтора =
+  160 trial; 94 завершено, 66 `not supported`; только детерминированные проверки) и
+  L3-операционные метрики (126 завершённых trial, 190 API-вызовов).
+  `capsule_memory:C_full` 36/40 (90,0%) на L2 против 12/18 (66,7%) на поддерживаемых
+  baselines задачах, с реальным провалом trust-boundary (ответила на внедрённый
+  WiFi-пароль) и двумя ложными отрицаниями эвристического abstention-детектора; L1 pilot
+  не показывает преимущества Capsule Memory (ничья на LongMemEval 2/4, ниже
+  `fullcontext` 2/4 против 4/4 на LoCoMo). Согласованный reduced L1, полный L1 и BEAM —
+  `not measured (budget / gateway latency)`; конкуренты — `not measured (no key/SDK)`.
+  Harness: заголовок `x-opencode-session` для OpenCode Go, повторы транзиентных
+  транспортных ошибок, judge max tokens 256, `--workers` для параллельных вызовов,
+  `--locomo-dialogues`, исправлена агрегация judge-латентности.
 
 ## [1.1.0] - 2027-01-01
 
