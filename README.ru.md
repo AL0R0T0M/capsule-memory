@@ -302,6 +302,27 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 Дефолт `llm_backend="fake"` сохранён; отсутствие ключа/401/429/timeout/ошибка модели
 поднимают `LLMUnavailableError` с подсказками.
 
+## Tokenizer backend (опциональный реальный tokenizer, #16)
+
+`tokenizer_backend="hash"` остаётся дефолтом (`FakeTokenizer` делегирует в
+`hash_tokens`/`decode_tokens`; fake-капсулы сохраняют `tokenizer_id="fake-tokenizer-v1"`,
+не пишут `tokenizer_backend` и байт-совместимы). Opt-in реальные tokenizer'ы: `llama_cpp`
+(`uv sync --extra llama-cpp`, путь к GGUF через `CAPSULE_MEMORY_TOKENIZER_MODEL` или
+fallback `llm_model_path`, `model_name=llama_cpp:gguf:<sha256>`) или `transformers`
+(`uv sync --extra transformers`, `CAPSULE_MEMORY_TOKENIZER_MODEL=<hugging-face-id>`).
+Реальный tokenizer меняет `encode`/`decode`/`answer_tokens` и метаданные капсулы
+`tokenizer_id`/`tokenizer_backend`; эмбеддинги чанков и chunk ANN всегда остаются
+feature-hashed hash-пространством (`embed_tokens`, `embedding_dim`), реальный chunk ANN —
+отдельный issue. Недоступный real backend падает fail-fast с `TokenizerUnavailableError`
+(без тихого fallback на hash); не смешивайте hash/real в одном индексе (новый
+`data_dir`/переиндексация; `TurnExecutor` пишет в лог `tokenizer_id_mismatch`). CLI:
+
+```bash
+uv run python -m capsule_memory.cli tokenizer status
+uv run python -m capsule_memory.cli tokenizer encode "hello"
+uv run python -m capsule_memory.cli tokenizer decode "1 2 3"
+```
+
 ## Что интересного (vs RAG / KV-swap / tiered cache)
 
 * **Капсула — одна успешная попытка, а не текстовый чанк.** Она несёт запрос, trace,

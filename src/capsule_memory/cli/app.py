@@ -3,8 +3,9 @@
 Subcommands: ``demo`` (deterministic Phase 1-6 scenario), ``nsi`` (dictionary versions,
 groups and agents), ``gc`` (capsules + adapters content-status GC, checked/cascading
 delete-capsule), ``adapter`` (LoRA adapter bank), ``kv`` (KV checkpoints), ``embedding``
-(embedding rebuild after changing embed_backend/embedding_dim) and ``llm`` (answer backend
-status / direct generate; fake by default, Ollama opt-in).
+(embedding rebuild after changing embed_backend/embedding_dim), ``llm`` (answer backend
+status / direct generate; fake by default, Ollama opt-in) and ``tokenizer`` (tokenizer
+backend status/encode/decode; hash by default, real tokenizer opt-in).
 """
 
 from __future__ import annotations
@@ -18,13 +19,14 @@ from capsule_memory.cli.gc import gc_app
 from capsule_memory.cli.kv import kv_app
 from capsule_memory.cli.llm import llm_app
 from capsule_memory.cli.nsi import nsi_app
+from capsule_memory.cli.tokenizer import tokenizer_app
 
 app = typer.Typer(
     add_completion=False,
     help=(
         "Capsule memory Phase 6 CLI: demo, NSI management, GC (capsules + adapters, "
-        "delete-capsule), LoRA adapter bank, KV checkpoints, embedding rebuild and "
-        "LLM backend status/generate."
+        "delete-capsule), LoRA adapter bank, KV checkpoints, embedding rebuild, "
+        "LLM backend status/generate and tokenizer status/encode/decode."
     ),
     no_args_is_help=True,
 )
@@ -35,6 +37,7 @@ app.add_typer(adapter_app, name="adapter")
 app.add_typer(kv_app, name="kv")
 app.add_typer(embedding_app, name="embedding")
 app.add_typer(llm_app, name="llm")
+app.add_typer(tokenizer_app, name="tokenizer")
 
 
 def main() -> None:

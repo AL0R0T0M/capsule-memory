@@ -215,12 +215,13 @@ frontier OpenAI/Anthropic API не измерялись (нет ключа/бю�
 | `Chunk` | `chunk_id`, `token_range: TokenRange`, `tokens: tuple[int, ...]`, `kv_checkpoint_ref=None` | `kv_checkpoint_ref` в `CHUNK_TABLE` остаётся `None` и в Фазе 4 (формат капсулы v1 не менялся); связь с KV-чекпоинтом живёт в индексе (`chunks.kv_checkpoint_path`). `TODO(Post-prototype): embed checkpoint ref in capsule file when format v2 is introduced` |
 | `ProvenanceEdge` | `source_capsule_id`, `slice_range`, `reason` | запись в META капсулы-наследника и в ребро `PROVENANCE` |
 | `CapsulePayload` | `query`, `trace: tuple[TraceEvent, ...]`, `answer` | `TraceEvent(kind, content, tool_name)` покрывает tool calls; в Фазе 3 добавлен `kind="adapter_applied"` |
-| `CapsuleMeta` | всё из META-секции, включая `adapter_ids` (по умолчанию `()`), `agent_id` (по умолчанию `None`) и `llm_model` (опционально, по умолчанию `None`) | `to_meta()` у `Capsule` строит её вместе с `content_hash`; старые капсулы без новых полей декодируются с дефолтами (`llm_model` не пишется в msgpack при `None`, поэтому fake-капсулы байт-в-байт прежние) |
+| `CapsuleMeta` | всё из META-секции, включая `adapter_ids` (по умолчанию `()`), `agent_id` (по умолчанию `None`), `llm_model` (опционально, по умолчанию `None`) и `tokenizer_backend` (опционально, только non-hash backend, по умолчанию `None`) | `to_meta()` у `Capsule` строит её вместе с `content_hash`; старые капсулы без новых полей декодируются с дефолтами (`llm_model` не пишется в msgpack при `None`, поэтому fake-капсулы байт-в-байт прежние) |
 | `Adapter` | `adapter_id` (UUIDv7), `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype` (`float32` по умолчанию, `float16` или `bfloat16`), `created_at`, `matrix_a` (`d_model × rank`), `matrix_b` (`rank × d_model`), `agent_ids[]`, `nsi_version` | `core/adapter.py`; frozen dataclass, валидация форм/конечности, значения квантуются в `dtype` (binary16 для float16); `content_hash` — свойство, `scaling = alpha / rank` |
 | `AdapterMeta` | `adapter_id`, `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype`, `created_at`, `agent_ids[]`, `content_hash` (хранится), `nsi_version` | META-секция ADPT; `agent_ids` — денормализация, источник истины — рёбра `AGENT_USES` |
 | `KvCheckpoint` | `meta: KvCheckpointMeta`, `layers: tuple[LayerMatrix, ...]` (по слою `n_tokens × d_kv`, `dtype` из meta) | `core/kv_checkpoint.py`; frozen dataclass, валидация форм/конечности; `content_hash` — свойство (SHA-256 гиперпараметров + упакованных слоёв), `layers` коэрцируются в tuple и квантуются в `meta.dtype` |
 | `KvCheckpointMeta` | `checkpoint_id` (UUIDv7), `capsule_id`, `chunk_id`, `token_range`, `n_layers`, `n_heads`, `d_kv`, `dtype` (`float32` по умолчанию, `float16` или `bfloat16`), `content_hash` (хранится), `created_at` | META-секция KVPT; один чекпоинт покрывает один чанк капсулы |
 | `Embedder` (Protocol, Фаза 5) | `dim: int`, `embed(text) -> tuple[float, ...]`; реализации `HashEmbedder(dim, vocab_size)` и `FastEmbedder(model_name)` | текстовое пространство (капсулы, запросы, адаптеры); `create_embedder(settings)`; `adapter_embedding_text(name, role) = f"{name} {role}"` — единый формат текста адаптера; chunk/hash-пространство (`embed_tokens`, `embedding_dim`) с текстовым не сравнивается |
+| `TokenizerBackend` (Protocol, post-prototype #16) | `backend_name`, `model_name`, `vocab_size`, `encode(text) -> list[int]`, `decode(tokens) -> str`, `is_available()`, `check_available()`; реализации `FakeTokenizer` (hash по умолчанию), `LlamaCppTokenizer`, `TransformersTokenizer` | `core/tokenizer.py`; `create_tokenizer_backend(settings)`; `TokenizerUnavailableError`; real tokenizer меняет `encode`/`decode`/`answer_tokens` и метаданные токенизатора капсулы; chunk ANN остаётся feature-hashed |
 
 `nsi_version` — opaque: начиная с Фазы 2 это целочисленный `version_id` НСИ на момент
 создания капсулы; у капсул Фазы 1 там строка (`"nsi-0.1"`), такие капсулы резолвятся через
@@ -1072,8 +1073,51 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   перенесённым провенансом), на практике score ≈ 1.0 у точных совпадений и ≈ 0 у
   остальных. Это плейсхолдер, не реальная семантика (в демо на hash запрос — точный текст
   адаптера, и stdout честно предупреждает об этом). Дисперсия шума ≈ `1/sqrt(dim)`,
-  поэтому в демо/тестах `dim = 64` (порог 0.5 ≈ 4σ). `TODO(Post-prototype): реальный
-  LLM-tokenizer/encoder` для hash-пространства.
+  поэтому в демо/тестах `dim = 64` (порог 0.5 ≈ 4σ). Post-prototype #16 добавляет opt-in
+  реальный `TokenizerBackend` для `encode`/`decode`/`answer_tokens` и метаданных капсулы,
+  но эмбеддинги чанков и chunk ANN по-прежнему остаются в этом feature-hashed
+  пространстве (`embed_tokens`, `embedding_dim`); реальный chunk ANN/encoder — отдельный
+  follow-up.
+
+### Tokenizer backend (post-prototype, #16)
+
+* `TokenizerBackend` Protocol (`core/tokenizer.py`, `@runtime_checkable`): `backend_name`,
+  `model_name`, `vocab_size`, `encode(text) -> list[int]`, `decode(tokens) -> str`,
+  `is_available() -> bool`, `check_available() -> None`; `TokenizerUnavailableError` по
+  аналогии с `LLMUnavailableError`/`EmbedderUnavailableError` — понятная подсказка и
+  **никакого тихого fallback на hash**. `create_tokenizer_backend(settings)` выбирает
+  backend и делает fail-fast проверку доступности для non-hash.
+* `FakeTokenizer` (дефолт, `Settings.tokenizer_backend="hash"`): делегирует в
+  `hash_tokens`/`decode_tokens`; `backend_name="hash"`, внутреннее `model_name="hash"`,
+  vocab из `Settings.vocab_size`. Hash-капсулы сохраняют
+  `tokenizer_id=Settings.tokenizer_id` (дефолт `"fake-tokenizer-v1"`) и не пишут
+  `tokenizer_backend`, поэтому байты META fake-капсул и demo-числа не меняются.
+* `LlamaCppTokenizer` (opt-in `tokenizer_backend="llama_cpp"`): lazy
+  `llama-cpp-python` (`uv sync --extra llama-cpp`); путь к GGUF из
+  `Settings.tokenizer_model` или fallback `Settings.llm_model_path`; `encode` вызывает
+  `Llama.tokenize(..., add_bos=False)`, `decode` — `Llama.detokenize`; `model_name` —
+  `llama_cpp:gguf:<sha256(gguf)>`; `vocab_size` из `n_vocab` llama.cpp. Нет пути/пакета/
+  модели — `TokenizerUnavailableError` с подсказкой.
+* `TransformersTokenizer` (opt-in `tokenizer_backend="transformers"`): lazy
+  `transformers.AutoTokenizer` (опциональный extra `transformers`, `uv sync --extra
+  transformers`), id модели из `Settings.tokenizer_model`; `encode(...,
+  add_special_tokens=False)`, `decode(..., skip_special_tokens=False)`; `model_name` — id
+  модели; `vocab_size` — словарь токенизатора.
+* `FakeEncoder` принимает tokenizer: `encode`/`decode` и
+  `answer_tokens = tokenizer.encode(answer)` идут через него. `TurnExecutor` пишет
+  `tokenizer_id=tokenizer.model_name` для real backend'ов (hash сохраняет
+  `Settings.tokenizer_id`) и опциональный `tokenizer_backend` в META только для non-hash
+  (для hash опускается; старые капсулы без поля декодируются как `None`, т.е. `"hash"`).
+  `embed_tokens` по token id и feature-hashing (`embedding_dim`) не меняются: chunk ANN
+  всегда остаётся в hash-пространстве даже с real tokenizer. Реальный chunk ANN/encoder —
+  отдельный issue/PR (issue #16 остаётся открытым до продвижения).
+* **Миграция:** переключение на real tokenizer меняет token id в чанках/`answer_tokens` и
+  метаданные токенизатора капсулы. Не смешивать hash и real в одном индексе: используйте
+  новый `data_dir` или переиндексацию. `TurnExecutor` пишет в лог
+  `tokenizer_id_mismatch`, если у существующих капсул другой `tokenizer_id`. Недоступный
+  real backend — fail-fast в `TurnExecutor.__init__` (repository закрывается). Env:
+  `CAPSULE_MEMORY_TOKENIZER_BACKEND`, `CAPSULE_MEMORY_TOKENIZER_MODEL`. CLI:
+  `tokenizer status|encode|decode`.
 
 ### LLM-бэкенд ответов (0.11.0)
 
@@ -1081,10 +1125,13 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   `is_available() -> bool`, `check_available() -> None`, `generate(query, *, context=(),
   context_tokens=(), warnings=()) -> str`; `LLMUnavailableError(RuntimeError)` по аналогии с
   `EmbedderUnavailableError` — понятное сообщение/подсказка и **никакого тихого fallback на
-  fake**. Бэкенд отделён от `FakeEncoder`: `FakeEncoder.encode/decode/embed_tokens/embed`
-  не меняются (hash-токены/эмбеддинги для чанков/ANN); реальный tokenizer живёт только
-  внутри backend и никогда не пишется в капсулы. Реальный текст — в `CapsulePayload`
-  (`query`/`trace`/`answer`); `answer_tokens = FakeEncoder.encode(answer)` остаются hash.
+  fake**. LLM-бэкенд отделён от tokenizer backend'а: с дефолтным hash-токенизатором
+  `FakeEncoder.encode/decode/embed_tokens/embed` не меняются (hash-токены/эмбеддинги для
+  чанков/ANN). Opt-in core-`TokenizerBackend` (#16, см. выше) может менять
+  `encode`/`decode`/`answer_tokens` и метаданные капсулы, но никогда — эмбеддинги чанков и
+  ANN. Реальный текст — в `CapsulePayload` (`query`/`trace`/`answer`);
+  `answer_tokens = FakeEncoder.encode(answer)` — hash по умолчанию и real token id под
+  real tokenizer.
 * `FakeLLMBackend` (дефолт, `Settings.llm_backend="fake"`): детерминированный
   `fake_generate(query, context_tokens)` — байт-в-байт прежний ответ `FakeEncoder.generate`;
   всегда доступен; `context` и `warnings` игнорирует. Fake-поведение, demo-числа,
@@ -1727,7 +1774,8 @@ TurnInput(text, group_id=None, adapter_ids=(), agent_id=None)
   │     context=история/текст найденных капсул, context_tokens=токены буфера,
   │     warnings=только для real-backend при include_provenance_in_context=True и
   │     непустом списке) -> ANSWER;
-  │     answer_tokens = FakeEncoder.encode(answer) (hash-токены, не реальный tokenizer);
+  │     answer_tokens = FakeEncoder.encode(answer) (настроенный tokenizer: hash по
+  │     умолчанию, real tokenizer opt-in #16; векторы chunk ANN остаются hash-space);
   │     trace += user + adapter_applied + tool_call(memory.demand_load, с selection)
   │     + [llm_generated для real-backend] + assistant
   ├─ 7. Rotation: при should_rotate() — draft-капсула: чанк на сегмент, payload (query,
@@ -1861,7 +1909,9 @@ Prefetch с Фазы 4 по умолчанию outcome не фильтрует (
 
 `Settings(BaseSettings)`, префикс `CAPSULE_MEMORY_`, `.env`. Ключевые параметры:
 `data_dir`, `zstd_dict_path` + `zstd_level`, `model_id`/`tokenizer_id`/`nsi_version`
-(legacy-значение для ручных капсул)/`vocab_size`/`embedding_dim`, `ann_backend` + параметры
+(legacy-значение для ручных капсул)/`vocab_size`/`embedding_dim`/`tokenizer_backend`
+(`hash` по умолчанию, `llama_cpp`, `transformers`)/`tokenizer_model` (опциональная модель
+real tokenizer или путь к GGUF), `ann_backend` + параметры
 HNSW, `router_top_k`, `semantic_knn_k` (≤ 6), `slice_top_k=3`, `slice_min_score=0.5`,
 `slice_fallback_tokens=512`, `buffer_max_tokens`, `cache_capacity_bytes`,
 `cache_high_watermark=0.9`, `cache_low_watermark=0.7`, `eviction_w_recency=0.4`,
@@ -1946,7 +1996,7 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 | Шифрование (`enc_id=0x00` зарезервирован) | Снято в Фазе 1 как вне скоупа; любое иное значение → `UnsupportedFeatureError` | `format/header.py` |
 | JWT-паспорта | Снято в Фазе 1 как вне скоупа | — |
 | Реальная композиция LoRA (`W + Σ (alpha_i/rank_i)·B_i·A_i`), реальное обучение/веса адаптеров ([#15](https://github.com/AL0R0T0M/capsule-memory/issues/15)) | В прототипе ADPT-структура/банк/маршрутизация/GC проверены на fake-матрицах; реальные веса и композиция требуют реальной модели и тренера | `core/adapter.py`, `runtime/executor.py::_apply_adapters` |
-| Реальный LLM tokenizer/encoder для chunk/hash-пространства ([#16](https://github.com/AL0R0T0M/capsule-memory/issues/16)) | Чанки хранят hash-токены и feature-hashing; текстовое пространство уже может использовать `fastembed`; реальный токенизатор/энкодер — отдельный шаг | `core/embedding.py`, `index/ann.py` |
+| Реальный LLM tokenizer/encoder для chunk/hash-пространства ([#16](https://github.com/AL0R0T0M/capsule-memory/issues/16)) | Post-prototype: opt-in `TokenizerBackend` (`hash` по умолчанию, `llama_cpp`, `transformers`) реализован для `encode`/`decode`/`answer_tokens`/`tokenizer_id`/`tokenizer_backend` META; эмбеддинги чанков/chunk ANN по-прежнему используют feature-hashed token id (`embed_tokens`, `embedding_dim`), реальный chunk ANN/encoder — отдельный follow-up (issue #16 открыт до продвижения) | `core/tokenizer.py`, `runtime/executor.py`, `core/embedding.py`, `index/ann.py` |
 | Веса/ревизия модели не хранятся в метаданных эмбеддингов | 0.8.0 хранит только строку настроенного `model_name`; изменённая модель под тем же именем, кастомный эмбеддер с неточным именем или обновление модели in-place не детектируются | `index/sqlite_store.py`, `core/embedding.py` |
 | Калибровка якорей и порогов outcome под модель/домен | 0.8.0 добавляет guard вопросов/запросов и margin-based семантику, но `min_score=0.55`, `min_margin=0.05`, якоря и guard-списки общие; реальным моделям всё ещё нужна настройка под модель/домен (guard-списки можно вынести в YAML) | `runtime/outcome_detector.py`, `config/outcome_anchors.yaml` |
 | Чанки без `.capsule`-файла | В БД хранятся только `token_start/token_end` и BLOB, токены — в `.capsule`; без файла чанк нельзя пересчитать (skip + warning) | `index/repository.py` (`rebuild_embeddings`) |

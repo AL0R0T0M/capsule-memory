@@ -159,6 +159,10 @@ def _meta_to_document(meta: CapsuleMeta) -> dict[str, Any]:
     # stay identical. Old capsules without the key decode with llm_model=None.
     if meta.llm_model is not None:
         document["llm_model"] = meta.llm_model
+    # Post-prototype (#16): optional non-hash tokenizer backend; omitted for hash (None)
+    # so old/fake META bytes stay identical. Old capsules without the key decode as None.
+    if meta.tokenizer_backend is not None:
+        document["tokenizer_backend"] = meta.tokenizer_backend
     return document
 
 
@@ -236,11 +240,15 @@ def _meta_from_document(doc: Mapping[str, Any]) -> CapsuleMeta:
     llm_model_raw = doc.get("llm_model")
     if llm_model_raw is not None and not isinstance(llm_model_raw, str):
         raise CorruptDataError("field 'llm_model' must be a string or null")
+    tokenizer_backend_raw = doc.get("tokenizer_backend")
+    if tokenizer_backend_raw is not None and not isinstance(tokenizer_backend_raw, str):
+        raise CorruptDataError("field 'tokenizer_backend' must be a string or null")
     try:
         return CapsuleMeta(
             adapter_ids=tuple(adapter_ids_raw),
             agent_id=agent_id_raw,
             llm_model=llm_model_raw,
+            tokenizer_backend=tokenizer_backend_raw,
             capsule_id=capsule_id,
             content_hash=_require_str(doc, "content_hash"),
             timestamp=timestamp,

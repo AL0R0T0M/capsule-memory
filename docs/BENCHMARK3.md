@@ -356,6 +356,8 @@ uv run pytest -q -m slow tests/integration/test_benchmarks3_slow.py
   use `TurnExecutor`'s full turn pipeline in L1 (that pipeline's opt-in mechanisms are
   exercised in L2). Chunk ANN remains hash-space; embeddings are `fastembed` (or `hash` for
   offline tests) and recorded.
+- **Tokenizer:** Benchmark 3 uses the default hash tokenizer (`tokenizer_backend="hash"`);
+  the opt-in real tokenizer backends are not used by the benchmark adapters.
 - **Judge bias:** single/dual LLM judge with fixed rubric and deterministic checks; no
   human evaluation in the reduced run (manual spot-check noted in the results PR if done);
   same answer model as one judge when no second chat model is available is a limitation

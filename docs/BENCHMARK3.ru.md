@@ -364,6 +364,9 @@ uv run pytest -q -m slow tests/integration/test_benchmarks3_slow.py
   turn-pipeline `TurnExecutor` в L1 не используется (его opt-in механизмы проверяются в
   L2). Chunk ANN остаётся hash-пространством; эмбеддинги — `fastembed` (или `hash` в
   офлайн-тестах), это записывается.
+- **Токенизатор:** Benchmark 3 использует дефолтный hash-токенизатор
+  (`tokenizer_backend="hash"`); opt-in реальные tokenizer backend'ы адаптерами бенчмарка
+  не используются.
 - **Bias judge:** один/два LLM-judge с фиксированной рубрикой + детерминированные
   проверки; ручной spot-check в reduced-прогоне не является human evaluation (если
   делается — отмечается в PR результатов); использовать ту же модель, что answer, как

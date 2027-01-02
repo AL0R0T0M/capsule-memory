@@ -193,6 +193,14 @@ def _validate_llm_model(value: object) -> str | None:
     return value
 
 
+def _validate_tokenizer_backend(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("tokenizer_backend must be None or a non-empty string")
+    return value
+
+
 def _validate_adapter_fields(
     adapter_ids: object, agent_id: object
 ) -> tuple[tuple[str, ...], str | None]:
@@ -231,6 +239,8 @@ class CapsuleMeta:
     agent_id: str | None = None
     # 0.11.0: real generation model (None for the default fake backend; omitted in msgpack).
     llm_model: str | None = None
+    # Post-prototype (#16): non-hash tokenizer backend (None/omitted -> treated as "hash").
+    tokenizer_backend: str | None = None
 
     def __post_init__(self) -> None:
         _validate_meta_fields(
@@ -257,6 +267,9 @@ class CapsuleMeta:
         object.__setattr__(self, "adapter_ids", adapter_ids)
         object.__setattr__(self, "agent_id", agent_id)
         object.__setattr__(self, "llm_model", _validate_llm_model(self.llm_model))
+        object.__setattr__(
+            self, "tokenizer_backend", _validate_tokenizer_backend(self.tokenizer_backend)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,6 +298,8 @@ class Capsule:
     cache_status: CacheStatus = CacheStatus.EVICTED
     # 0.11.0: real generation model (None for fake; optional META field, default None).
     llm_model: str | None = None
+    # Post-prototype (#16): non-hash tokenizer backend (None for hash; optional META field).
+    tokenizer_backend: str | None = None
 
     def __post_init__(self) -> None:
         _validate_meta_fields(
@@ -317,6 +332,9 @@ class Capsule:
         object.__setattr__(self, "adapter_ids", adapter_ids)
         object.__setattr__(self, "agent_id", agent_id)
         object.__setattr__(self, "llm_model", _validate_llm_model(self.llm_model))
+        object.__setattr__(
+            self, "tokenizer_backend", _validate_tokenizer_backend(self.tokenizer_backend)
+        )
 
     @property
     def content_hash(self) -> str:
@@ -351,4 +369,5 @@ class Capsule:
             adapter_ids=self.adapter_ids,
             agent_id=self.agent_id,
             llm_model=self.llm_model,
+            tokenizer_backend=self.tokenizer_backend,
         )

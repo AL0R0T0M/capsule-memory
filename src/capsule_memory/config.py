@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     # --- mock model / encoder ------------------------------------------------------------
     model_id: str = "fake-llm-v1"
     tokenizer_id: str = "fake-tokenizer-v1"
+    # Post-prototype (#16): opt-in real tokenizer for encode/decode/answer_tokens and
+    # capsule META (tokenizer_id/tokenizer_backend). Default "hash" keeps the old
+    # deterministic behavior; chunk embeddings/ANN always stay feature-hashed.
+    tokenizer_backend: Literal["hash", "llama_cpp", "transformers"] = "hash"
+    tokenizer_model: str | None = None
     nsi_version: str = "nsi-0.1"
     vocab_size: int = Field(default=32_000, gt=0)
     embedding_dim: int = Field(default=64, gt=0)
@@ -188,6 +193,16 @@ class Settings(BaseSettings):
         if isinstance(value, str) and not value.strip():
             return None
         return value
+
+    @field_validator("tokenizer_model")
+    @classmethod
+    def _valid_tokenizer_model(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("tokenizer_model must be a non-empty string or null")
+        return stripped
 
     @field_validator("llm_model")
     @classmethod
