@@ -309,6 +309,7 @@ class CapsuleReader:
                 agent_id=meta.agent_id,
                 cache_status=CacheStatus.EVICTED,
                 llm_model=meta.llm_model,
+                tokenizer_backend=meta.tokenizer_backend,
             )
         except ValueError as exc:
             raise CorruptDataError(f"invalid capsule content: {exc}") from exc

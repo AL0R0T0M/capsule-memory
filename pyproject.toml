@@ -24,6 +24,10 @@ fastembed = ["fastembed>=0.3"]
 llama-cpp = [
     "llama-cpp-python>=0.3.0",
 ]
+# Post-prototype (#16): optional Hugging Face tokenizer backend for tokenizer_backend.
+transformers = [
+    "transformers>=4.40",
+]
 
 [project.scripts]
 capsule-memory = "capsule_memory.cli.app:main"

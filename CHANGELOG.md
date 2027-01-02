@@ -86,6 +86,24 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   `embedder_model`/`embedder_dim` (Capsule Memory also records that the hash chunk space is
   unused).
 
+- Tokenizer backend for capsule/chunk tokens (#16, `Refs #16`, `post-prototype`):
+  `TokenizerBackend` Protocol (`core/tokenizer.py`) with `FakeTokenizer` (default hash,
+  unchanged), `LlamaCppTokenizer` (lazy `llama-cpp-python`, GGUF path from
+  `Settings.tokenizer_model` or fallback `llm_model_path`, `llama_cpp:gguf:<sha256>`) and
+  `TransformersTokenizer` (lazy `transformers.AutoTokenizer`, new optional extra
+  `transformers`, model id in `tokenizer_model`); `TokenizerUnavailableError` and fail-fast
+  `create_tokenizer_backend(settings)`. Settings `tokenizer_backend`
+  (`hash`/`llama_cpp`/`transformers`, env `CAPSULE_MEMORY_TOKENIZER_BACKEND`) and
+  `tokenizer_model` (env `CAPSULE_MEMORY_TOKENIZER_MODEL`). `FakeEncoder`/`TurnExecutor`
+  use the tokenizer for `encode`/`decode`/`answer_tokens`; real capsules write
+  `tokenizer_id=tokenizer.model_name` and optional `tokenizer_backend` in META only for
+  non-hash (hash keeps `Settings.tokenizer_id`, omits the field; old capsules decode as
+  `None`); unavailable real backend fails fast in `TurnExecutor.__init__` (repository
+  closed); existing capsules with another `tokenizer_id` log `tokenizer_id_mismatch`;
+  `embed_tokens`/chunk ANN remain feature-hashed hash space (real chunk ANN is a separate
+  follow-up). CLI `tokenizer status|encode|decode`; unit tests with mocked
+  llama_cpp/transformers + slow tests that skip without package/GGUF/model; docs EN/RU.
+
 ## [1.1.0] - 2027-01-01
 
 **Feature release on top of v1.0.0.** Keeps all six phases and the post-prototype work from

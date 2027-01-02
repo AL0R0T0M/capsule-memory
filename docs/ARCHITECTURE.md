@@ -216,12 +216,13 @@ works on the shared `SqliteIndex` connection; `gc` — on top of `IndexRepositor
 | `Chunk` | `chunk_id`, `token_range: TokenRange`, `tokens: tuple[int, ...]`, `kv_checkpoint_ref=None` | `kv_checkpoint_ref` in `CHUNK_TABLE` remains `None` in Phase 4 as well (capsule format v1 did not change); the link to the KV checkpoint lives in the index (`chunks.kv_checkpoint_path`). `TODO(Post-prototype): embed checkpoint ref in capsule file when format v2 is introduced` |
 | `ProvenanceEdge` | `source_capsule_id`, `slice_range`, `reason` | a record in the META of the descendant capsule and in the `PROVENANCE` edge |
 | `CapsulePayload` | `query`, `trace: tuple[TraceEvent, ...]`, `answer` | `TraceEvent(kind, content, tool_name)` covers tool calls; in Phase 3 `kind="adapter_applied"` was added |
-| `CapsuleMeta` | everything from the META section, including `adapter_ids` (default `()`), `agent_id` (default `None`) and `llm_model` (optional, default `None`) | `to_meta()` on `Capsule` builds it together with `content_hash`; old capsules without newer fields are decoded with defaults (`llm_model` is omitted from msgpack when `None`, so fake capsules stay byte-identical) |
+| `CapsuleMeta` | everything from the META section, including `adapter_ids` (default `()`), `agent_id` (default `None`), `llm_model` (optional, default `None`) and `tokenizer_backend` (optional non-hash backend, default `None`) | `to_meta()` on `Capsule` builds it together with `content_hash`; old capsules without newer fields are decoded with defaults (`llm_model` is omitted from msgpack when `None`, so fake capsules stay byte-identical) |
 | `Adapter` | `adapter_id` (UUIDv7), `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype` (`float32` default, `float16` or `bfloat16`), `created_at`, `matrix_a` (`d_model × rank`), `matrix_b` (`rank × d_model`), `agent_ids[]`, `nsi_version` | `core/adapter.py`; frozen dataclass, shape/finiteness validation, values are quantized to `dtype` (binary16 for float16); `content_hash` is a property, `scaling = alpha / rank` |
 | `AdapterMeta` | `adapter_id`, `name`, `role`, `rank`, `alpha`, `d_model`, `target_modules[]`, `dtype`, `created_at`, `agent_ids[]`, `content_hash` (stored), `nsi_version` | META section of ADPT; `agent_ids` is a denormalization, the source of truth is the `AGENT_USES` edges |
 | `KvCheckpoint` | `meta: KvCheckpointMeta`, `layers: tuple[LayerMatrix, ...]` (per layer `n_tokens × d_kv`, meta `dtype`) | `core/kv_checkpoint.py`; frozen dataclass, shape/finiteness validation; `content_hash` is a property (SHA-256 of hyperparameters + packed layers), `layers` are coerced to tuple and quantized to `meta.dtype` |
 | `KvCheckpointMeta` | `checkpoint_id` (UUIDv7), `capsule_id`, `chunk_id`, `token_range`, `n_layers`, `n_heads`, `d_kv`, `dtype` (`float32` default, `float16` or `bfloat16`), `content_hash` (stored), `created_at` | META section of KVPT; one checkpoint covers one chunk of a capsule |
 | `Embedder` (Protocol, Phase 5) | `dim: int`, `embed(text) -> tuple[float, ...]`; implementations `HashEmbedder(dim, vocab_size)` and `FastEmbedder(model_name)` | text space (capsules, queries, adapters); `create_embedder(settings)`; `adapter_embedding_text(name, role) = f"{name} {role}"` — the single adapter text format; the chunk/hash space (`embed_tokens`, `embedding_dim`) is not comparable with the text space |
+| `TokenizerBackend` (Protocol, post-prototype #16) | `backend_name`, `model_name`, `vocab_size`, `encode(text) -> list[int]`, `decode(tokens) -> str`, `is_available()`, `check_available()`; implementations `FakeTokenizer` (hash default), `LlamaCppTokenizer`, `TransformersTokenizer` | `core/tokenizer.py`; `create_tokenizer_backend(settings)`; `TokenizerUnavailableError`; real tokenizers change `encode`/`decode`/`answer_tokens` and capsule tokenizer metadata; chunk ANN stays feature-hashed |
 
 `nsi_version` is opaque: starting from Phase 2 it is the integer NSI `version_id` at the time the
 capsule was created; Phase 1 capsules have a string there (`"nsi-0.1"`), such capsules are resolved via a
@@ -1070,8 +1071,49 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   carried over by provenance), in practice score ≈ 1.0 for exact matches and ≈ 0 for
   the rest. This is a placeholder, not real semantics (in the hash demo the query is the exact text
   of the adapter, and stdout honestly warns about this). Noise variance ≈ `1/sqrt(dim)`,
-  so in demos/tests `dim = 64` (threshold 0.5 ≈ 4σ). `TODO(Post-prototype): real
-  LLM tokenizer/encoder` for the hash space.
+  so in demos/tests `dim = 64` (threshold 0.5 ≈ 4σ). Post-prototype #16 adds an opt-in real
+  `TokenizerBackend` for `encode`/`decode`/`answer_tokens` and capsule metadata, but chunk
+  embeddings and the chunk ANN still stay in this feature-hashed space (`embed_tokens`,
+  `embedding_dim`); a real chunk ANN/encoder is a separate follow-up.
+
+### Tokenizer backend (post-prototype, #16)
+
+* `TokenizerBackend` Protocol (`core/tokenizer.py`, `@runtime_checkable`): `backend_name`,
+  `model_name`, `vocab_size`, `encode(text) -> list[int]`, `decode(tokens) -> str`,
+  `is_available() -> bool`, `check_available() -> None`; `TokenizerUnavailableError`
+  mirrors `LLMUnavailableError`/`EmbedderUnavailableError` with a clear hint and **no silent
+  fallback to hash**. `create_tokenizer_backend(settings)` selects the backend and
+  fail-fast checks non-hash availability.
+* `FakeTokenizer` (default, `Settings.tokenizer_backend="hash"`): delegates to
+  `hash_tokens`/`decode_tokens`; `backend_name="hash"`, internal `model_name="hash"`, vocab
+  size from `Settings.vocab_size`. Hash capsules keep `tokenizer_id=Settings.tokenizer_id`
+  (default `"fake-tokenizer-v1"`) and omit `tokenizer_backend`, so fake capsule META bytes
+  and demo numbers are unchanged.
+* `LlamaCppTokenizer` (opt-in `tokenizer_backend="llama_cpp"`): lazy
+  `llama-cpp-python` (`uv sync --extra llama-cpp`); GGUF path from
+  `Settings.tokenizer_model` or fallback `Settings.llm_model_path`; `encode` calls
+  `Llama.tokenize(..., add_bos=False)`, `decode` uses `Llama.detokenize`; `model_name` is
+  `llama_cpp:gguf:<sha256(gguf)>`; `vocab_size` comes from llama.cpp `n_vocab`. Missing
+  path/package/model raises `TokenizerUnavailableError` with a hint.
+* `TransformersTokenizer` (opt-in `tokenizer_backend="transformers"`): lazy
+  `transformers.AutoTokenizer` (optional extra `transformers`, `uv sync --extra
+  transformers`), model id from `Settings.tokenizer_model`; `encode(...,
+  add_special_tokens=False)`, `decode(..., skip_special_tokens=False)`; `model_name` is the
+  model id; `vocab_size` is the tokenizer vocabulary.
+* `FakeEncoder` accepts the tokenizer: `encode`/`decode` and
+  `answer_tokens = tokenizer.encode(answer)` use it. `TurnExecutor` writes
+  `tokenizer_id=tokenizer.model_name` for real backends (hash keeps
+  `Settings.tokenizer_id`) and optional `tokenizer_backend` in META only for non-hash
+  (omitted for hash; old capsules without the field decode as `None`, treated as `"hash"`).
+  `embed_tokens` over token ids and feature-hashing (`embedding_dim`) are unchanged: the
+  chunk ANN always stays in hash space even with a real tokenizer. A real chunk ANN/encoder
+  is a separate issue/PR (issue #16 stays open until promotion).
+* **Migration:** switching to a real tokenizer changes chunk/answer token ids and capsule
+  tokenizer metadata. Do not mix hash and real spaces in one index: use a fresh `data_dir`
+  or re-ingest. `TurnExecutor` logs `tokenizer_id_mismatch` when existing capsules have a
+  different `tokenizer_id`. Unavailable real backend is fail-fast in `TurnExecutor.__init__`
+  (repository is closed). Env: `CAPSULE_MEMORY_TOKENIZER_BACKEND`,
+  `CAPSULE_MEMORY_TOKENIZER_MODEL`. CLI: `tokenizer status|encode|decode`.
 
 ### LLM answer backend (0.11.0)
 
@@ -1079,10 +1121,12 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   `is_available() -> bool`, `check_available() -> None`, `generate(query, *, context=(),
   context_tokens=(), warnings=()) -> str`; `LLMUnavailableError(RuntimeError)` mirrors
   `EmbedderUnavailableError` with a clear message/hint and **no silent fallback to fake**.
-  The backend is separate from `FakeEncoder`: `FakeEncoder.encode/decode/embed_tokens/embed`
-  remain unchanged (hash tokens/embeddings for chunks/ANN); a real tokenizer lives only
-  inside the backend and is never stored in capsules. Real text lives in `CapsulePayload`
-  (`query`/`trace`/`answer`); `answer_tokens = FakeEncoder.encode(answer)` stays hash.
+  The LLM backend is separate from the tokenizer backend: with the default hash tokenizer
+  `FakeEncoder.encode/decode/embed_tokens/embed` remain unchanged (hash tokens/embeddings
+  for chunks/ANN). The opt-in core `TokenizerBackend` (#16, see above) may change
+  `encode`/`decode`/`answer_tokens` and capsule metadata, but never chunk embeddings/ANN.
+  Real text lives in `CapsulePayload` (`query`/`trace`/`answer`); `answer_tokens =
+  FakeEncoder.encode(answer)` is hash by default and real token ids under a real tokenizer.
 * `FakeLLMBackend` (default, `Settings.llm_backend="fake"`): deterministic
   `fake_generate(query, context_tokens)` — byte-for-byte the previous `FakeEncoder.generate`
   answer; always available; ignores `context` and `warnings`. Fake behavior, demo numbers,
@@ -1722,7 +1766,8 @@ TurnInput(text, group_id=None, adapter_ids=(), agent_id=None)
   ├─ 6. Inference step (FakeLLMBackend default; Ollama opt-in): generate(text, context=
   │     history/retrieved capsule text, context_tokens=buffer tokens, warnings=only for
   │     real backend with include_provenance_in_context=True and non-empty) -> ANSWER segment;
-  │     answer_tokens = FakeEncoder.encode(answer) (hash tokens, not a real tokenizer);
+  │     answer_tokens = FakeEncoder.encode(answer) (configured tokenizer: hash by default,
+  │     real tokenizer opt-in #16; chunk ANN vectors still stay hash-space);
   │     trace += user + adapter_applied + tool_call(memory.demand_load, with selection)
   │     + [llm_generated for real backend] + assistant
   ├─ 7. Rotation: when should_rotate() — draft capsule: one chunk per segment, payload (query,
@@ -1850,7 +1895,9 @@ the target outcome filter is enabled by the `prefetch_skip_outcomes` setting (em
 
 `Settings(BaseSettings)`, prefix `CAPSULE_MEMORY_`, `.env`. Key parameters:
 `data_dir`, `zstd_dict_path` + `zstd_level`, `model_id`/`tokenizer_id`/`nsi_version`
-(legacy value for manual capsules)/`vocab_size`/`embedding_dim`, `ann_backend` + HNSW
+(legacy value for manual capsules)/`vocab_size`/`embedding_dim`/`tokenizer_backend`
+(`hash` default, `llama_cpp`, `transformers`)/`tokenizer_model` (optional real tokenizer
+model or GGUF path), `ann_backend` + HNSW
 parameters, `router_top_k`, `semantic_knn_k` (≤ 6), `slice_top_k=3`, `slice_min_score=0.5`,
 `slice_fallback_tokens=512`, `buffer_max_tokens`, `cache_capacity_bytes`,
 `cache_high_watermark=0.9`, `cache_low_watermark=0.7`, `eviction_w_recency=0.4`,
@@ -1935,7 +1982,7 @@ with the justifications below remain.
 | Encryption (`enc_id=0x00` reserved) | Removed in Phase 1 as out of scope; any other value → `UnsupportedFeatureError` | `format/header.py` |
 | JWT passports | Removed in Phase 1 as out of scope | — |
 | Real LoRA composition (`W + Σ (alpha_i/rank_i)·B_i·A_i`), real adapter training/weights ([#15](https://github.com/AL0R0T0M/capsule-memory/issues/15)) | In the prototype, the ADPT structure/bank/routing/GC are validated on fake matrices; real weights and composition require a real model and trainer | `core/adapter.py`, `runtime/executor.py::_apply_adapters` |
-| Real LLM tokenizer/encoder for the chunk/hash space ([#16](https://github.com/AL0R0T0M/capsule-memory/issues/16)) | Chunks store hash tokens and feature hashing; the text space can already use `fastembed`; a real tokenizer/encoder is a separate step | `core/embedding.py`, `index/ann.py` |
+| Real LLM tokenizer/encoder for the chunk/hash space ([#16](https://github.com/AL0R0T0M/capsule-memory/issues/16)) | Post-prototype: opt-in `TokenizerBackend` (`hash` default, `llama_cpp`, `transformers`) is implemented for `encode`/`decode`/`answer_tokens`/`tokenizer_id`/`tokenizer_backend` META; chunk embeddings/chunk ANN still use feature-hashed token ids (`embed_tokens`, `embedding_dim`) and real chunk ANN/encoder remains a separate follow-up (issue #16 stays open until promotion) | `core/tokenizer.py`, `runtime/executor.py`, `core/embedding.py`, `index/ann.py` |
 | Model weights/revision not tracked in embedding metadata | 0.8.0 stores only the configured `model_name` string; a changed model under the same name, a custom embedder with an inaccurate name, or a model updated in place is not detected | `index/sqlite_store.py`, `core/embedding.py` |
 | Per-model/domain calibration of outcome anchors and thresholds | 0.8.0 adds the question/request guard and margin-based semantics, but `min_score=0.55`, `min_margin=0.05`, anchors and guard lists are generic; real models still need tuning per model/domain (guard lists could move to YAML) | `runtime/outcome_detector.py`, `config/outcome_anchors.yaml` |
 | Chunks without a `.capsule` file | The DB stores only `token_start/token_end` and the BLOB, tokens are in `.capsule`; without the file the chunk cannot be recomputed (skip + warning) | `index/repository.py` (`rebuild_embeddings`) |

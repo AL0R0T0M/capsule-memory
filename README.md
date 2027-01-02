@@ -293,6 +293,27 @@ uses `POST /openai/v1/chat/completions` with a stable `x-opencode-session` heade
 `llm_backend="fake"` remains the default; missing key/401/429/timeout/model errors raise
 `LLMUnavailableError` with hints.
 
+## Tokenizer backend (opt-in real tokenizer, #16)
+
+`tokenizer_backend="hash"` stays the default (`FakeTokenizer` delegates to
+`hash_tokens`/`decode_tokens`; fake capsules keep `tokenizer_id="fake-tokenizer-v1"`, omit
+`tokenizer_backend` and stay byte-compatible). Opt-in real tokenizers: `llama_cpp` (install
+`uv sync --extra llama-cpp`, GGUF path via `CAPSULE_MEMORY_TOKENIZER_MODEL` or fallback
+`llm_model_path`, `model_name=llama_cpp:gguf:<sha256>`) or `transformers` (install
+`uv sync --extra transformers`, `CAPSULE_MEMORY_TOKENIZER_MODEL=<hugging-face-id>`). Real
+tokenizers change `encode`/`decode`/`answer_tokens` and capsule `tokenizer_id`/
+`tokenizer_backend`; chunk embeddings and chunk ANN always stay feature-hashed hash space
+(`embed_tokens`, `embedding_dim`), and real chunk ANN is a separate issue. Unavailable
+real backends fail fast with `TokenizerUnavailableError` (no silent hash fallback); do not
+mix hash/real in one index (fresh `data_dir`/re-ingest; `TurnExecutor` logs
+`tokenizer_id_mismatch`). CLI:
+
+```bash
+uv run python -m capsule_memory.cli tokenizer status
+uv run python -m capsule_memory.cli tokenizer encode "hello"
+uv run python -m capsule_memory.cli tokenizer decode "1 2 3"
+```
+
 ## What's interesting (vs RAG / KV-swap / tiered cache)
 
 * **A capsule is one successful attempt, not a text chunk.** It carries query, trace,

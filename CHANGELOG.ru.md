@@ -87,6 +87,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   адаптеров пишут `embedder_model`/`embedder_dim` (Capsule Memory также фиксирует, что
   hash chunk space не используется).
 
+- Tokenizer backend для токенов капсул/чанков (#16, `Refs #16`, `post-prototype`):
+  `TokenizerBackend` Protocol (`core/tokenizer.py`) с `FakeTokenizer` (hash по умолчанию,
+  без изменений), `LlamaCppTokenizer` (lazy `llama-cpp-python`, путь к GGUF из
+  `Settings.tokenizer_model` или fallback `llm_model_path`, `llama_cpp:gguf:<sha256>`) и
+  `TransformersTokenizer` (lazy `transformers.AutoTokenizer`, новый optional extra
+  `transformers`, id модели в `tokenizer_model`); `TokenizerUnavailableError` и fail-fast
+  `create_tokenizer_backend(settings)`. Настройки `tokenizer_backend`
+  (`hash`/`llama_cpp`/`transformers`, env `CAPSULE_MEMORY_TOKENIZER_BACKEND`) и
+  `tokenizer_model` (env `CAPSULE_MEMORY_TOKENIZER_MODEL`). `FakeEncoder`/`TurnExecutor`
+  используют tokenizer для `encode`/`decode`/`answer_tokens`; real-капсулы пишут
+  `tokenizer_id=tokenizer.model_name` и опциональный `tokenizer_backend` в META только
+  для non-hash (hash сохраняет `Settings.tokenizer_id`, поле опускает; старые капсулы
+  декодируются как `None`); недоступный real backend — fail-fast в
+  `TurnExecutor.__init__` (repository закрывается); при другом `tokenizer_id` у
+  существующих капсул в лог пишется `tokenizer_id_mismatch`; `embed_tokens`/chunk ANN
+  остаются feature-hashed hash-пространством (реальный chunk ANN — отдельный follow-up).
+  CLI `tokenizer status|encode|decode`; unit-тесты с mock llama_cpp/transformers +
+  slow-тесты со skip без пакета/GGUF/модели; docs EN/RU.
+
 ## [1.1.0] - 2027-01-01
 
 **Feature-релиз поверх v1.0.0.** Сохраняет все шесть фаз и пост-прототипную работу от

@@ -66,7 +66,7 @@ package/model is unavailable → documentation EN + RU.
 | Step | Gap | Scope | Status |
 |---|---|---|---|
 | 1.1 | Real KV checkpoints (#13) | KVPT v2 with raw `llama_cpp` state bytes, `model_fingerprint`, `state_sha256`, `prefix_sha256`/`prefix_token_count` same-prefix guard, in-memory `save_state`/`load_state`, opt-in `kv_real_state=False`, fallback to prefill | implemented on `post-prototype` (`feat/kvpt-v2-real-state`); native file persistence stays in 1.5 (#38); issue #13 stays open until promotion |
-| 1.2 | Real tokenizer/encoder (#16) | opt-in real tokenizer hooks for chunk/ANN space and capsule tokens; hash tokens stay the default; backward-compatible metadata | planned |
+| 1.2 | Real tokenizer/encoder (#16) | opt-in `TokenizerBackend` (`hash` default, `llama_cpp`, `transformers`) for `encode`/`decode`/`answer_tokens`/`tokenizer_id`/`tokenizer_backend` META; hash capsules/META unchanged; chunk ANN/embeddings stay feature-hashed (real chunk ANN is a separate follow-up) | implemented on `post-prototype` (open until promotion) |
 | 1.3 | Real LoRA (#15) | real adapter weights/application via `llama_cpp` / `transformers`; API models do not apply LoRA (metadata only); ADPT v1 stays readable | planned |
 | 1.4 | Real attention (#14) | real attention signal for `attention_ema` via `llama_cpp` / `transformers`; API models do not expose attention; proxy EMA stays the default | planned |
 | 1.5 | Native llama.cpp state files (#38) | `state_save_file` / `state_load_file` native persistence with versioned model/context checksum, separate from KVPT; explicit opt-in | planned |
@@ -135,7 +135,7 @@ Production-lite is still a reference implementation, not a production-ready prod
 ## Open issues tracked by this plan
 
 #13 (real KV — implemented on `post-prototype`, open until promotion), #14 (real attention), #15 (real LoRA),
-#16 (real tokenizer/encoder), #21 (standalone core extraction), #33 (`llm_seed` for
+#16 (real tokenizer — implemented on `post-prototype`, open until promotion; real chunk ANN is a follow-up), #21 (standalone core extraction), #33 (`llm_seed` for
 reproducible generation), #38 (persistent native llama.cpp state files). Issues #13–#18
 stay open while the work lives only on `post-prototype`; they are closed when the change
 reaches `main` or is promoted/extracted.
@@ -212,7 +212,7 @@ docs/POST_PROTOTYPE_RESULTS/ позже: Benchmark 3 и доказательст
 | Шаг | Дыра | Объём | Статус |
 |---|---|---|---|
 | 1.1 | Реальные KV-чекпоинты (#13) | KVPT v2 с сырыми байтами состояния `llama_cpp`, `model_fingerprint`, `state_sha256`, same-prefix guard `prefix_sha256`/`prefix_token_count`, in-memory `save_state`/`load_state`, opt-in `kv_real_state=False`, fallback на prefill | реализовано в `post-prototype` (`feat/kvpt-v2-real-state`); нативная файловая persistence остаётся в 1.5 (#38); issue #13 остаётся открытым до продвижения |
-| 1.2 | Реальный tokenizer/encoder (#16) | opt-in хуки реального токенизатора для chunk/ANN-пространства и токенов капсул; hash-токены остаются дефолтом; обратно совместимые метаданные | запланировано |
+| 1.2 | Реальный tokenizer/encoder (#16) | opt-in `TokenizerBackend` (`hash` по умолчанию, `llama_cpp`, `transformers`) для `encode`/`decode`/`answer_tokens`/`tokenizer_id`/`tokenizer_backend` META; hash-капсулы/META не меняются; chunk ANN/эмбеддинги остаются feature-hashed (реальный chunk ANN — отдельный follow-up) | реализовано в `post-prototype` (открыто до продвижения) |
 | 1.3 | Реальные LoRA (#15) | реальные веса/применение адаптеров через `llama_cpp` / `transformers`; API-модели LoRA не применяют (только метаданные); ADPT v1 читается | запланировано |
 | 1.4 | Реальное внимание (#14) | реальный attention-сигнал для `attention_ema` через `llama_cpp` / `transformers`; API-модели внимание не отдают; прокси-EMA остаётся дефолтом | запланировано |
 | 1.5 | Нативные state-файлы llama.cpp (#38) | `state_save_file` / `state_load_file` с версионированной проверкой модели/контекста/чексуммы, отдельно от KVPT; явный opt-in | запланировано |
@@ -284,7 +284,7 @@ Production-lite — по-прежнему референсная реализа�
 ## Открытые issues, связанные с планом
 
 #13 (реальные KV — реализованы в `post-prototype`, открыт до продвижения), #14 (реальное внимание), #15 (реальные
-LoRA), #16 (реальный tokenizer/encoder), #21 (выделение standalone core), #33 (`llm_seed`
+LoRA), #16 (реальный tokenizer — реализован в `post-prototype`, открыт до продвижения; реальный chunk ANN — follow-up), #21 (выделение standalone core), #33 (`llm_seed`
 для воспроизводимой генерации), #38 (персистентные нативные state-файлы llama.cpp).
 Issues #13–#18 остаются открытыми, пока работа есть только в `post-prototype`; они
 закрываются, когда изменение попадает в `main` или продвигается/выделяется.

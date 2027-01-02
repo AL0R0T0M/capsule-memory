@@ -5,10 +5,12 @@ Two vector spaces are kept strictly apart (Phase 5):
 * **text space** (``Embedder`` owned by the repository, exposed through
   ``FakeEncoder.embed``): capsules (``embedding_text``), capsule ANN routing queries and
   adapters (``name + role``) plus semantic adapter routing queries;
-* **chunk/hash space** (``FakeEncoder.embed_tokens`` = feature hashing over hash token
-  ids, dimension ``embedding_dim``): chunk embeddings and the slice-selection query
+* **chunk/hash space** (``FakeEncoder.embed_tokens`` = feature hashing over token ids,
+  dimension ``embedding_dim``): chunk embeddings and the slice-selection query
   ``embed_tokens(encode(text), embedding_dim)``. Slice selection never uses the text
-  embedder, so it keeps working under ``embed_backend="fastembed"``.
+  embedder, so it keeps working under ``embed_backend="fastembed"``. Token ids come from
+  the configured tokenizer (hash default; opt-in real tokenizer, issue #16), but chunk
+  vectors always remain feature-hashed.
 
 Pipeline of one turn:
 0. Validation before any state change: ``group_id`` (active NSI group) and adapter routing
@@ -65,13 +67,16 @@ from capsule_memory.core.chunk import Chunk, TokenRange
 from capsule_memory.core.embedding import (
     Embedder,
     HashEmbedder,
-    decode_tokens,
     embed_tokens,
-    hash_tokens,
 )
 from capsule_memory.core.kv_checkpoint import KvCheckpoint, KvCheckpointState
 from capsule_memory.core.llm import LLMBackend, LLMUnavailableError, fake_generate
 from capsule_memory.core.status import ContentStatus, Outcome
+from capsule_memory.core.tokenizer import (
+    FakeTokenizer,
+    TokenizerBackend,
+    create_tokenizer_backend,
+)
 from capsule_memory.format.header import CorruptDataError, FormatError
 from capsule_memory.format.reader import CapsuleReader, ChunkEntry
 from capsule_memory.format.writer import CapsuleWriter
@@ -124,6 +129,11 @@ class FakeEncoder:
     behavior). :meth:`embed_tokens` always stays in the chunk/hash space
     (``embedding_dim``). ``embedding_dim`` is the chunk/hash dimension; the text space
     dimension is ``embedder.dim`` (equal to ``embedding_dim`` for the hash backend).
+
+    Post-prototype (#16): :meth:`encode`/:meth:`decode` delegate to a
+    :class:`TokenizerBackend` (hash :class:`FakeTokenizer` by default; a real tokenizer
+    may be passed for chunk/answer token ids). :meth:`embed_tokens` is never changed by
+    the tokenizer choice.
     """
 
     def __init__(
@@ -132,12 +142,15 @@ class FakeEncoder:
         vocab_size: int = 32_000,
         embedding_dim: int = 64,
         embedder: Embedder | None = None,
+        tokenizer: TokenizerBackend | None = None,
     ) -> None:
         if vocab_size <= 0:
             raise ValueError(f"vocab_size must be positive, got {vocab_size}")
         if embedding_dim <= 0:
             raise ValueError(f"embedding_dim must be positive, got {embedding_dim}")
-        self._vocab_size = vocab_size
+        self._tokenizer: TokenizerBackend = (
+            tokenizer if tokenizer is not None else FakeTokenizer(vocab_size=vocab_size)
+        )
         self._embedding_dim = embedding_dim
         self._embedder: Embedder = (
             embedder
@@ -146,9 +159,14 @@ class FakeEncoder:
         )
 
     @property
+    def tokenizer(self) -> TokenizerBackend:
+        """Tokenizer backend supplying ``encode``/``decode`` token ids."""
+        return self._tokenizer
+
+    @property
     def vocab_size(self) -> int:
-        """Token vocabulary size."""
-        return self._vocab_size
+        """Token vocabulary size of the configured tokenizer."""
+        return self._tokenizer.vocab_size
 
     @property
     def embedding_dim(self) -> int:
@@ -161,16 +179,12 @@ class FakeEncoder:
         return self._embedder
 
     def encode(self, text: str) -> list[int]:
-        """Deterministic hash -> tokens: about one token per 4 UTF-8 bytes.
-
-        Decoded pseudo-text (``tok<id>`` words from :meth:`decode`) maps back to its ids,
-        so ``encode(decode(tokens)) == tokens``.
-        """
-        return hash_tokens(text, vocab_size=self._vocab_size)
+        """Encode text with the configured tokenizer (hash by default; real opt-in)."""
+        return self._tokenizer.encode(text)
 
     def decode(self, tokens: Sequence[int]) -> str:
-        """Deterministic pseudo-text of a token sequence: ``"tok12 tok345"``."""
-        return decode_tokens(tokens)
+        """Decode token ids with the configured tokenizer."""
+        return self._tokenizer.decode(tokens)
 
     def embed(self, text: str) -> list[float]:
         """Text-space embedding via the configured text embedder (capsules/adapters)."""
@@ -376,11 +390,20 @@ class TurnExecutor:
         )
         # The repository owns the single text Embedder: FakeEncoder.embed, AdapterBank
         # and AdapterRouter share it (one fastembed instance per executor/process).
+        # Real tokenizers are fail-fast (no silent fallback to hash); close the repository
+        # if tokenizer creation fails.
+        try:
+            tokenizer = create_tokenizer_backend(settings)
+        except BaseException:
+            self._repository.close()
+            raise
         self._encoder = FakeEncoder(
             vocab_size=settings.vocab_size,
             embedding_dim=settings.embedding_dim,
             embedder=self._repository.embedder,
+            tokenizer=tokenizer,
         )
+        self._warn_tokenizer_id_mismatch()
         try:
             self._llm_backend: LLMBackend = (
                 llm_backend
@@ -492,8 +515,47 @@ class TurnExecutor:
 
     @property
     def encoder(self) -> FakeEncoder:
-        """Hash-token encoder/embedder and default mock model."""
+        """Token encoder/embedder and default mock model."""
         return self._encoder
+
+    @property
+    def tokenizer(self) -> TokenizerBackend:
+        """Configured tokenizer backend (hash by default; real tokenizer opt-in)."""
+        return self._encoder.tokenizer
+
+    def _meta_tokenizer_id(self) -> str:
+        """Tokenizer identity written to capsule META (legacy id preserved for hash)."""
+        tokenizer = self._encoder.tokenizer
+        if tokenizer.backend_name == "hash":
+            return self._settings.tokenizer_id
+        return tokenizer.model_name
+
+    def _meta_tokenizer_backend(self) -> str | None:
+        """Optional META ``tokenizer_backend``: only non-hash values are persisted."""
+        backend = self._encoder.tokenizer.backend_name
+        return None if backend == "hash" else backend
+
+    def _warn_tokenizer_id_mismatch(self) -> None:
+        """Warn when existing capsules were indexed with a different tokenizer identity."""
+        expected = self._meta_tokenizer_id()
+        rows = self._repository.list_capsules()
+        existing: dict[str, int] = {}
+        mismatched = 0
+        for row in rows:
+            if row.tokenizer_id != expected:
+                mismatched += 1
+                existing[row.tokenizer_id] = existing.get(row.tokenizer_id, 0) + 1
+        if mismatched:
+            self._logger.warning(
+                "tokenizer_id_mismatch",
+                expected=expected,
+                count=mismatched,
+                existing=existing,
+                hint=(
+                    "do not mix hash and real tokenizer spaces in one index; use a fresh "
+                    "data_dir or re-ingest capsules (chunk ANN stays hash-space)"
+                ),
+            )
 
     @property
     def llm_backend(self) -> LLMBackend:
@@ -629,7 +691,8 @@ class TurnExecutor:
         # --- 1. Router --------------------------------------------------------------------
         telemetry.routed = self._route(text)
         # Slice selection lives in the chunk/hash space (embedding_dim), never in the text
-        # embedder space used for capsules/adapters: hash_tokens(text) -> embed_tokens.
+        # embedder space used for capsules/adapters. Token ids come from the configured
+        # tokenizer (hash by default; real opt-in), vectors stay feature-hashed.
         slice_query_embedding = self._encoder.embed_tokens(self._encoder.encode(text))
 
         # --- 2-4. Demand load -> provenance -> slice cache --------------------------------
@@ -764,7 +827,8 @@ class TurnExecutor:
             answer = self._llm_backend.generate(
                 text, context=tuple(llm_context), context_tokens=context_tokens
             )
-        # Capsule/chunk tokens always stay hash tokens (FakeEncoder), even for real LLMs.
+        # Answer/chunk tokens come from the configured tokenizer (hash default; real
+        # opt-in). Chunk embeddings still stay feature-hashed in embed_tokens.
         answer_tokens = tuple(self._encoder.encode(answer))
         self._buffer.append(Segment(kind=SegmentKind.ANSWER, tokens=answer_tokens, text=answer))
 
@@ -1079,9 +1143,10 @@ class TurnExecutor:
     ) -> list[_SlicePlan]:
         """Pick slices of one capsule for the current query.
 
-        ``query_embedding`` is a chunk/hash-space vector (``embedding_dim``), built as
-        ``embed_tokens(hash_tokens(text))``; it is never the text embedder vector (the two
-        spaces are never compared). Works unchanged under ``embed_backend="fastembed"``.
+        ``query_embedding`` is a feature-hashed chunk vector (``embedding_dim``), built as
+        ``embed_tokens(tokenizer.encode(text))``; it is never the text embedder vector (the
+        two spaces are never compared). Works unchanged under ``embed_backend="fastembed"``
+        and under an opt-in real tokenizer (chunk ANN stays hash-space).
 
         1. Chunk ANN restricted to this capsule: top-k chunks with score >= ``slice_min_score``
            (each selected chunk becomes its own slice, best match first).
@@ -1627,7 +1692,7 @@ class TurnExecutor:
             timestamp=now,
             session_id=self._session_id,
             seq=seq,
-            tokenizer_id=self._settings.tokenizer_id,
+            tokenizer_id=self._meta_tokenizer_id(),
             model_id=self._settings.model_id,
             nsi_version=nsi_version,
             payload=payload,
@@ -1639,6 +1704,7 @@ class TurnExecutor:
             adapter_ids=adapter_ids,
             agent_id=agent_id,
             llm_model=llm_model,
+            tokenizer_backend=self._meta_tokenizer_backend(),
         )
         path = self._settings.capsules_dir / f"{capsule_id}.capsule"
         self._writer.write(capsule, path)
