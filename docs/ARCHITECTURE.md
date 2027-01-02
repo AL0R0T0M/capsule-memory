@@ -623,10 +623,12 @@ embedding: bytes) -> bool`, `list_adapters_without_embedding() -> list[AdapterRo
   ANN over chunks: growing batches (archived/filtered ones are skipped), optionally
   only chunks of a single capsule, plus a threshold; returns `ChunkHit(capsule_id, chunk_id,
   token_range, score)`.
-* `record_access(capsule_id, *, attention_alpha=None, now=None) -> bool` — in one UPDATE:
-  `access_count += 1`, `attention_ema = alpha*1 + (1-alpha)*ema`,
+* `record_access(capsule_id, *, attention_alpha=None, attention_value=None, now=None) -> bool`
+  — in one UPDATE: `access_count += 1`, `attention_ema = alpha*v + (1-alpha)*ema`
+  (`v = attention_value` in `[0,1]` when given, otherwise the historical proxy `1.0`),
   `last_accessed_at = now`, `updated_at = now`, and **`stale -> active`**; `archived` stays
-  `archived` (statistics are updated); a missing capsule → `False`.
+  `archived` (statistics are updated); a missing capsule → `False`; invalid
+  `attention_value` raises `ValueError` before touching the row.
 * `nsi_current_version() -> int` (`NsiNotSeededError` for an empty dictionary),
   `capsule_group_entry_id(capsule_id)`, `resolve_group(capsule_id) -> ResolvedEntry`
   (`NsiKindMismatchError` if `IN_GROUP` points to an agent),
@@ -1199,7 +1201,9 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   meaning (`settings.model_id`). CLI: `llm status` and `llm generate TEXT`.
 * Real KV for `llama_cpp` is opt-in on the `post-prototype` branch (KVPT v2, same-prefix
   only; see "KVPT v2" in the KV format section); fake KV stays the default. Real attention
-  for `attention_ema` and real LoRA training/composition remain `TODO(Post-prototype)`.
+  for `attention_ema` is opt-in via `attention_backend="transformers"` (#14; proxy default;
+  `llama_cpp` attention remains TODO); real LoRA training/composition remains
+  `TODO(Post-prototype)`.
 
 ### Slice selection in `TurnExecutor`
 
@@ -1236,11 +1240,13 @@ Only slices are cached; the key is `(source_capsule_id, (slice_start, slice_end)
 `SlicePayload(tokens, source_capsule_id, slice_range, reason, attention_ema, access_count,
 pinned, last_access, created_at, metadata)`; `estimated_size() = 8 * len(tokens) + 64`.
 
-* `SliceCache(capacity_bytes, high=0.9, low=0.7, policy, clock)`: `get` updates LRU,
-  `access_count`, `attention_ema = alpha*1 + (1-alpha)*ema`; `put` protects the new key and
-  triggers watermark eviction; `pin`/`unpin`; `status_of_capsule` (`hot`/`warm`/
-  `evicted`); `stats() -> CacheStats` (size, entries, pinned, watermarks, hits, misses,
-  hit_rate, puts, evictions, evicted_bytes).
+* `SliceCache(capacity_bytes, high=0.9, low=0.7, policy, clock)`: `get(key, *,
+  attention_value=None)` and `record_access(key, *, attention_value=None)` update LRU,
+  `access_count` and `attention_ema = alpha*v + (1-alpha)*ema` (`v = attention_value` in
+  `[0,1]`; `None` keeps the historical proxy `v = 1.0`); invalid values raise `ValueError`
+  before mutation; `put` protects the new key and triggers watermark eviction; `pin`/`unpin`;
+  `status_of_capsule` (`hot`/`warm`/`evicted`); `stats() -> CacheStats` (size, entries,
+  pinned, watermarks, hits, misses, hit_rate, puts, evictions, evicted_bytes).
 * In `TurnExecutor`, the cache clock is the executor's clock in epoch seconds (deterministic with
   fake clocks and consistent with wall-clock TTL).
 * Eviction: when `size_bytes > capacity * high`, slices with the lowest score are evicted until
@@ -1255,7 +1261,57 @@ pinned, last_access, created_at, metadata)`; `estimated_size() = 8 * len(tokens)
   ```
 
   Slices (not capsules) are evicted: the file, the SQLite record, and `content_status` are untouched.
-  `TODO(Post-prototype)`: real attention weights instead of the `attention_ema` proxy.
+
+### Attention provider for `attention_ema` (post-prototype, #14)
+
+* `AttentionProvider` Protocol (`core/attention.py`, `@runtime_checkable`): `backend_name`,
+  `model_name`, `is_available()`, `check_available()`,
+  `get_attention(token_ids, *, layer=None) -> AttentionResult | None`;
+  `AttentionUnavailableError(RuntimeError)` mirrors `LLMUnavailableError` with a hint and
+  **no silent fallback to proxy** at construction. `create_attention_provider(settings)`
+  selects the backend.
+* `AttentionResult` (frozen): `backend_name`, `model_name`, `token_count`, `layer`,
+  `weights` (distribution of the **last query token** over every input position, pooled as
+  the mean over all selected layers — or one `layer` — and all heads; non-negative, finite,
+  normalized to sum ≈ 1), `mean_weight`, `max_weight`, `entropy` (Shannon entropy divided by
+  `log(token_count)`, bounded `[0,1]`), `timestamp` (UTC ISO). Invalid weights/shapes raise
+  `ValueError`/`AttentionUnavailableError` and never reach the cache.
+* `ProxyAttentionProvider` (default, `attention_backend="proxy"`): `"proxy"`/`"proxy"`,
+  `get_attention(...) -> None`; the cache applies `alpha * 1.0 + (1-alpha) * ema` exactly
+  as before (no provider call; demo numbers unchanged).
+* `SliceCache.record_access`/`get` with `attention_value is None` preserve the proxy;
+  with a value in `[0,1]` they use `ema = alpha * value + (1-alpha) * ema` (`alpha = 0.3`).
+  On the first real access of a slice (`put` miss) the initial `attention_ema` is the
+  attention value; for proxy it remains `plan.score`/router score as before. The capsule
+  row (`SqliteIndexRepository.record_access`) receives the mean slice mass (fallback →
+  proxy `1.0`).
+* `TransformersAttentionProvider` (opt-in `attention_backend="transformers"`, optional
+  extra `transformers` + PyTorch): lazy `AutoTokenizer`/`AutoModelForCausalLM` with
+  `output_attentions=True` (eager attention), `torch.no_grad`; `get_attention` returns
+  the pooled distribution described above. The executor passes
+  `slice_tokens + query_tokens` (query at the end) and computes the scalar **attention
+  mass on the slice positions**: `clamp(sum(weights[:len(slice_tokens)]), 0, 1)`. Input is
+  bounded to `MAX_ATTENTION_TOKENS = 512` (slice tail is truncated to fit; query ≥ 512
+  falls back to proxy); model context/`vocab_size` are checked too. This is raw attention
+  from the last query token, not attention rollout; CPU cost is per slice access.
+* **Tokenizer compatibility (fail-fast):** real attention needs real token ids with the
+  same vocabulary. `attention_backend="transformers"` requires
+  `tokenizer_backend="transformers"` and `tokenizer_model == attention_model`; otherwise
+  `AttentionUnavailableError` with a hint (hash tokens are a different vocabulary).
+  `TurnExecutor.__init__` creates the provider with `check_available()` and closes the
+  repository on failure. At runtime a provider error / `None` / invalid result logs
+  `attention_provider_fallback` and uses the proxy for that call (the turn does not fail).
+* **API models:** `llm_backend="opencode_go"` and `llm_backend="ollama"` do not expose
+  attention; they stay on the proxy (`attention_ema` proxy). Real attention is available
+  only for local `transformers` models; `attention_backend="llama_cpp"` is an explicit
+  `TODO(Post-prototype)` because `llama-cpp-python` does not expose attention weight
+  matrices in its public API (`create_attention_provider` raises
+  `AttentionUnavailableError` with a hint to use `transformers`/`proxy`).
+* Observability: `TurnOutput.attention_source` (`"proxy"`/`"transformers"`) and
+  `TurnOutput.attention_fallbacks`; `turn_completed` logs carry both. Env:
+  `CAPSULE_MEMORY_ATTENTION_BACKEND`, `CAPSULE_MEMORY_ATTENTION_MODEL`. CLI:
+  `attention status`. Benchmark 1/2/3 do not use real attention (proxy default).
+
 ## LoRA Adapters and Agents (Phase 3)
 
 ### Domain and fake values (`core/adapter.py`)
@@ -1777,7 +1833,9 @@ TurnInput(text, group_id=None, adapter_ids=(), agent_id=None)
   │     register_draft in OutcomeTracker; the last turn remains in the buffer (rotation_carry)
   ├─ 8. Outcome: until the end of the window — draft; closure in step 0 of the next turn or in tick()
   ├─ 9. Index update: record_access for each routed capsule (access_count,
-  │     attention_ema, last_accessed_at, stale -> active -> TurnOutput.reactivated);
+  │     attention_ema — real attention mass per slice when attention_backend != proxy,
+  │     else proxy; capsule mean of slice masses; last_accessed_at, stale -> active ->
+  │     TurnOutput.reactivated);
   │     edges are written in create_capsule (SEQ_NEXT/PREV, SEMANTIC_KNN, PROVENANCE,
   │     CHUNK_OF, IN_GROUP); after rotation — _sync_pins + evict_if_needed
   ├─ after the turn. Prefetch: anchors = touched capsules (not filtered by outcome); candidates =
@@ -1789,7 +1847,7 @@ TurnInput(text, group_id=None, adapter_ids=(), agent_id=None)
   └─ TurnOutput(..., slice_uses, evicted_keys, rotated_capsule_id, finalized, prefetched,
      reactivated, buffer_tokens, applied_adapters, kv_checkpoint_used,
      kv_checkpoint_created, prefetch_hit, routing_source="none", llm_backend="fake",
-     llm_model=None)
+     llm_model=None, attention_source="proxy", attention_fallbacks=0)
 ```
 
 `TurnExecutor.__init__` creates the writer/reader (dictionary validation), the repository (migration,
@@ -1902,7 +1960,10 @@ parameters, `router_top_k`, `semantic_knn_k` (≤ 6), `slice_top_k=3`, `slice_mi
 `slice_fallback_tokens=512`, `buffer_max_tokens`, `cache_capacity_bytes`,
 `cache_high_watermark=0.9`, `cache_low_watermark=0.7`, `eviction_w_recency=0.4`,
 `eviction_w_access=0.3`, `eviction_w_attn=0.3`, `eviction_tau_seconds=3600`,
-`attention_ema_alpha=0.3`, `outcome_window_turns=3`, `outcome_window_seconds=300`,
+`attention_ema_alpha=0.3`, `attention_backend` (`proxy` default, `transformers`,
+`llama_cpp` TODO)/`attention_model` (optional Hugging Face causal-LM id; must match
+`tokenizer_model` with `tokenizer_backend="transformers"`), `outcome_window_turns=3`,
+`outcome_window_seconds=300`,
 `outcome_positive_keywords`/`outcome_negative_keywords`, `stale_after_days=30.0`,
 `nsi_seed_path=config/nsi_seed.yaml`, `prefetch_enabled`, `prefetch_queue_size`,
 `log_level`, `log_json`. The Phase 1 `slice_max_tokens` field has been removed. Phase 3:
@@ -1975,7 +2036,7 @@ with the justifications below remain.
 | `transformers` and native state files | Optional `llama_cpp` GGUF backend is implemented (#20); `transformers` remains post-prototype. Persistent native llama.cpp state (`state_save_file`/`state_load_file`, versioned model/context checks) is tracked in [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38) | `runtime/llm.py`, `runtime/llm_llama_cpp.py` |
 | Reproducible Ollama generation (`llm_seed`) ([#33](https://github.com/AL0R0T0M/capsule-memory/issues/33)) | `OllamaBackend` does not expose a seed option; repeats estimate sampling variability but cannot be reproduced exactly. Needs an optional `llm_seed` setting, `/api/generate` plumbing and benchmark/CLI flags; default behavior stays unchanged | `config.py`, `runtime/llm_ollama.py`, `runtime/llm.py`, `benchmarks2/run.py` |
 | MoE | Not related to capsule memory mechanics; requires a real MoE model and expert router | — |
-| Real attention for `attention_ema` ([#14](https://github.com/AL0R0T0M/capsule-memory/issues/14)) | Requires real attention weights from the LLM; the prototype uses a proxy EMA by access | `cache/slice_cache.py`, `cache/eviction.py` |
+| Real attention for `attention_ema` ([#14](https://github.com/AL0R0T0M/capsule-memory/issues/14)) | Post-prototype: opt-in `AttentionProvider` (`proxy` default, `transformers` with `output_attentions=True` + matching real tokenizer) updates slice/capsule `attention_ema` from attention mass; `llama_cpp` attention is TODO (API exposes no attention weights); API models (`opencode_go`/`ollama`) stay on proxy; raw last-token attention, not rollout (issue #14 stays open until promotion) | `core/attention.py`, `cache/slice_cache.py`, `cache/eviction.py`, `runtime/executor.py` |
 | Real KV for other backends / per-layer K/V ([#13](https://github.com/AL0R0T0M/capsule-memory/issues/13)) | Opt-in KVPT v2 real state for `llama_cpp` is implemented on the `post-prototype` branch (`2.0.0.dev0`; same-prefix only, in-memory state; v1 fake remains the default). Real per-layer K/V for `transformers`, native llama.cpp state files (#38) and promotion to `main` remain post-prototype | `core/kv_checkpoint.py`, `format/kv_checkpoint.py`, `runtime/llm_llama_cpp.py`, `runtime/kv_checkpoint_bank.py`, `runtime/executor.py` |
 | `kv_checkpoint_ref` in `CHUNK_TABLE` (capsule format v2) | The "chunk → KV checkpoint" link works fully through the index (`chunks.kv_checkpoint_path`, source of truth); changing capsule format v1 was not required | `format/kv_checkpoint.py`, `format/header.py` |
 | HTTP/API, Docker, k8s, distribution, Postgres/Redis/Celery/Kafka | The prototype is single-process SQLite + files; operational plumbing/scaling is outside the prototype's task | — |

@@ -104,6 +104,31 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   follow-up). CLI `tokenizer status|encode|decode`; unit tests with mocked
   llama_cpp/transformers + slow tests that skip without package/GGUF/model; docs EN/RU.
 
+- Attention provider for `attention_ema` (#14, `Refs #14`, `post-prototype`):
+  `AttentionProvider` Protocol (`core/attention.py`) with `ProxyAttentionProvider`
+  (default; `get_attention -> None`, historical `alpha * 1.0` proxy, demo unchanged),
+  `TransformersAttentionProvider` (opt-in lazy `transformers` + PyTorch,
+  `output_attentions=True`/eager; last-query-token weights pooled over layers/heads and
+  normalized into `AttentionResult` with `weights`/`mean_weight`/`max_weight`/`entropy`/
+  `timestamp`) and `create_attention_provider(settings)` (fail-fast; `llama_cpp` attention
+  is an explicit TODO `AttentionUnavailableError` because llama-cpp-python exposes no
+  attention weights; API backends `opencode_go`/`ollama` stay on proxy). Settings
+  `attention_backend` (`proxy` default, `transformers`, `llama_cpp`, env
+  `CAPSULE_MEMORY_ATTENTION_BACKEND`) and `attention_model` (env
+  `CAPSULE_MEMORY_ATTENTION_MODEL`); `attention_backend="transformers"` requires
+  `tokenizer_backend="transformers"` with the same model id (fail-fast; hash token ids are
+  rejected). `SliceCache.record_access`/`get` accept `attention_value` (validated `[0,1]`
+  before mutation; `ema = alpha*value + (1-alpha)*ema`, default `None` keeps the proxy);
+  `SqliteIndexRepository.record_access` accepts optional `attention_value`. `TurnExecutor`
+  fails fast on unavailable provider (repository closed), uses attention mass on
+  `slice_tokens + query_tokens` (capped at `MAX_ATTENTION_TOKENS=512`), initializes the
+  first real slice access from attention, capsule EMA from mean slice mass, falls back to
+  proxy with warning `attention_provider_fallback` on runtime provider errors/`None`/
+  invalid output, and records `TurnOutput.attention_source`/`attention_fallbacks` (also in
+  `turn_completed` logs). CLI `attention status`; unit tests with mocked
+  transformers/torch + cache/repository/executor/CLI tests and a slow skip test; docs
+  EN/RU. Benchmark 1/2/3 untouched (proxy default).
+
 ## [1.1.0] - 2027-01-01
 
 **Feature release on top of v1.0.0.** Keeps all six phases and the post-prototype work from

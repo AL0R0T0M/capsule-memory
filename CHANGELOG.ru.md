@@ -106,6 +106,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CLI `tokenizer status|encode|decode`; unit-тесты с mock llama_cpp/transformers +
   slow-тесты со skip без пакета/GGUF/модели; docs EN/RU.
 
+- Attention provider для `attention_ema` (#14, `Refs #14`, `post-prototype`):
+  `AttentionProvider` Protocol (`core/attention.py`) с `ProxyAttentionProvider` (дефолт;
+  `get_attention -> None`, прежний прокси `alpha * 1.0`, demo-числа не меняются),
+  `TransformersAttentionProvider` (opt-in lazy `transformers` + PyTorch,
+  `output_attentions=True`/eager; веса последнего токена запроса, усреднённые по
+  слоям/головам, нормализованы в `AttentionResult` с `weights`/`mean_weight`/
+  `max_weight`/`entropy`/`timestamp`) и `create_attention_provider(settings)` (fail-fast;
+  `llama_cpp` attention — явный TODO `AttentionUnavailableError`, т.к. llama-cpp-python
+  не отдаёт attention weights; API-бэкенды `opencode_go`/`ollama` остаются на proxy).
+  Настройки `attention_backend` (`proxy` по умолчанию, `transformers`, `llama_cpp`, env
+  `CAPSULE_MEMORY_ATTENTION_BACKEND`) и `attention_model` (env
+  `CAPSULE_MEMORY_ATTENTION_MODEL`); `attention_backend="transformers"` требует
+  `tokenizer_backend="transformers"` с тем же model id (fail-fast; hash-токены
+  отклоняются). `SliceCache.record_access`/`get` принимают `attention_value` (валидация
+  `[0,1]` до мутации; `ema = alpha*value + (1-alpha)*ema`, `None` сохраняет proxy);
+  `SqliteIndexRepository.record_access` принимает опциональный `attention_value`.
+  `TurnExecutor` падает fail-fast при недоступном провайдере (repository закрывается),
+  использует attention mass на `slice_tokens + query_tokens` (лимит
+  `MAX_ATTENTION_TOKENS=512`), инициализирует первый real-доступ среза по attention,
+  EMA капсулы — среднее slice mass, при ошибке/`None`/невалидном выводе провайдера
+  пишет warning `attention_provider_fallback` и откатывается на proxy; пишет
+  `TurnOutput.attention_source`/`attention_fallbacks` (и в логи `turn_completed`). CLI
+  `attention status`; unit-тесты с mock transformers/torch + тесты кэша/repository/
+  executor/CLI и slow skip-тест; docs EN/RU. Benchmark 1/2/3 не тронуты (proxy default).
+
 ## [1.1.0] - 2027-01-01
 
 **Feature-релиз поверх v1.0.0.** Сохраняет все шесть фаз и пост-прототипную работу от

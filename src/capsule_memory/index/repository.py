@@ -24,6 +24,7 @@ from uuid import UUID
 
 from capsule_memory.config import Settings
 from capsule_memory.core.adapter import Adapter
+from capsule_memory.core.attention import validate_attention_value
 from capsule_memory.core.capsule import Capsule
 from capsule_memory.core.chunk import TokenRange
 from capsule_memory.core.embedding import (
@@ -282,7 +283,12 @@ class IndexRepository(Protocol):
         ...
 
     def record_access(
-        self, capsule_id: UUID, *, attention_alpha: float | None = None, now: datetime | None = None
+        self,
+        capsule_id: UUID,
+        *,
+        attention_alpha: float | None = None,
+        attention_value: float | None = None,
+        now: datetime | None = None,
     ) -> bool:
         """Register an access: access stats, ``last_accessed_at``, ``stale -> active``."""
         ...
@@ -1497,24 +1503,32 @@ class SqliteIndexRepository:
         )
 
     def record_access(
-        self, capsule_id: UUID, *, attention_alpha: float | None = None, now: datetime | None = None
+        self,
+        capsule_id: UUID,
+        *,
+        attention_alpha: float | None = None,
+        attention_value: float | None = None,
+        now: datetime | None = None,
     ) -> bool:
         """Register an access to a capsule.
 
-        Increments ``access_count``, updates the attention EMA proxy and ``last_accessed_at``.
-        A ``stale`` capsule becomes ``active`` again in the same UPDATE; an ``archived``
-        capsule stays archived (only an explicit GC restore revives it).
+        Increments ``access_count``, updates ``attention_ema`` (``attention_value`` in
+        ``[0, 1]`` when given, otherwise the historical proxy value ``1.0``) and
+        ``last_accessed_at``. A ``stale`` capsule becomes ``active`` again in the same
+        UPDATE; an ``archived`` capsule stays archived (only an explicit GC restore revives
+        it). Invalid ``attention_value`` raises ``ValueError`` before touching the row.
         """
         alpha = self._attention_alpha if attention_alpha is None else attention_alpha
         if not 0.0 < alpha <= 1.0:
             raise ValueError(f"attention_alpha must be in (0, 1], got {alpha}")
+        value = 1.0 if attention_value is None else validate_attention_value(attention_value)
         moment = now if now is not None else datetime.now(UTC)
         with self._store.transaction():
             row = self._store.get_capsule(capsule_id)
             if row is None:
                 return False
             new_count = row.access_count + 1
-            new_ema = alpha * 1.0 + (1.0 - alpha) * row.attention_ema
+            new_ema = alpha * value + (1.0 - alpha) * row.attention_ema
             new_status = (
                 ContentStatus.ACTIVE
                 if row.content_status is ContentStatus.STALE

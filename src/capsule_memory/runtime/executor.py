@@ -56,6 +56,15 @@ from capsule_memory.cache.eviction import EvictionPolicy, SliceKey
 from capsule_memory.cache.prefetch_cache import PrefetchCache, PrefetchedEntry
 from capsule_memory.cache.slice_cache import SliceCache, SlicePayload
 from capsule_memory.config import Settings
+from capsule_memory.core.attention import (
+    MAX_ATTENTION_TOKENS,
+    AttentionProvider,
+    AttentionResult,
+    AttentionUnavailableError,
+    attention_mass,
+    create_attention_provider,
+    validate_attention_value,
+)
 from capsule_memory.core.capsule import (
     Capsule,
     CapsulePayload,
@@ -291,6 +300,9 @@ class TurnOutput:
     # 0.11.0: answer-generation backend ("fake" by default; "ollama" opt-in) and model.
     llm_backend: str = "fake"
     llm_model: str | None = None
+    # Post-prototype (#14): attention source for attention_ema ("proxy" default).
+    attention_source: str = "proxy"
+    attention_fallbacks: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,6 +336,7 @@ class _TurnTelemetry:
     kv_checkpoint_used: bool = False
     kv_checkpoint_created: bool = False
     prefetch_hit: bool = False
+    attention_fallbacks: int = 0
 
 
 class TurnExecutor:
@@ -339,6 +352,7 @@ class TurnExecutor:
         prefetch_cache: PrefetchCache | None = None,
         kv_checkpoint_bank: KvCheckpointLoader | None = None,
         llm_backend: LLMBackend | None = None,
+        attention_provider: AttentionProvider | None = None,
     ) -> None:
         self._settings = settings
         self._clock = clock
@@ -404,6 +418,20 @@ class TurnExecutor:
             tokenizer=tokenizer,
         )
         self._warn_tokenizer_id_mismatch()
+        # Post-prototype (#14): real attention is opt-in and fail-fast (no silent proxy
+        # fallback at construction); runtime provider errors fall back per call instead.
+        try:
+            if attention_provider is None:
+                attention = create_attention_provider(settings)
+            else:
+                attention = attention_provider
+                if attention.backend_name != "proxy":
+                    attention.check_available()
+        except BaseException:
+            self._repository.close()
+            raise
+        self._attention_provider: AttentionProvider = attention
+        self._attention_enabled = attention.backend_name != "proxy"
         try:
             self._llm_backend: LLMBackend = (
                 llm_backend
@@ -523,6 +551,16 @@ class TurnExecutor:
         """Configured tokenizer backend (hash by default; real tokenizer opt-in)."""
         return self._encoder.tokenizer
 
+    @property
+    def attention_provider(self) -> AttentionProvider:
+        """Configured attention provider for ``attention_ema`` (proxy default)."""
+        return self._attention_provider
+
+    @property
+    def attention_source(self) -> str:
+        """Backend name written to ``TurnOutput.attention_source``/logs."""
+        return self._attention_provider.backend_name
+
     def _meta_tokenizer_id(self) -> str:
         """Tokenizer identity written to capsule META (legacy id preserved for hash)."""
         tokenizer = self._encoder.tokenizer
@@ -556,6 +594,55 @@ class TurnExecutor:
                     "data_dir or re-ingest capsules (chunk ANN stays hash-space)"
                 ),
             )
+
+    def _attention_sequence(
+        self, slice_tokens: Sequence[int], query_tokens: Sequence[int]
+    ) -> tuple[list[int], int] | None:
+        """Bounded ``slice_tokens + query_tokens`` input; returns ``(tokens, slice_len)``."""
+        slice_ids = list(slice_tokens)
+        query_ids = list(query_tokens)
+        if not slice_ids or not query_ids or len(query_ids) >= MAX_ATTENTION_TOKENS:
+            return None
+        budget = MAX_ATTENTION_TOKENS - len(query_ids)
+        if len(slice_ids) > budget:
+            slice_ids = slice_ids[-budget:]
+        return slice_ids + query_ids, len(slice_ids)
+
+    def _slice_attention(
+        self,
+        slice_tokens: Sequence[int],
+        query_tokens: Sequence[int],
+        telemetry: _TurnTelemetry,
+    ) -> float | None:
+        """Attention mass on the slice prefix (``None`` means proxy fallback)."""
+        if not self._attention_enabled:
+            return None
+        prepared = self._attention_sequence(slice_tokens, query_tokens)
+        if prepared is None:
+            return None
+        token_ids, slice_len = prepared
+        try:
+            result = self._attention_provider.get_attention(token_ids)
+            if not isinstance(result, AttentionResult):
+                raise AttentionUnavailableError("attention provider returned no AttentionResult")
+            if result.token_count != len(token_ids):
+                raise AttentionUnavailableError(
+                    f"attention token_count={result.token_count}, expected {len(token_ids)}"
+                )
+            mass = attention_mass(result, token_count=slice_len)
+            if mass is None:
+                raise AttentionUnavailableError("attention result has no weights")
+            return mass
+        except Exception as exc:
+            telemetry.attention_fallbacks += 1
+            self._logger.warning(
+                "attention_provider_fallback",
+                backend=self._attention_provider.backend_name,
+                model=self._attention_provider.model_name,
+                error=str(exc),
+                using="proxy",
+            )
+            return None
 
     @property
     def llm_backend(self) -> LLMBackend:
@@ -752,12 +839,25 @@ class TurnExecutor:
                 table=table,
                 real_prefix_text=llm_prefix_text or None,
             )
+            slice_attention_values: list[float] = []
             for plan in plans:
                 key: SliceKey = (
                     record.capsule_id,
                     (plan.token_range.start, plan.token_range.end),
                 )
-                payload = self._cache.get(key)
+                attention_value: float | None = None
+                if self._attention_enabled:
+                    existing = self._cache.peek(key)
+                    if existing is not None:
+                        attention_value = self._slice_attention(
+                            existing.tokens, user_tokens, telemetry
+                        )
+                        payload = self._cache.get(key, attention_value=attention_value)
+                    else:
+                        # Records the cache miss exactly like the proxy path.
+                        payload = self._cache.get(key)
+                else:
+                    payload = self._cache.get(key)
                 cache_hit = payload is not None
                 if payload is None:
                     payload = self._load_slice(
@@ -767,7 +867,16 @@ class TurnExecutor:
                         prefetched_capsule=prefetched_capsule,
                         table=table,
                     )
+                    if self._attention_enabled:
+                        attention_value = self._slice_attention(
+                            payload.tokens, user_tokens, telemetry
+                        )
+                        if attention_value is not None:
+                            # First real access: initialize the EMA from attention mass.
+                            payload.attention_ema = attention_value
                     telemetry.evicted.extend(self._cache.put(key, payload))
+                if attention_value is not None:
+                    slice_attention_values.append(attention_value)
                 # Pin before anything else can trigger eviction; active slices are pinned.
                 self._cache.pin(key)
                 provenance = SegmentProvenance(record.capsule_id, plan.token_range, plan.reason)
@@ -796,9 +905,16 @@ class TurnExecutor:
                 self._sync_pins()
             # --- 9 (part). Index update: access stats, TTL anchor, stale -> active ---------
             was_stale = record.content_status is ContentStatus.STALE
+            capsule_attention_value: float | None = None
+            if self._attention_enabled and slice_attention_values:
+                capsule_attention_value = validate_attention_value(
+                    sum(slice_attention_values) / len(slice_attention_values),
+                    name="capsule_attention_value",
+                )
             self._repository.record_access(
                 record.capsule_id,
                 attention_alpha=self._settings.attention_ema_alpha,
+                attention_value=capsule_attention_value,
                 now=now,
             )
             if was_stale:
@@ -929,6 +1045,8 @@ class TurnExecutor:
             routing_source=routing.source,
             llm_backend=self._llm_backend.backend_name,
             llm_model=llm_model_for_meta,
+            attention_source=self._attention_provider.backend_name,
+            attention_fallbacks=telemetry.attention_fallbacks,
         )
         self._logger.info(
             "turn_completed",
@@ -954,6 +1072,8 @@ class TurnExecutor:
             prefetch_hit=output.prefetch_hit,
             llm_backend=output.llm_backend,
             llm_model=output.llm_model,
+            attention_source=output.attention_source,
+            attention_fallbacks=output.attention_fallbacks,
         )
         return output
 
