@@ -111,6 +111,7 @@ class ChatClient:
         api_key_env: str = API_KEY_ENV,
         session_id: str | None = None,
         transport_retries: int = 2,
+        empty_content_retries: int = 2,
         retry_backoff_seconds: float = 1.0,
     ) -> None:
         if not isinstance(model, str) or not model.strip():
@@ -129,6 +130,10 @@ class ChatClient:
             raise ValueError("transport_retries must be an integer >= 0")
         if transport_retries < 0:
             raise ValueError("transport_retries must be an integer >= 0")
+        if isinstance(empty_content_retries, bool) or not isinstance(empty_content_retries, int):
+            raise ValueError("empty_content_retries must be an integer >= 0")
+        if empty_content_retries < 0:
+            raise ValueError("empty_content_retries must be an integer >= 0")
         if isinstance(retry_backoff_seconds, bool) or not isinstance(
             retry_backoff_seconds, (int, float)
         ):
@@ -144,6 +149,7 @@ class ChatClient:
         self._transport: Transport = transport if transport is not None else _default_transport
         self._api_key_env = api_key_env
         self._transport_retries = transport_retries
+        self._empty_content_retries = empty_content_retries
         self._retry_backoff_seconds = float(retry_backoff_seconds)
         if session_id is not None:
             if not isinstance(session_id, str) or not session_id.strip():
@@ -243,38 +249,51 @@ class ChatClient:
             "max_tokens": token_limit,
             "stream": False,
         }
-        started = time.perf_counter()
-        status, raw = self._request("POST", self._chat_url, payload)
-        elapsed = time.perf_counter() - started
-        if status != 200:
-            if status in {401, 403}:
-                detail = "API key rejected"
-            elif status == 429:
-                detail = "rate limit or quota exceeded (HTTP 429); stop and resume later"
-            elif status == 404:
-                detail = "model or endpoint not found"
-            else:
-                detail = "chat request failed"
-            raise BenchmarkLLMError(
-                f"{detail} (HTTP {status}, model={self._model!r})", status_code=status
-            )
-        try:
-            body = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError) as exc:
-            raise BenchmarkLLMError("chat response is not valid JSON") from exc
-        choices = body.get("choices") if isinstance(body, Mapping) else None
-        if not isinstance(choices, list) or not choices:
-            raise BenchmarkLLMError("chat response has no choices")
-        first = choices[0]
-        message = first.get("message") if isinstance(first, Mapping) else None
-        content = message.get("content") if isinstance(message, Mapping) else None
-        if not isinstance(content, str) or not content.strip():
-            raise BenchmarkLLMError("chat response has empty content")
-        finish_reason = first.get("finish_reason") if isinstance(first, Mapping) else None
-        return ChatResponse(
-            text=content.strip(),
-            latency_seconds=elapsed,
-            model=self._model,
-            usage=_parse_usage(body.get("usage") if isinstance(body, Mapping) else None),
-            finish_reason=str(finish_reason) if finish_reason is not None else None,
+        last_finish_reason: Any = None
+        for content_attempt in range(self._empty_content_retries + 1):
+            started = time.perf_counter()
+            status, raw = self._request("POST", self._chat_url, payload)
+            elapsed = time.perf_counter() - started
+            if status != 200:
+                if status in {401, 403}:
+                    detail = "API key rejected"
+                elif status == 429:
+                    detail = "rate limit or quota exceeded (HTTP 429); stop and resume later"
+                elif status == 404:
+                    detail = "model or endpoint not found"
+                else:
+                    detail = "chat request failed"
+                raise BenchmarkLLMError(
+                    f"{detail} (HTTP {status}, model={self._model!r})", status_code=status
+                )
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, ValueError) as exc:
+                raise BenchmarkLLMError("chat response is not valid JSON") from exc
+            choices = body.get("choices") if isinstance(body, Mapping) else None
+            if not isinstance(choices, list) or not choices:
+                raise BenchmarkLLMError("chat response has no choices")
+            first = choices[0]
+            message = first.get("message") if isinstance(first, Mapping) else None
+            content = message.get("content") if isinstance(message, Mapping) else None
+            finish_reason = first.get("finish_reason") if isinstance(first, Mapping) else None
+            last_finish_reason = finish_reason
+            if isinstance(content, str) and content.strip():
+                return ChatResponse(
+                    text=content.strip(),
+                    latency_seconds=elapsed,
+                    model=self._model,
+                    usage=_parse_usage(
+                        body.get("usage") if isinstance(body, Mapping) else None
+                    ),
+                    finish_reason=str(finish_reason) if finish_reason is not None else None,
+                )
+            # Reasoning models can spend the whole completion budget on hidden reasoning
+            # and return empty content (often finish_reason="length"); retry the same
+            # model/request a couple of times before treating it as a stop/resume error.
+            if content_attempt < self._empty_content_retries:
+                time.sleep(self._retry_backoff_seconds * (content_attempt + 1))
+        raise BenchmarkLLMError(
+            "chat response has empty content "
+            f"(model={self._model!r}, finish_reason={last_finish_reason!r})"
         )

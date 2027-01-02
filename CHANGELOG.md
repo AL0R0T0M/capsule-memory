@@ -66,6 +66,25 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
   gateway latency)`; competitors `not measured (no key/SDK)`. Harness: OpenCode Go
   `x-opencode-session` header, transient transport retries, judge max tokens 256,
   `--workers` parallel calls, `--locomo-dialogues` limit, judge latency aggregation fix.
+- Benchmark 3 L1 rerun with `hy4-flash` + fastembed multilingual
+  (`docs/BENCHMARK3_RESULTS_HY4_FASTEMBED.json`, `docs/BENCHMARK3.md`/`.ru.md`): expanded
+  pilot of LongMemEval (10 answerable + 5 abstention) and LoCoMo (2 dialogues × 1 normal +
+  1 adversarial), 4 systems × 2 repeats = 152 trials, answer `hy4-flash` (OpenCode Go;
+  `OpenAICompatBackend` probe with the id passed, `--answer-max-tokens 8192` because it is
+  a reasoning model), same two judges, text embeddings `fastembed` multilingual
+  `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384-dim; Capsule Memory
+  L1 capsules have no chunks so the hash chunk ANN stays empty; NaiveRAG chunks use
+  fastembed). Results: on LongMemEval `capsule_memory` 24/30 (80.0%, CI 60–100%) vs
+  `naiverag` 20/30 (66.7%), `fullcontext`/`truncation` 10/30 (33.3%); matched old
+  DeepSeek+hash → new subset `capsule_memory` success 50%→100%, Recall@5 25%→100%, MRR
+  0.17→0.67 (`naiverag` 50%→100%, R@5 75%→100%, MRR 0.60→1.00; `fullcontext`/`truncation`
+  unchanged); LoCoMo `capsule_memory` 6/8 (75.0%) still below `fullcontext` 8/8 (100.0%).
+  Confounded with the answer-model change (not an isolated embedding ablation); agreed
+  reduced L1, full L1 and BEAM remain `not measured`; L2 not rerun. Harness:
+  `ChatClient` retries empty content (reasoning-model truncation) up to 2 times with the
+  same model, includes `finish_reason` in the error, and adapter stats record
+  `embedder_model`/`embedder_dim` (Capsule Memory also records that the hash chunk space is
+  unused).
 
 ## [1.1.0] - 2027-01-01
 

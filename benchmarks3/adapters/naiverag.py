@@ -218,6 +218,8 @@ class NaiveRAGAdapter:
             "memory_bytes": text_bytes + vector_bytes,
             "chunks": len(self._docs),
             "embedding_dim": dim,
+            "embedder_model": getattr(self._embedder, "model_name", None),
+            "embedder_dim": getattr(self._embedder, "dim", None),
             "chunk_chars": self._chunk_chars,
             "chunk_overlap": self._chunk_overlap,
         }

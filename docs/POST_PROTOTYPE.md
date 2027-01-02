@@ -100,9 +100,10 @@ Benchmark 3 (`benchmarks3/`, results in `docs/BENCHMARK3_RESULTS.json` and
 Status: `benchmarks3/` (adapters, dataset loaders/sampling, judge, L2 tasks, CLI, mock
 tests) is on `post-prototype` (`2.0.0.dev0`); the results PR adds an L1 pilot (32 trials),
 L2 (160 trials) and L3 operational metrics in `docs/BENCHMARK3_RESULTS.json` with tables
-and honest conclusions in `docs/BENCHMARK3.md`/`.ru.md`. The agreed reduced L1, full L1 and
-BEAM remain `not measured (budget / gateway latency)`; competitors are `not measured (no
-key/SDK)`.
+and honest conclusions in `docs/BENCHMARK3.md`/`.ru.md`. A follow-up expanded L1 pilot with
+`hy4-flash` + fastembed multilingual (152 trials, `docs/BENCHMARK3_RESULTS_HY4_FASTEMBED.json`)
+is also on `post-prototype`. The agreed reduced L1, full L1 and BEAM remain `not measured
+(budget / gateway latency)`; competitors are `not measured (no key/SDK)`.
 
 Benchmark 1 and Benchmark 2 artifacts (`docs/BENCHMARK_RESULTS_1.5B.json`,
 `docs/BENCHMARK2_RESULTS_*.json`) are frozen and are not rewritten by Benchmark 3.
@@ -248,9 +249,11 @@ Benchmark 3 (`benchmarks3/`, результаты в `docs/BENCHMARK3_RESULTS.js
 Статус: `benchmarks3/` (адаптеры, загрузчики/сэмплирование датасетов, judge, L2-задачи,
 CLI, mock-тесты) в `post-prototype` (`2.0.0.dev0`); PR результатов добавляет L1 pilot
 (32 trial), L2 (160 trial) и L3-операционные метрики в `docs/BENCHMARK3_RESULTS.json` с
-таблицами и честными выводами в `docs/BENCHMARK3.md`/`.ru.md`. Согласованный reduced L1,
-полный L1 и BEAM остаются `not measured (budget / gateway latency)`; конкуренты —
-`not measured (no key/SDK)`.
+таблицами и честными выводами в `docs/BENCHMARK3.md`/`.ru.md`. На `post-prototype` также
+есть расширенный L1 pilot с `hy4-flash` + fastembed multilingual (152 trial,
+`docs/BENCHMARK3_RESULTS_HY4_FASTEMBED.json`). Согласованный reduced L1, полный L1 и BEAM
+остаются `not measured (budget / gateway latency)`; конкуренты — `not measured (no
+key/SDK)`.
 
 Артефакты Benchmark 1 и Benchmark 2 (`docs/BENCHMARK_RESULTS_1.5B.json`,
 `docs/BENCHMARK2_RESULTS_*.json`) заморожены и не перезаписываются Benchmark 3.
