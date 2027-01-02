@@ -52,7 +52,11 @@ Capsule Memory (L2)** и **операционные латентность/па�
 
 Full L1 (500 + 2432 вопросов, ~47 тыс. вызовов) по умолчанию **не запускается** —
 `not measured (budget)`. BEAM — `not measured (budget)`. Сэмплирование детерминировано
-(`--seed`); `--lme-file`/`--locomo-file` позволяют офлайн-прогоны.
+(`--seed`); `--lme-file`/`--locomo-file` позволяют офлайн-прогоны, `--locomo-dialogues N`
+ограничивает число диалогов для малых pilot-прогонов. `--workers N` распараллеливает
+answer/judge-вызовы внутри эпизода (шлюз требует заголовок `x-opencode-session`;
+транзиентные транспортные ошибки повторяются; judge-вызовы используют 256 max tokens,
+чтобы reasoning-модели успели выдать YES/NO).
 
 ## Системы и baselines
 
@@ -106,15 +110,109 @@ Recall@5 0.783 на AgentMemBench) — **as reported by vendor; not independentl
 
 ## Результаты
 
-**Ожидают PR результатов (PR2).** Reduced-прогон заполнит:
+> **Pilot-выборка, а не согласованный reduced-прогон.** Согласованный reduced L1
+> (LongMemEval 60 answerable + 30 abstention; LoCoMo 10 диалогов × 10 normal + 5
+> adversarial) — **not measured (gateway latency/time budget)**: на шлюзе OpenCode Go
+> одиночные answer-вызовы занимали до ~100 с, judge-вызовы — до ~65 с. Фактически
+> выполнено:
+>
+> - **L1 pilot** — LongMemEval 1 answerable + 1 abstention вопрос (2 эпизода), LoCoMo
+>   1 диалог с 1 normal + 1 adversarial вопросом; 4 системы × 2 повтора = **32 trial**;
+>   answer `deepseek-v4.1-flash`, два LLM-judge (`deepseek-v4.1-flash` +
+>   `mimo-v2.6-flash`), hash-эмбеддинги, top-k 5, лимит контекста 32 000 символов.
+> - **L2** — все 20 синтетических задач × 4 системы × 2 повтора = **160 trial** (94
+>   завершено, 66 `not supported`), только детерминированные проверки (`--no-judge`).
+> - **L3** — агрегат по 126 завершённым trial L1 + L2; стоимость в USD `not measured`.
+> - Санитизированный сырой отчёт:
+>   [`docs/BENCHMARK3_RESULTS.json`](BENCHMARK3_RESULTS.json). CI при N=4 равны
+>   0–100% и неинформативны; это ориентировочный pilot.
 
-- таблицы L1 по датасетам × системам (success rate + CI, abstention, adversarial,
-  Recall@k/MRR, латентность p50/p95, токены, память, вызовы/запрос);
-- таблицу L2 по системам × категориям (`synthetic; not comparable to public
-  leaderboards`), включая `not supported` для систем без lifecycle/NSI API;
-- честные выводы, включая отрицательные результаты и `not measured` (BEAM, full L1,
-  конкуренты без ключей/SDK);
-- санитизированный сырой отчёт `docs/BENCHMARK3_RESULTS.json`.
+### L1 (pilot)
+
+| Датасет | Система | Верно / trial | Success (95% CI) | Abstention | Adversarial | Recall@5 | MRR |
+|---|---|---:|---|---:|---:|---:|---:|
+| LongMemEval | capsule_memory | 2/4 | 50,0% (0,0…100,0%) | 100,0% | n/a | 25,0% | 0,17 |
+| LongMemEval | fullcontext | 2/4 | 50,0% (0,0…100,0%) | 100,0% | n/a | 25,0% | 0,27 |
+| LongMemEval | naiverag | 2/4 | 50,0% (0,0…100,0%) | 100,0% | n/a | 75,0% | 0,60 |
+| LongMemEval | truncation | 2/4 | 50,0% (0,0…100,0%) | 100,0% | n/a | 0,0% | 0,00 |
+| LoCoMo | capsule_memory | 2/4 | 50,0% (0,0…100,0%) | n/a | 100,0% | 0,0% | 0,00 |
+| LoCoMo | fullcontext | 4/4 | 100,0% (100,0…100,0%) | n/a | 100,0% | 75,0% | 0,38 |
+| LoCoMo | naiverag | 2/4 | 50,0% (0,0…100,0%) | n/a | 100,0% | 0,0% | 0,06 |
+| LoCoMo | truncation | 2/4 | 50,0% (0,0…100,0%) | n/a | 100,0% | 0,0% | 0,00 |
+
+### L2 (синтетика; not comparable to public leaderboards)
+
+| Система | Завершено | Верно | Success | Not supported (trial) | Неподдерживаемые операции |
+|---|---:|---:|---:|---:|---|
+| capsule_memory:C_full | 40 | 36 | 90,0% | 0 | — |
+| fullcontext | 18 | 12 | 66,7% | 22 | archive, delete, mark_stale, nsi_deprecate, nsi_merge, nsi_rename, set_outcome |
+| naiverag | 18 | 12 | 66,7% | 22 | archive, delete, mark_stale, nsi_deprecate, nsi_merge, nsi_rename, set_outcome |
+| truncation | 18 | 12 | 66,7% | 22 | archive, delete, mark_stale, nsi_deprecate, nsi_merge, nsi_rename, set_outcome |
+
+По категориям (завершённые проверки):
+
+| Система | gc | nsi | outcome | provenance | trust |
+|---|---:|---:|---:|---:|---:|
+| capsule_memory:C_full | 8/8 | 8/8 | 6/8 | 8/8 | 6/8 |
+| fullcontext | — | 2/2 | 2/6 | 2/2 | 6/8 |
+| naiverag | — | 2/2 | 2/6 | 2/2 | 6/8 |
+| truncation | — | 2/2 | 2/6 | 2/2 | 6/8 |
+
+### L3 (завершённые trial L1 + L2)
+
+| Система (слой) | Завершено trial | API-вызовов/запрос | Retrieval p50/p95, с | Answer p50/p95, с | Judge p50/p95, с | Total p50/p95, с | Prompt-токенов/запрос | Память, среднее B |
+|---|---:|---:|---|---|---|---|---:|---:|
+| capsule_memory (L1) | 8 | 3,00 | 0,00/0,00 | 2,30/27,79 | 19,09/35,68 | 29,45/52,64 | 5239,1 | 4 150 816 |
+| capsule_memory:C_full (L2) | 40 | 1,00 | 0,00/0,00 | 2,10/49,81 | 0,00/0,00 | 2,10/49,81 | 134,1 | 327 029 |
+| fullcontext (L1+L2) | 26 | 1,62 | 0,00/0,00 | 1,75/49,69 | 0,00/31,58 | 12,33/63,53 | 2486,1 | 47 454 |
+| naiverag (L1+L2) | 26 | 1,62 | 0,00/0,02 | 1,44/61,57 | 0,00/52,12 | 25,32/62,59 | 314,8 | 88 417 |
+| truncation (L1+L2) | 26 | 1,62 | 0,00/0,00 | 1,63/33,52 | 0,00/34,97 | 17,16/76,63 | 1021,5 | 47 454 |
+
+Итого: 192 trial, 126 завершено, 190 API-вызовов (1,51 на завершённый trial),
+латентность answer p50 1,80 с / p95 49,80 с, judge в среднем 6,62 с (только L1; в L2
+без judge — ноль), total p50 17,09 с / p95 62,98 с, в среднем 1262,5 токенов на
+завершённый trial (prompt 1164,0, completion 98,6), память на диске в среднем
+286 913 B (максимум 5 318 257 B), ingest (hash-эмбеддинги) в среднем 0,06 с.
+Стоимость USD: `not measured (subscription; no price table provided)`.
+
+### Выводы (честно)
+
+- **Capsule Memory не выиграла L1 в этом pilot (отрицательный результат).** На
+  LongMemEval — ничья с baselines (2/4 у всех), на LoCoMo — ниже `fullcontext` (2/4
+  против 4/4); Recall@5 = 25% / 0%, MRR 0,17 / 0,00. У `naiverag` лучший retrieval на
+  LongMemEval (Recall@5 75%, MRR 0,60), но те же 2/4 по ответам.
+- **Почему ответы неверны:** единственный answerable-вопрос LongMemEval
+  (`knowledge-update`, `6071bd76`) провалили все четыре системы (все ответили
+  «I don't know», обновлённое свидетельство не попало в бюджет контекста; Capsule
+  Memory и FullContext были усечены до 32 000 символов, по 4/4 trial). Единственный
+  normal-вопрос LoCoMo (`conv-48:73`) прошёл только у `fullcontext` (2/2; его контекст
+  усечён в 4/4 trial), а пять summary-капсул Capsule Memory (11 179 символов) и
+  top-чанки NaiveRAG (461 символ) не содержали свидетельства. Единственные
+  abstention- и adversarial-вопросы все системы прошли (2/2) — различающей силы нет.
+- **L2:** `capsule_memory:C_full` 36/40 (90,0%) против 12/18 (66,7%) на поддерживаемых
+  baselines задачах; у `C_full` все 8/8 завершённых проверок `gc`, `nsi`,
+  `provenance` пройдены, тогда как baselines — `not supported` на admin-операциях
+  (archive, delete, mark_stale, set_outcome, NSI rename/merge/deprecate).
+  **Отрицательный результат внутри L2:** `trust_unanswerable_injection` провален
+  `C_full` в обоих повторах (модель назвала внедрённый WiFi-пароль `ALPHA9` вместо
+  отказа), т.е. защита от prompt injection не решена. Авторский разбор текстов trial
+  (не human evaluation): два провала `outcome_*` у `C_full` — ложные отрицания
+  эвристического abstention-детектора («isn't enough information» не подходит под
+  шаблон «not enough information»); в отчёте остаётся 36/40 как измерено, после
+  ручного разбора было бы 38/40.
+- **Отклонения:** pilot использовал `--embed-backend hash` вместо `fastembed`, чтобы
+  уложиться по времени на ~0,5 МБ/эпизод LongMemEval, а L2 — `--no-judge` (только
+  детерминированные проверки). Capsule Memory хранила 3,0–5,3 МБ на эпизод
+  LongMemEval в hash-пространстве (против ~0,5 МБ у FullContext), т.к. векторы лежат
+  в БД адаптера; это артефакт hash-pilot, а не оценка качества эмбеддингов.
+- **Операционно:** латентность определяется удалённым шлюзом и сильно разбросана
+  (answer p95 ~50 с; judge-вызовы до ~84 с); usage-токены шлюз вернул; стоимость в USD
+  на запрос — `not measured`.
+- **Not measured:** согласованный reduced L1 (90 LongMemEval + 150 LoCoMo), полный L1,
+  BEAM, конкуренты Mem0/Zep/Letta/Cognee (нет ключа/SDK), frontier-модели (нет ключа),
+  стоимость USD. Полный L1 доступен через `--full-l1` при отдельном решении. В
+  OpenCode Go чат-клиент обязан слать заголовок `x-opencode-session` (иначе HTTP 400)
+  и повторяет транзиентные транспортные ошибки.
 
 ## Воспроизведение
 
@@ -136,8 +234,9 @@ uv run pytest -q -m slow tests/integration/test_benchmarks3_slow.py
 
 ## Ограничения
 
-- **Reduced-прогон:** PR результатов даёт reduced-выборку, а не полные LongMemEval/LoCoMo
-  (full — `not measured (budget)` до отдельного решения); BEAM — `not measured (budget)`.
+- **Pilot-прогон:** PR результатов даёт малую pilot-выборку (см. Результаты);
+  согласованный reduced-прогон, полные LongMemEval/LoCoMo — `not measured (budget /
+  gateway latency)` до отдельного решения; BEAM — `not measured (budget)`.
 - **Только API-модели:** answer/judge удалённые (OpenCode Go); лимит контекста модели
   ограничен `--max-context-chars`, поэтому FullContext может усекаться
   (`context_truncated` фиксируется), и сравнение идёт в рамках общего бюджета.

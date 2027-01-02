@@ -147,7 +147,7 @@ def evaluate_prediction(
     prediction: str,
     *,
     judge_clients: Mapping[str, ChatClient] | None = None,
-    judge_max_tokens: int = 8,
+    judge_max_tokens: int = 256,
 ) -> JudgeOutcome:
     """Score one prediction: deterministic metrics + optional judge model average.
 

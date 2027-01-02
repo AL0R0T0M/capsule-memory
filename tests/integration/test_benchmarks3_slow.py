@@ -34,11 +34,13 @@ def test_live_opencode_chat_on_cached_locomo() -> None:
         pytest.skip(
             "LoCoMo dataset is not cached (run `uv run python -m benchmarks3.datasets.sources all`)"
         )
-    client = ChatClient(DEFAULT_MODEL, max_tokens=16, temperature=0.0)
+    # reasoning models spend completion tokens on hidden reasoning first, so a small
+    # budget can return empty content; 1024 leaves room for reasoning + "OK"
+    client = ChatClient(DEFAULT_MODEL, max_tokens=1024, temperature=0.0)
     models = client.list_models()
     assert models, "GET /v1/models returned no models"
     response = client.chat(
-        [{"role": "user", "content": "Reply with the single word OK."}], max_tokens=8
+        [{"role": "user", "content": "Reply with the single word OK."}], max_tokens=1024
     )
     assert response.text
     assert response.latency_seconds >= 0

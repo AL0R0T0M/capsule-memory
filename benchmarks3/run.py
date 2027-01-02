@@ -18,6 +18,7 @@ import tempfile
 import time
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -248,9 +249,9 @@ def _operational_summary(trials: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         if isinstance(trial.get("answer_latency_seconds"), (int, float))
     ]
     judge_latencies = [
-        float(trial["judge_latency_seconds"])
+        float(trial["judge_latency_sum_seconds"])
         for trial in completed
-        if isinstance(trial.get("judge_latency_seconds"), (int, float))
+        if isinstance(trial.get("judge_latency_sum_seconds"), (int, float))
     ]
     total_latencies = [
         float(trial["total_latency_seconds"])
@@ -445,6 +446,7 @@ def _load_episodes(
     locomo_normal: int,
     locomo_adversarial: int,
     seed: int,
+    locomo_dialogue_limit: int | None = None,
 ) -> tuple[tuple[EvalEpisode, ...], dict[str, Any]]:
     if dataset == "longmemeval":
         path = lme_file or ensure_dataset(
@@ -475,6 +477,7 @@ def _load_episodes(
         )
         episodes = load_locomo(
             path,
+            dialogue_limit=locomo_dialogue_limit,
             normal_per_dialogue=locomo_normal if reduced else None,
             adversarial_per_dialogue=locomo_adversarial if reduced else None,
             seed=seed,
@@ -486,6 +489,7 @@ def _load_episodes(
             "seed": seed,
             "normal_per_dialogue": locomo_normal if reduced else None,
             "adversarial_per_dialogue": locomo_adversarial if reduced else None,
+            "dialogue_limit": locomo_dialogue_limit,
             "dialogues": len(episodes),
             "questions": len(questions),
             "adversarial_questions": adversarial,
@@ -751,6 +755,7 @@ def _run_l1(
     lme_abstention: int,
     locomo_normal: int,
     locomo_adversarial: int,
+    locomo_dialogue_limit: int | None,
     seed: int,
     repeats: int,
     top_k: int,
@@ -767,7 +772,10 @@ def _run_l1(
     resamples: int,
     bootstrap_seed: int,
     planned_tracker: dict[str, int] | None = None,
+    workers: int = 1,
 ) -> tuple[dict[str, Any], dict[str, Any], int]:
+    if workers < 1:
+        raise ValueError("workers must be >= 1")
     l1_results: dict[str, Any] = {}
     sampling_all: dict[str, Any] = {}
     planned = 0
@@ -784,6 +792,7 @@ def _run_l1(
             locomo_normal=locomo_normal,
             locomo_adversarial=locomo_adversarial,
             seed=seed,
+            locomo_dialogue_limit=locomo_dialogue_limit,
         )
         sampling_all[dataset] = sampling
         questions_per_episode = sum(len(episode.questions) for episode in episodes)
@@ -823,57 +832,84 @@ def _run_l1(
                         adapter.ingest(session)
                     ingest_seconds = time.perf_counter() - ingest_started
                     adapter_stats = adapter.stats()
-                    memory_bytes = adapter_stats.get("memory_bytes")
+                    memory_value = adapter_stats.get("memory_bytes")
+                    memory_bytes = (
+                        int(memory_value)
+                        if isinstance(memory_value, (int, float))
+                        else None
+                    )
+                    prepared: list[dict[str, Any]] = []
                     for question, repeat in pending:
-                        trial_id = _trial_id("l1", dataset, question.task_id, spec.label, repeat)
+                        trial_id = _trial_id(
+                            "l1", dataset, question.task_id, spec.label, repeat
+                        )
                         retrieval_started = time.perf_counter()
                         context = adapter.query(question.question, top_k=top_k)
                         retrieval_latency = time.perf_counter() - retrieval_started
                         context_text, truncated = _build_context(
                             context.texts, max_context_chars
                         )
-                        warnings = _warnings_from_context(context)
+                        prepared.append(
+                            {
+                                "trial_id": trial_id,
+                                "question": question,
+                                "repeat": repeat,
+                                "context": context,
+                                "context_text": context_text,
+                                "truncated": truncated,
+                                "warnings": _warnings_from_context(context),
+                                "retrieval_latency": retrieval_latency,
+                            }
+                        )
+
+                    def run_trial(
+                        item: dict[str, Any],
+                        *,
+                        dataset: str = dataset,
+                        episode: EvalEpisode = episode,
+                        spec: SystemSpec = spec,
+                        ingest_seconds: float = ingest_seconds,
+                        memory_bytes: int | None = memory_bytes,
+                        adapter_stats: dict[str, Any] = adapter_stats,
+                        episode_index: int = episode_index,
+                    ) -> dict[str, Any]:
+                        question: EvalQuestion = item["question"]
                         answer_started = time.perf_counter()
                         response = answer_question(
                             answer_client,
                             question.question,
-                            context_text,
-                            warnings=warnings,
+                            item["context_text"],
+                            warnings=item["warnings"],
                             max_tokens=answer_max_tokens,
                             temperature=temperature,
                         )
-                        answer_latency = response.latency_seconds
                         # response.latency_seconds is transport time; keep wall clock too
                         wall_answer_latency = time.perf_counter() - answer_started
                         outcome = evaluate_prediction(
                             question, response.text, judge_clients=judge_clients
                         )
-                        record = _trial_record(
-                            trial_id=trial_id,
+                        return _trial_record(
+                            trial_id=item["trial_id"],
                             layer="l1",
                             dataset=dataset,
                             episode_id=episode.episode_id,
                             task_id=question.task_id,
                             category=question.category,
                             spec=spec,
-                            repeat=repeat,
-                            context=context,
-                            context_text=context_text,
-                            context_truncated=truncated,
-                            warnings=warnings,
+                            repeat=item["repeat"],
+                            context=item["context"],
+                            context_text=item["context_text"],
+                            context_truncated=item["truncated"],
+                            warnings=item["warnings"],
                             answer_text=response.text,
                             outcome=outcome,
                             answer_latency_seconds=max(
-                                wall_answer_latency, float(answer_latency)
+                                wall_answer_latency, float(response.latency_seconds)
                             ),
                             answer_usage=response.usage,
-                            retrieval_latency_seconds=retrieval_latency,
+                            retrieval_latency_seconds=item["retrieval_latency"],
                             ingest_seconds=ingest_seconds,
-                            memory_bytes=(
-                                int(memory_bytes)
-                                if isinstance(memory_bytes, (int, float))
-                                else None
-                            ),
+                            memory_bytes=memory_bytes,
                             adapter_stats=adapter_stats,
                             gold_source_ids=question.gold_source_ids,
                             is_abstention=question.is_abstention,
@@ -881,7 +917,31 @@ def _run_l1(
                             correct=outcome.correct,
                             extra={"sample_index": episode_index},
                         )
-                        store.append(record)
+
+                    if workers <= 1:
+                        for item in prepared:
+                            store.append(run_trial(item))
+                    else:
+                        first_error: Exception | None = None
+                        executor = ThreadPoolExecutor(max_workers=workers)
+                        futures = {}
+                        try:
+                            for item in prepared:
+                                futures[executor.submit(run_trial, item)] = item
+                            for future in as_completed(futures):
+                                try:
+                                    record = future.result()
+                                except Exception as exc:
+                                    if first_error is None:
+                                        first_error = exc
+                                    for other in futures:
+                                        other.cancel()
+                                    continue
+                                store.append(record)
+                        finally:
+                            executor.shutdown(wait=True, cancel_futures=True)
+                        if first_error is not None:
+                            raise first_error
                 finally:
                     adapter.close()
                     shutil.rmtree(adapter_dir, ignore_errors=True)
@@ -1139,10 +1199,12 @@ def run_benchmark3(
     lme_abstention: int = DEFAULT_LME_ABSTENTION,
     locomo_normal: int = DEFAULT_LOCOMO_NORMAL,
     locomo_adversarial: int = DEFAULT_LOCOMO_ADVERSARIAL,
+    locomo_dialogue_limit: int | None = None,
     bootstrap_resamples: int = DEFAULT_BOOTSTRAP_RESAMPLES,
     bootstrap_seed: int = DEFAULT_BOOTSTRAP_SEED,
     trials_file: Path | None = None,
     work_root: Path | None = None,
+    workers: int = 1,
 ) -> dict[str, Any]:
     """Run Benchmark 3 and return the report dict (also written to ``out``).
 
@@ -1158,6 +1220,8 @@ def run_benchmark3(
         raise ValueError("repeats must be >= 1")
     if top_k < 1:
         raise ValueError("top_k must be >= 1")
+    if workers < 1:
+        raise ValueError("workers must be >= 1")
     out_path = Path(out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     trials_path = (
@@ -1260,6 +1324,7 @@ def run_benchmark3(
                     lme_abstention=lme_abstention,
                     locomo_normal=locomo_normal,
                     locomo_adversarial=locomo_adversarial,
+                    locomo_dialogue_limit=locomo_dialogue_limit,
                     seed=seed,
                     repeats=repeats,
                     top_k=top_k,
@@ -1276,6 +1341,7 @@ def run_benchmark3(
                     resamples=bootstrap_resamples,
                     bootstrap_seed=bootstrap_seed,
                     planned_tracker=planned,
+                    workers=workers,
                 )
             except BenchmarkLLMError as exc:
                 stopped = _stopped_info(exc, store, planned["l1"] + planned["l2"])
@@ -1541,11 +1607,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--locomo-normal", type=int, default=DEFAULT_LOCOMO_NORMAL)
     parser.add_argument("--locomo-adversarial", type=int, default=DEFAULT_LOCOMO_ADVERSARIAL)
     parser.add_argument(
+        "--locomo-dialogues",
+        type=int,
+        default=None,
+        help="optional limit of LoCoMo dialogues (sampled with --seed; recorded in sampling)",
+    )
+    parser.add_argument(
         "--bootstrap-resamples", type=int, default=DEFAULT_BOOTSTRAP_RESAMPLES
     )
     parser.add_argument("--bootstrap-seed", type=int, default=DEFAULT_BOOTSTRAP_SEED)
     parser.add_argument(
         "--no-judge", action="store_true", help="deterministic checks only (no judge calls)"
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="parallel answer/judge calls per episode (default: 1; stop/resume on HTTP 429)",
     )
     return parser
 
@@ -1633,9 +1711,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             lme_abstention=args.lme_abstention,
             locomo_normal=args.locomo_normal,
             locomo_adversarial=args.locomo_adversarial,
+            locomo_dialogue_limit=args.locomo_dialogues,
             bootstrap_resamples=args.bootstrap_resamples,
             bootstrap_seed=args.bootstrap_seed,
             trials_file=Path(args.trials_file) if args.trials_file else None,
+            workers=args.workers,
         )
     except Exception as exc:
         print(f"error: {exc}", file=sys.stderr)

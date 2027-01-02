@@ -12,6 +12,7 @@ import os
 import time
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -108,6 +109,9 @@ class ChatClient:
         timeout_seconds: float = 120.0,
         transport: Transport | None = None,
         api_key_env: str = API_KEY_ENV,
+        session_id: str | None = None,
+        transport_retries: int = 2,
+        retry_backoff_seconds: float = 1.0,
     ) -> None:
         if not isinstance(model, str) or not model.strip():
             raise ValueError("model must be a non-empty string")
@@ -121,6 +125,16 @@ class ChatClient:
             raise ValueError("timeout_seconds must be > 0")
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("base_url must be a non-empty string")
+        if isinstance(transport_retries, bool) or not isinstance(transport_retries, int):
+            raise ValueError("transport_retries must be an integer >= 0")
+        if transport_retries < 0:
+            raise ValueError("transport_retries must be an integer >= 0")
+        if isinstance(retry_backoff_seconds, bool) or not isinstance(
+            retry_backoff_seconds, (int, float)
+        ):
+            raise ValueError("retry_backoff_seconds must be a number >= 0")
+        if float(retry_backoff_seconds) < 0:
+            raise ValueError("retry_backoff_seconds must be a number >= 0")
         self._model = model.strip()
         self._base_url = base_url.strip().rstrip("/")
         self._models_url, self._chat_url = _endpoints(self._base_url)
@@ -129,6 +143,14 @@ class ChatClient:
         self._timeout = float(timeout_seconds)
         self._transport: Transport = transport if transport is not None else _default_transport
         self._api_key_env = api_key_env
+        self._transport_retries = transport_retries
+        self._retry_backoff_seconds = float(retry_backoff_seconds)
+        if session_id is not None:
+            if not isinstance(session_id, str) or not session_id.strip():
+                raise ValueError("session_id must be a non-empty string")
+            self._session_id = session_id.strip()
+        else:
+            self._session_id = uuid.uuid4().hex
 
     @property
     def model(self) -> str:
@@ -155,6 +177,7 @@ class ChatClient:
             "Authorization": f"Bearer {self._api_key()}",
             "Accept": "application/json",
             "User-Agent": USER_AGENT,
+            "x-opencode-session": self._session_id,
         }
         if with_body:
             headers["Content-Type"] = "application/json"
@@ -167,12 +190,16 @@ class ChatClient:
         if payload is not None:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers = self._headers(with_body=body is not None)
-        try:
-            return self._transport(method, url, body, self._timeout, headers)
-        except (TimeoutError, OSError, urllib.error.URLError) as exc:
-            raise BenchmarkLLMError(
-                f"request to {url} failed (model={self._model!r}): {exc}"
-            ) from exc
+        for attempt in range(self._transport_retries + 1):
+            try:
+                return self._transport(method, url, body, self._timeout, headers)
+            except (TimeoutError, OSError, urllib.error.URLError) as exc:
+                if attempt >= self._transport_retries:
+                    raise BenchmarkLLMError(
+                        f"request to {url} failed (model={self._model!r}): {exc}"
+                    ) from exc
+                time.sleep(self._retry_backoff_seconds * (attempt + 1))
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def list_models(self) -> list[str]:
         """List model ids exposed by ``GET {base}/v1/models`` (API key stays in headers)."""
