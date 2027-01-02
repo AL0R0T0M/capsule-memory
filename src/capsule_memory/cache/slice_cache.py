@@ -22,6 +22,7 @@ from capsule_memory.cache.eviction import (
     select_victims,
 )
 from capsule_memory.cache.metrics import CacheMetrics, CacheStats
+from capsule_memory.core.attention import validate_attention_value
 from capsule_memory.core.status import CacheStatus
 from capsule_memory.logging import get_logger
 
@@ -141,21 +142,39 @@ class SliceCache:
 
     # --- entry operations ----------------------------------------------------------------
 
-    def get(self, key: SliceKey) -> SlicePayload | None:
+    def record_access(
+        self, key: SliceKey, *, attention_value: float | None = None
+    ) -> SlicePayload | None:
+        """Update LRU/access_count/attention_ema for an existing slice.
+
+        ``attention_value`` is a validated scalar in ``[0, 1]`` from a real attention
+        provider; ``None`` keeps the historical proxy (every access counts as ``1.0``).
+        Invalid values raise ``ValueError`` before the entry is mutated. Returns the
+        updated entry, or ``None`` when the key is absent.
+        """
+        value = 1.0 if attention_value is None else validate_attention_value(attention_value)
+        entry = self._entries.get(key)
+        if entry is None:
+            return None
+        now = self._clock()
+        alpha = self._policy.attention_alpha
+        entry.access_count += 1
+        entry.attention_ema = alpha * value + (1.0 - alpha) * entry.attention_ema
+        entry.last_access = now
+        return entry
+
+    def get(self, key: SliceKey, *, attention_value: float | None = None) -> SlicePayload | None:
         """Look up a slice. A hit updates LRU, access_count and attention_ema."""
         entry = self._entries.get(key)
         if entry is None:
             self._metrics.record_miss()
             return None
-        now = self._clock()
-        alpha = self._policy.attention_alpha
-        entry.access_count += 1
-        # Proxy attention: every access is "full attention" (1.0) folded into the EMA.
-        # TODO(Post-prototype): real attention weights instead of the 1.0 proxy.
-        entry.attention_ema = alpha * 1.0 + (1.0 - alpha) * entry.attention_ema
-        entry.last_access = now
+        updated = self.record_access(key, attention_value=attention_value)
+        if updated is None:  # pragma: no cover - entries cannot disappear between lookups
+            self._metrics.record_miss()
+            return None
         self._metrics.record_hit()
-        return entry
+        return updated
 
     def put(self, key: SliceKey, payload: SlicePayload) -> list[SliceKey]:
         """Insert or replace a slice and run watermark eviction if needed.

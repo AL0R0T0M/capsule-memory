@@ -275,9 +275,10 @@ uv run python -m capsule_memory.cli llm generate "Объясни capsule memory 
 опциональный `llm_model` в META `.capsule`, trace `llm_generated` и логи (для fake
 опускается: fake-капсулы/trace не меняются). Недоступный сервер/модель поднимает
 `LLMUnavailableError` с подсказкой `ollama serve` / `ollama pull <model>` — тихого fallback
-на fake нет. По-прежнему fake/неизменно: KV-чекпоинты (`.kvpt`), прокси `attention_ema`
-(реальное внимание — TODO), веса/композиция LoRA; `transformers`-бэкенд не входит
-(`LLMBackend` расширяемый; опциональный `llama_cpp` описан выше). Медленные тесты:
+на fake нет. По-прежнему proxy/неизменно по умолчанию: KV-чекпоинты (`.kvpt`), прокси
+`attention_ema` (есть opt-in локальный `transformers` attention; Ollama/API attention не
+отдают), веса/композиция LoRA; `transformers`-бэкенд для LLM не входит (`LLMBackend`
+расширяемый; опциональный `llama_cpp` описан выше). Медленные тесты:
 `uv run pytest -m slow` — Ollama-тесты
 пропускаются с понятной причиной, если сервер/модель недоступны; базовый CI их не запускает
 и не требует установки Ollama.
@@ -322,6 +323,25 @@ uv run python -m capsule_memory.cli tokenizer status
 uv run python -m capsule_memory.cli tokenizer encode "hello"
 uv run python -m capsule_memory.cli tokenizer decode "1 2 3"
 ```
+
+## Attention provider для `attention_ema` (opt-in, #14)
+
+`attention_backend="proxy"` — дефолт: каждое обращение к кэшу считается вниманием `1.0`
+(детерминированно; API-бэкенды `opencode_go`/`ollama` attention не отдают и остаются на
+proxy). Opt-in `attention_backend="transformers"` требует optional extra `transformers`
++ PyTorch **и** совместимый real tokenizer: задайте
+`CAPSULE_MEMORY_TOKENIZER_BACKEND=transformers`,
+`CAPSULE_MEMORY_TOKENIZER_MODEL` и `CAPSULE_MEMORY_ATTENTION_MODEL` одним и тем же
+Hugging Face causal-LM id (hash-токены — другой словарь, отклоняются fail-fast).
+`TransformersAttentionProvider` запускает модель с `output_attentions=True`, усредняет
+внимание последнего токена запроса по слоям/головам, а executor использует attention
+mass на позициях среза как значение EMA (`ema = alpha * value + (1-alpha) * ema`,
+`alpha=0.3`); вход ограничен `MAX_ATTENTION_TOKENS=512`. Невалидный/пустой вывод
+провайдера логирует `attention_provider_fallback` и использует proxy для этого вызова;
+недоступный провайдер падает fail-fast при создании `TurnExecutor`.
+`attention_backend="llama_cpp"` — `TODO(Post-prototype)` (llama-cpp-python не отдаёт
+attention weights). CLI: `uv run python -m capsule_memory.cli attention status`. Real
+attention — сырые веса последнего токена, не attention rollout.
 
 ## Что интересного (vs RAG / KV-swap / tiered cache)
 
@@ -440,10 +460,12 @@ Follow-up прогоны в том же отчёте: полный **`qwen2.5:7b
 Это прототип; следующие пункты осознанно вне его скоупа и помечены `TODO(Post-prototype)`
 (обоснования — в таблице архитектуры):
 
-* `transformers`-бэкенд и реальный prefill (опциональный `llama_cpp` GGUF-бэкенд доступен
-  через `uv sync --extra llama-cpp`); реальные
-  KV-значения (fake-слои SHAKE-256) и реальное внимание для `attention_ema`; реальный
-  токенизатор для чанков/токенов ANN (hash-токены остаются);
+* `transformers` LLM-бэкенд и реальный prefill (опциональный `llama_cpp` GGUF-бэкенд
+  доступен через `uv sync --extra llama-cpp`); реальные KV-значения (fake-слои SHAKE-256;
+  opt-in KVPT v2 real state есть для `llama_cpp`); реальное внимание для `attention_ema`
+  — opt-in через локальный `transformers` + совместимый real tokenizer (proxy по
+  умолчанию; `llama_cpp` attention TODO); реальный токенизатор (#16) — opt-in для
+  `encode`/`decode`/`answer_tokens`, chunk ANN остаётся feature-hashed;
 * реальное обучение/веса LoRA и реальная композиция матриц (только fake-применение);
 * MoE;
 * HTTP/API, Docker, Kubernetes, распределённость, Postgres/Redis/Celery/Kafka;
@@ -553,8 +575,9 @@ provenance и правилами жизненного цикла. RAG индек
 **Почему `FakeEncoder` всё ещё здесь?** `FakeEncoder` владеет hash-токенами и
 эмбеддингами чанков/ANN и дефолтной детерминированной моделью (`FakeLLMBackend`), поэтому
 CI, демо и форматам не нужны GPU и скачивание модели. Реальная генерация ответов — opt-in
-через Ollama (`llm_backend="ollama"`, см. «Реальная локальная LLM»); реальные KV
-prefill/внимание и обучение LoRA — явные `TODO(Post-prototype)`.
+через Ollama (`llm_backend="ollama"`, см. «Реальная локальная LLM»); opt-in реальный KVPT
+v2 state (llama_cpp), opt-in real attention/tokenizer (#16/#14) и реальное обучение LoRA
+остаются явными `TODO(Post-prototype)`.
 
 **Что будет, если сменить `embed_backend` на существующей БД?** Старые векторы
 капсул/чанков не ищутся в новом пространстве, пока вы не выполните

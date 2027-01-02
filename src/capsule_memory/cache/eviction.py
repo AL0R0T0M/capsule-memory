@@ -49,8 +49,8 @@ class EvictionPolicy:
             )
         else:  # pragma: no cover - there is always at least one candidate
             access_norm = 0.0
-        # Proxy attention decays while the slice is idle.
-        # TODO(Post-prototype): replace attention_ema proxy with real attention weights.
+        # attention_ema comes from the proxy (1.0 per access) or an opt-in real attention
+        # provider (post-prototype #14); it decays while the slice is idle.
         attention = candidate.attention_ema * decay
         return (
             self.w_recency * recency_norm

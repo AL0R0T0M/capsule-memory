@@ -266,9 +266,10 @@ retrieved capsule answers to the backend; capsule/chunk tokens stay **hash** tok
 optional `llm_model` in `.capsule` META, `llm_generated` trace and logs (omitted for fake:
 fake capsules/trace are unchanged). An unavailable server/model raises
 `LLMUnavailableError` with an `ollama serve` / `ollama pull <model>` hint — there is no
-silent fallback to fake. Still fake/unchanged: KV checkpoints (`.kvpt`), `attention_ema`
-proxy (real attention is a TODO), LoRA weights/composition; the `transformers` backend is
-not included (`LLMBackend` is extensible; optional `llama_cpp` is above). Slow tests:
+silent fallback to fake. Still proxy/unchanged by default: KV checkpoints (`.kvpt`),
+`attention_ema` proxy (opt-in local `transformers` attention exists; Ollama/API backends do
+not expose attention), LoRA weights/composition; the `transformers` LLM backend is not
+included (`LLMBackend` is extensible; optional `llama_cpp` is above). Slow tests:
 `uv run pytest -m slow` —
 Ollama tests skip with a clear reason when the server/model is unavailable; baseline CI
 never runs them and needs no Ollama install.
@@ -313,6 +314,25 @@ uv run python -m capsule_memory.cli tokenizer status
 uv run python -m capsule_memory.cli tokenizer encode "hello"
 uv run python -m capsule_memory.cli tokenizer decode "1 2 3"
 ```
+
+## Attention provider for `attention_ema` (opt-in, #14)
+
+`attention_backend="proxy"` is the default: every cache access counts as attention `1.0`
+(deterministic; API backends `opencode_go`/`ollama` do not expose attention and stay on
+proxy). Opt-in `attention_backend="transformers"` requires the optional `transformers`
+extra plus PyTorch **and** a matching real tokenizer: set
+`CAPSULE_MEMORY_TOKENIZER_BACKEND=transformers`,
+`CAPSULE_MEMORY_TOKENIZER_MODEL` and `CAPSULE_MEMORY_ATTENTION_MODEL` to the same Hugging
+Face causal-LM id (hash tokens are a different vocabulary and are rejected fail-fast).
+`TransformersAttentionProvider` runs the model with `output_attentions=True`, pools the
+last-query-token attention over layers/heads, and the executor uses the attention mass on
+slice positions as the EMA value (`ema = alpha * value + (1-alpha) * ema`, `alpha=0.3`);
+input is capped at `MAX_ATTENTION_TOKENS=512`. Invalid/missing provider output logs
+`attention_provider_fallback` and uses the proxy for that call; an unavailable provider
+fails fast when `TurnExecutor` is constructed. `attention_backend="llama_cpp"` is
+`TODO(Post-prototype)` (llama-cpp-python exposes no attention weights). CLI:
+`uv run python -m capsule_memory.cli attention status`. Real attention uses raw
+last-token weights, not attention rollout.
 
 ## What's interesting (vs RAG / KV-swap / tiered cache)
 
@@ -426,10 +446,12 @@ Frontier OpenAI/Anthropic APIs are `not measured (no API key/budget provided)`.
 This is a prototype; the following are intentionally outside its scope and marked
 `TODO(Post-prototype)` (rationales in the architecture table):
 
-* the `transformers` backend and real prefill (optional `llama_cpp` GGUF backend is
-  available via `uv sync --extra llama-cpp`); real KV values
-  (SHAKE-256 fake layers) and real attention weights for `attention_ema`; real tokenizer
-  for chunk/ANN tokens (hash tokens stay);
+* the `transformers` LLM backend and real prefill (optional `llama_cpp` GGUF backend is
+  available via `uv sync --extra llama-cpp`); real KV values (SHAKE-256 fake layers; opt-in
+  KVPT v2 real state exists for `llama_cpp`); real attention for `attention_ema` is opt-in
+  via local `transformers` + matching real tokenizer (proxy default; `llama_cpp` attention
+  TODO); real tokenizer (#16) is opt-in for `encode`/`decode`/`answer_tokens` while chunk
+  ANN stays feature-hashed;
 * real LoRA training/weights and real matrix composition (fake-applied only);
 * MoE;
 * HTTP/API, Docker, Kubernetes, distributed deployment, Postgres/Redis/Celery/Kafka;
@@ -537,8 +559,9 @@ selection stay in the hash space by design; see [docs/ARCHITECTURE.md](docs/ARCH
 **Why is `FakeEncoder` still there?** `FakeEncoder` owns hash tokens and embeddings for
 chunks/ANN and the default deterministic mock model (`FakeLLMBackend`), so CI, demo and
 formats need no GPU or model download. Real answer generation is opt-in via Ollama
-(`llm_backend="ollama"`, see “Real local LLM”); real KV prefill/attention and real LoRA
-training are explicit `TODO(Post-prototype)` items.
+(`llm_backend="ollama"`, see “Real local LLM”); opt-in real KVPT v2 state (llama_cpp),
+opt-in real attention/tokenizer (#16/#14) and real LoRA training remain explicit
+`TODO(Post-prototype)` items.
 
 **What happens if I change `embed_backend` on an existing DB?** Old capsule/chunk vectors
 are not searchable in the new space until you run
