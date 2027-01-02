@@ -233,9 +233,30 @@ uv run --extra llama-cpp capsule-memory llm generate "What is a capsule?"
 > --extra llama-cpp`); обычный `uv sync`/CI его не устанавливает. В `uv.lock` это sdist
 > (~79 МБ, без wheel), поэтому установка extra может потребовать C/C++ toolchain — на
 > Windows MSVC Build Tools; GPU-сборка зависит от выбранного wheel/backend
-> `llama-cpp-python`. Файловая persistence нативного состояния (`state_save_file`/
-> `state_load_file`) пока не реализована; см.
-> [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38).
+> `llama-cpp-python`.
+
+### Нативное состояние llama.cpp
+
+После настройки пути к GGUF можно явно сохранить и восстановить состояние через Python.
+
+```python
+from capsule_memory.config import Settings
+from capsule_memory.runtime.llm_llama_cpp import LlamaCppBackend
+
+settings = Settings(llm_backend="llama_cpp")
+backend = LlamaCppBackend(settings)
+backend.generate("Once upon a time")
+backend.state_save_file("session.cmll")
+del backend
+restored = LlamaCppBackend(settings)
+restored.state_load_file("session.cmll")
+```
+
+Загружайте только доверенные локальные файлы. Они могут содержать приватные данные.
+Контрольная сумма выявляет повреждения, но не подтверждает источник. Каждый вызов
+читает весь GGUF для проверки SHA-256. Используйте ту же версию llama-cpp-python,
+размер контекста и число слоёв на GPU. Восстанавливается контекст модели.
+История диалога, капсулы и KVPT хранятся отдельно.
 
 ## Реальная локальная LLM (Ollama)
 

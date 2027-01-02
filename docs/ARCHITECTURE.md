@@ -1043,8 +1043,7 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   `llm_max_tokens`, `llm_temperature`, `llm_timeout_seconds`), `opencode_go` →
   `OpenAICompatBackend`, `llama_cpp` → `LlamaCppBackend` (lazy import of
   `runtime/llm_llama_cpp.py`). `transformers` is not included (`TODO(Post-prototype)`)
-  and file-based native llama.cpp state persistence is deferred to #38; the Protocol is
-  extensible.
+  and the common Protocol does not require native state support.
 * `OpenAICompatBackend` (`runtime/llm_openai_compat.py`, `backend_name="opencode_go"`):
   OpenAI-compatible Chat Completions for the OpenCode Go subscription, stdlib
   `urllib.request` only. The key is read from `OPENCODE_API_KEY` at request time and sent
@@ -1066,8 +1065,11 @@ broken), `adapter_transitions: tuple[AdapterGcTransition, ...]` (Phase 4;
   `llm_temperature` and `llm_max_tokens`; missing path/package, load failures, malformed
   completions and empty text raise `LLMUnavailableError` with hints (`uv sync --extra
   llama-cpp`, `CAPSULE_MEMORY_LLM_MODEL_PATH`, GGUF/memory). KVPT stores capsule hash
-  tokens and is unrelated to native llama.cpp state; file persistence
-  (`state_save_file`/`state_load_file`) is tracked in #38. No real model call in CI; the
+  tokens. Only LlamaCppBackend exposes `state_save_file` and `state_load_file`.
+  CMLL v1 stores a JSON header, active int32 LE token IDs, native bytes and a SHA-256
+  trailer. The header binds the GGUF digest, package version, context settings,
+  embedded tokenizer and raw prompt convention (no chat template). Only load trusted
+  snapshots. No real model call in CI. The
   slow test skips without the optional package or a GGUF file.
 * `TurnExecutor(..., llm_backend=None)`: default `FakeLLMBackend`; real backends (by
   `backend_name != "fake"`) are checked with `check_available()` at construction (fail-fast,
@@ -1863,7 +1865,7 @@ with the justifications below remain.
 |---|---|---|
 | Semantic capsule boundary detector | Capsule boundaries are the token threshold of `SlidingBuffer`; semantic segmentation requires a real LLM/trainable classifier and noticeably complicates determinism; `rotate_on_confirmed` was not added | `buffer/sliding.py`, `runtime/executor.py::_rotate` |
 | NSI auto-clustering | NSI is a manual append-only dictionary with seed/CLI/resolver; auto-clustering requires an ML model and merge/rename policies, not needed to validate the mechanics of groups/agents | `nsi/` (TODO in docs) |
-| `transformers` and native state files | Optional `llama_cpp` GGUF backend is implemented (#20); `transformers` remains post-prototype. Persistent native llama.cpp state (`state_save_file`/`state_load_file`, versioned model/context checks) is tracked in [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38) | `runtime/llm.py`, `runtime/llm_llama_cpp.py` |
+| `transformers` | Deferred until after the prototype | `runtime/llm.py` |
 | Reproducible Ollama generation (`llm_seed`) ([#33](https://github.com/AL0R0T0M/capsule-memory/issues/33)) | `OllamaBackend` does not expose a seed option; repeats estimate sampling variability but cannot be reproduced exactly. Needs an optional `llm_seed` setting, `/api/generate` plumbing and benchmark/CLI flags; default behavior stays unchanged | `config.py`, `runtime/llm_ollama.py`, `runtime/llm.py`, `benchmarks2/run.py` |
 | MoE | Not related to capsule memory mechanics; requires a real MoE model and expert router | — |
 | Real attention for `attention_ema` ([#14](https://github.com/AL0R0T0M/capsule-memory/issues/14)) | Requires real attention weights from the LLM; the prototype uses a proxy EMA by access | `cache/slice_cache.py`, `cache/eviction.py` |

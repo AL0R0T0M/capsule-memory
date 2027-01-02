@@ -1043,8 +1043,7 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   `OllamaBackend` (`Settings.llm_model`, `llm_base_url`, `llm_n_ctx`, `llm_max_tokens`,
   `llm_temperature`, `llm_timeout_seconds`), `opencode_go` → `OpenAICompatBackend`,
   `llama_cpp` → `LlamaCppBackend` (ленивый импорт `runtime/llm_llama_cpp.py`).
-  `transformers` не входит (`TODO(Post-prototype)`), файловая persistence нативного
-  состояния llama.cpp отложена в #38; Protocol расширяемый.
+  `transformers` остаётся в TODO. Общий Protocol не требует поддержки файлов состояния.
 * `OpenAICompatBackend` (`runtime/llm_openai_compat.py`, `backend_name="opencode_go"`):
   OpenAI-совместимый Chat Completions для подписки OpenCode Go, только stdlib
   `urllib.request`. Ключ читается из `OPENCODE_API_KEY` во время запроса и передаётся
@@ -1066,8 +1065,11 @@ adapters_scanned)`; `transitions: tuple[GcTransition, ...]` (капсулы, API
   warnings), `llm_temperature` и `llm_max_tokens`; отсутствие пути/пакета, ошибки
   загрузки, битые completion и пустой текст → `LLMUnavailableError` с подсказками
   (`uv sync --extra llama-cpp`, `CAPSULE_MEMORY_LLM_MODEL_PATH`, GGUF/память). KVPT хранит
-  hash-токены капсул и не связан с нативным состоянием llama.cpp; файловая persistence
-  (`state_save_file`/`state_load_file`) отслеживается в #38. В CI реальный вызов модели
+  hash-токены капсул. Методы `state_save_file` и `state_load_file` доступны только
+  в LlamaCppBackend. Формат CMLL v1 содержит заголовок JSON, активные ID токенов
+  (int32 LE), нативные байты и SHA-256. Заголовок фиксирует SHA-256 GGUF, версию
+  библиотеки, параметры контекста, встроенный токенизатор и формат промпта без
+  шаблона чата. Загружайте только доверенные файлы. В CI реальный вызов модели
   не выполняется; slow-тест пропускается без optional-пакета или GGUF-файла.
 * `TurnExecutor(..., llm_backend=None)`: по умолчанию `FakeLLMBackend`; реальные бэкенды
   (`backend_name != "fake"`) проверяются `check_available()` в конструкторе (fail-fast,
@@ -1872,7 +1874,7 @@ Pydantic); новых ключей Settings не добавлено в 0.10.0. 0
 |---|---|---|
 | Семантический детектор границ капсулы | Границы капсулы — порог токенов `SlidingBuffer`; семантическая сегментация требует реальной LLM/обучаемого классификатора и заметно усложняет детерминизм; `rotate_on_confirmed` не добавлялся | `buffer/sliding.py`, `runtime/executor.py::_rotate` |
 | Автокластеризация НСИ | НСИ — ручной append-only словарь с seed/CLI/резолвером; авто-кластеризация требует ML-модели и политики слияний/переименований, не нужна для проверки механики групп/агентов | `nsi/` (TODO в доках) |
-| `transformers` и файлы нативного состояния | Опциональный `llama_cpp` GGUF-бэкенд реализован (#20); `transformers` остаётся post-prototype. Файловая persistence нативного состояния llama.cpp (`state_save_file`/`state_load_file`, версия/проверка модели и контекста) отслеживается в [#38](https://github.com/AL0R0T0M/capsule-memory/issues/38) | `runtime/llm.py`, `runtime/llm_llama_cpp.py` |
+| `transformers` | Отложено до следующего этапа | `runtime/llm.py` |
 | Воспроизводимая генерация Ollama (`llm_seed`) ([#33](https://github.com/AL0R0T0M/capsule-memory/issues/33)) | `OllamaBackend` не предоставляет опцию seed; повторы оценивают вариативность сэмплирования, но не воспроизводятся точно. Нужны опциональная настройка `llm_seed`, проброс в `/api/generate` и флаги benchmark/CLI; поведение по умолчанию не меняется | `config.py`, `runtime/llm_ollama.py`, `runtime/llm.py`, `benchmarks2/run.py` |
 | MoE | Не относится к механике капсульной памяти; требует реальной MoE-модели и роутера экспертов | — |
 | Реальное внимание для `attention_ema` ([#14](https://github.com/AL0R0T0M/capsule-memory/issues/14)) | Нужны реальные attention weights из LLM; в прототипе прокси-EMA по доступу | `cache/slice_cache.py`, `cache/eviction.py` |

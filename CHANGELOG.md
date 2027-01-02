@@ -14,6 +14,10 @@ See [CHANGELOG.ru.md](CHANGELOG.ru.md) for the Russian version.
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in native llama.cpp state files with compatibility checks and atomic saves (#38).
+
 ## [1.1.0] - 2027-01-01
 
 **Feature release on top of v1.0.0.** Keeps all six phases and the post-prototype work from
