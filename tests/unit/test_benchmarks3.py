@@ -488,7 +488,9 @@ def test_naiverag_adapter_retrieval_and_stats() -> None:
     assert context.source_ids[0] == "s1"
     assert "D1:1" in context.source_ids
     assert context.metadata["fusion"] == "rrf"
-    assert rag.stats()["chunks"] >= 3 and rag.stats()["memory_bytes"] > 0
+    rag_stats = rag.stats()
+    assert rag_stats["chunks"] >= 3 and rag_stats["memory_bytes"] > 0
+    assert rag_stats["embedder_model"] == "hash" and rag_stats["embedder_dim"] == 64
     assert rag.admin("archive", session_id="s1") is False
     rag.reset()
     assert rag.query("alpha").texts == ()
@@ -513,6 +515,8 @@ def test_capsule_memory_adapter_ingest_query_reset(tmp_path: Path) -> None:
         stats = adapter.stats()
         assert stats["items"] == 2 and stats["memory_bytes"] > 0
         assert stats["embed_backend"] == "hash"
+        assert stats["embedder_model"] == "hash" and stats["embedder_dim"] == 64
+        assert "no chunks" in stats["chunk_embedding_space"]
         adapter.reset()
         assert adapter.query("capital", top_k=1).texts == ()
         adapter.ingest(_session("s1", "The capital of Zorblux is RIGHTVILLE."))
@@ -771,9 +775,58 @@ def test_chat_client_chat_models_and_errors(monkeypatch) -> None:
     # malformed responses
     for bad_payload in ({"choices": []}, {"choices": [{"message": {}}]},
                         {"choices": [{"message": {"content": "   "}}]}, {"no": "choices"}):
-        bad_client = ChatClient("m", transport=_transport_factory(calls=[], payload=bad_payload))
+        bad_client = ChatClient(
+            "m",
+            transport=_transport_factory(calls=[], payload=bad_payload),
+            empty_content_retries=0,
+        )
         with pytest.raises(BenchmarkLLMError):
             bad_client.chat([{"role": "user", "content": "x"}])
+
+    # empty content (e.g. reasoning model exhausted completion budget) is retried
+    empty_payloads: list[dict[str, Any]] = [
+        {
+            "choices": [
+                {"message": {"content": "", "reasoning_content": "..."}, "finish_reason": "length"}
+            ],
+            "usage": {"completion_tokens": 8192},
+        },
+        {"choices": [{"message": {"content": " recovered "}, "finish_reason": "stop"}]},
+    ]
+    empty_calls: list[dict[str, Any]] = []
+
+    def empty_then_ok(method, url, body, timeout, headers):
+        del method, url, body, timeout, headers
+        empty_calls.append({})
+        return 200, json.dumps(empty_payloads.pop(0)).encode("utf-8")
+
+    retry_client = ChatClient(
+        "hy4-flash",
+        transport=empty_then_ok,
+        empty_content_retries=2,
+        retry_backoff_seconds=0.0,
+    )
+    retried = retry_client.chat([{"role": "user", "content": "x"}], max_tokens=8192)
+    assert retried.text == "recovered" and retried.finish_reason == "stop"
+    assert len(empty_calls) == 2
+
+    def always_empty(method, url, body, timeout, headers):
+        del method, url, body, timeout, headers
+        return 200, json.dumps(
+            {
+                "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+                "usage": {"completion_tokens": 8192},
+            }
+        ).encode("utf-8")
+
+    empty_client = ChatClient(
+        "hy4-flash",
+        transport=always_empty,
+        empty_content_retries=1,
+        retry_backoff_seconds=0.0,
+    )
+    with pytest.raises(BenchmarkLLMError, match=r"empty content.*finish_reason='length'"):
+        empty_client.chat([{"role": "user", "content": "x"}], max_tokens=8192)
     invalid_json = ChatClient(
         "m", transport=_transport_factory(calls=[], raw=b"not-json")
     )
@@ -791,6 +844,10 @@ def test_chat_client_chat_models_and_errors(monkeypatch) -> None:
         ChatClient("m", session_id=" ")
     with pytest.raises(ValueError):
         ChatClient("m", transport_retries=-1)
+    with pytest.raises(ValueError):
+        ChatClient("m", empty_content_retries=-1)
+    with pytest.raises(ValueError):
+        ChatClient("m", empty_content_retries=True)
     with pytest.raises(ValueError):
         ChatClient("m", retry_backoff_seconds=-1)
 

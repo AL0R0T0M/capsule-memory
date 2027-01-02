@@ -214,6 +214,110 @@ Recall@5 0.783 на AgentMemBench) — **as reported by vendor; not independentl
   OpenCode Go чат-клиент обязан слать заголовок `x-opencode-session` (иначе HTTP 400)
   и повторяет транзиентные транспортные ошибки.
 
+### Перепрогон: `hy4-flash` + fastembed multilingual (расширенный L1 pilot)
+
+Санитизированный отчёт:
+[`docs/BENCHMARK3_RESULTS_HY4_FASTEMBED.json`](BENCHMARK3_RESULTS_HY4_FASTEMBED.json).
+Перепрогон закрывает главную оговорку первого pilot («hash-эмбеддинги могли исказить
+результат») и одновременно меняет answer-модель: `hy4-flash` (OpenCode Go; ручной пробник
+`OpenAICompatBackend.check_available()` / `generate()` с этим id прошёл) и `fastembed`
+multilingual `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384-dim).
+Judge-модели прежние (`deepseek-v4.1-flash` + `mimo-v2.6-flash`); top-k 5, лимит
+контекста 32 000 символов и 2 повтора не менялись. Выборка: LongMemEval 10 answerable +
+5 abstention вопросов (15 эпизодов); LoCoMo 2 диалога × (1 normal + 1 adversarial) = 4
+вопроса; 4 системы × 2 повтора = **152 trial** (все завершены, 456 API-вызовов, 0 ошибок
+judge). Использован `--answer-max-tokens 8192`, т.к. `hy4-flash` — reasoning-модель
+(скрытые рассуждения входят в completion-токены; при 1024 вызов завершился пустым
+`content`, `finish_reason=length`; `ChatClient` повторяет пустой `content` до 2 раз той же
+моделью).
+
+Пространства эмбеддингов: L1-капсулы Capsule Memory создаются с `chunks=()`; summary
+капсул и запросы эмбеддятся в fastembed-пространство 384-dim (`adapter_stats.embedder_model`
+= multilingual-модель и `embedder_dim=384` во всех 38 trial capsule_memory), а chunk ANN
+репозитория (всегда hash-пространство, 64-dim) остаётся пустым и никогда не смешивается с
+текстовыми векторами. NaiveRAG эмбеддит свои чанки и запросы той же fastembed-моделью
+(384-dim); `fullcontext`/`truncation` эмбеддинги не используют.
+
+#### Расширенный pilot (новый прогон, 19 вопросов)
+
+| Датасет | Система | Верно / trial | Success | 95% CI | Abstention | Adversarial | Recall@5 | MRR |
+|---|---|---:|---|---:|---:|---:|---:|---:|
+| LongMemEval | capsule_memory | 24/30 | 80,0% (60,0…100,0%) | 80,0% | n/a | 93,3% | 0,79 |
+| LongMemEval | fullcontext | 10/30 | 33,3% (13,3…60,0%) | 100,0% | n/a | 16,7% | 0,15 |
+| LongMemEval | naiverag | 20/30 | 66,7% (40,0…86,7%) | 100,0% | n/a | 87,8% | 0,84 |
+| LongMemEval | truncation | 10/30 | 33,3% (13,3…60,0%) | 100,0% | n/a | 6,7% | 0,13 |
+| LoCoMo | capsule_memory | 6/8 | 75,0% (25,0…100,0%) | n/a | 100,0% | 8,3% | 0,25 |
+| LoCoMo | fullcontext | 8/8 | 100,0% (100,0…100,0%) | n/a | 100,0% | 45,8% | 0,47 |
+| LoCoMo | naiverag | 4/8 | 50,0% (0,0…100,0%) | n/a | 100,0% | 83,3% | 0,63 |
+| LoCoMo | truncation | 4/8 | 50,0% (0,0…100,0%) | n/a | 100,0% | 8,3% | 0,25 |
+
+#### Matched-подвыборка: до (DeepSeek + hash) → после (hy4-flash + fastembed)
+
+Matched-подвыборка = 4 вопроса первого pilot, которые также входят в расширенную выборку
+(`longmemeval:6071bd76`, `longmemeval:19b5f2b3_abs`, `locomo:conv-48:73`,
+`locomo:conv-48:192`); системы, повторы, judge и лимит контекста те же; отличаются только
+answer-модель и backend эмбеддингов (плюс reasoning `max_tokens`). CI при N=4 остаются
+0–100%.
+
+| Датасет | Система | Success до → после | Recall@5 до → после | MRR до → после | Abstention до → после | Adversarial до → после |
+|---|---|---|---|---|---|---|
+| LongMemEval | capsule_memory | 50,0% → 100,0% (+50,0 п.п.) | 25,0% → 100,0% | 0,17 → 0,67 | 100,0% → 100,0% | n/a |
+| LongMemEval | fullcontext | 50,0% → 50,0% (0,0 п.п.) | 25,0% → 25,0% | 0,27 → 0,27 | 100,0% → 100,0% | n/a |
+| LongMemEval | naiverag | 50,0% → 100,0% (+50,0 п.п.) | 75,0% → 100,0% | 0,60 → 1,00 | 100,0% → 100,0% | n/a |
+| LongMemEval | truncation | 50,0% → 50,0% (0,0 п.п.) | 0,0% → 0,0% | 0,00 → 0,00 | 100,0% → 100,0% | n/a |
+| LoCoMo | capsule_memory | 50,0% → 50,0% (0,0 п.п.) | 0,0% → 0,0% | 0,00 → 0,00 | n/a | 100,0% → 100,0% |
+| LoCoMo | fullcontext | 100,0% → 100,0% (0,0 п.п.) | 75,0% → 75,0% | 0,38 → 0,38 | n/a | 100,0% → 100,0% |
+| LoCoMo | naiverag | 50,0% → 50,0% (0,0 п.п.) | 0,0% → 100,0% | 0,06 → 0,27 | n/a | 100,0% → 100,0% |
+| LoCoMo | truncation | 50,0% → 50,0% (0,0 п.п.) | 0,0% → 0,0% | 0,00 → 0,00 | n/a | 100,0% → 100,0% |
+
+L3 нового прогона (152 завершённых trial): 456 API-вызовов (3,0/запрос); answer p50
+5,43 с / p95 16,14 с; judge p50 3,09 с / p95 6,17 с; total p50 9,00 с / p95 19,66 с; в
+среднем 5394,1 токена на trial (prompt 4548,1, completion 846,0; completion answer
+включает рассуждения, среднее 759,3, максимум 4746); память на диске в среднем
+1 874 139 B (`capsule_memory` 4 808 811 B, `naiverag` 1 870 761 B,
+`fullcontext`/`truncation` 408 492 B); ingest в среднем 4,70 с (`capsule_memory` 1,77 с,
+`naiverag` 17,04 с, baselines 0,001 с); стоимость USD — `not measured (subscription; no
+price table provided)`.
+
+#### Что изменилось при переходе с hash на fastembed (честно)
+
+- **Retrieval и success на LongMemEval резко выросли у систем с эмбеддингами.** На
+  matched-подвыборке `capsule_memory`: success 50,0% → 100,0% (+50,0 п.п.), Recall@5
+  25,0% → 100,0%, MRR 0,17 → 0,67; `naiverag`: success 50,0% → 100,0%, Recall@5 75,0% →
+  100,0%, MRR 0,60 → 1,00. Ранее проваленный knowledge-update вопрос (`6071bd76`) теперь
+  проходит оба повтора у `capsule_memory` и `naiverag` (обновлённое значение попадает в
+  retrieved-контекст), тогда как `fullcontext`/`truncation` по-прежнему его проваливают
+  (у них нет эмбеддингов, и на matched-подвыборке они не изменились). На расширенной
+  выборке `capsule_memory` лидирует на LongMemEval: 24/30 (80,0%, 95% CI 60,0–100,0%)
+  против `naiverag` 20/30 (66,7%, CI 40,0–86,7%), `fullcontext` 10/30 (33,3%) и
+  `truncation` 10/30 (33,3%); Recall@5 у `capsule_memory` 93,3%, MRR 0,79.
+- **Конфаунд:** answer-модель и эмбеддинги сменились одновременно, расширенная выборка
+  отличается от первого pilot, а в matched-подвыборке всего 4 вопроса. Это не
+  контролируемая ablation fastembed против hash: неизменные строки
+  `fullcontext`/`truncation` и движение retrieval только у двух систем с эмбеддингами
+  согласуются с тем, что прирост на LongMemEval дал fastembed, но не доказывают это.
+  Ablation «fastembed + та же answer-модель» не запускалась (бюджет).
+- **На LoCoMo у Capsule Memory улучшения нет.** На matched-подвыборке все четыре LoCoMo
+  дельты у `capsule_memory` нулевые (success 50,0%, Recall@5 0,0%, MRR 0,00), как и у
+  `fullcontext` (100,0%); на расширенной выборке `capsule_memory` 6/8 (75,0%, CI
+  25,0–100,0%) против `fullcontext` 8/8 (100,0%), `naiverag` 4/8 (50,0%), `truncation`
+  4/8 (50,0%). Capsule Memory по-прежнему проваливает normal-вопрос `conv-48:73` (0/2) и
+  проходит `conv-49:0` (2/2); её session-level Recall@5 на LoCoMo всего 8,3%. У NaiveRAG
+  retrieval на LoCoMo улучшился (matched Recall@5 0,0% → 100,0%, MRR 0,06 → 0,27), но
+  success остался 50,0%, потому что top-5 чанков часто слишком малы, чтобы содержать
+  ответ (например 340/549 символов). Все системы прошли оба adversarial-вопроса в обоих
+  повторах (100%) — различающей силы нет.
+- **Abstention — оставшаяся слабость Capsule Memory:** 8/10 (80,0%) против 10/10 у всех
+  baselines; она провалила `longmemeval:09ba9854_abs` в обоих повторах, ответив
+  конкретной экономией на такси/автобусе вместо отказа. Только answerable-вопросы:
+  `capsule_memory` 16/20 (80,0%), `naiverag` 10/20 (50,0%),
+  `fullcontext`/`truncation` 0/20.
+- **Итог:** с fastembed multilingual и `hy4-flash` Capsule Memory — лучшая система на этой
+  выборке LongMemEval (широкий CI, малый N), но на LoCoMo она всё ещё не выигрывает
+  (`fullcontext` впереди). `not measured`: согласованный reduced L1, полный L1, BEAM,
+  конкуренты (нет ключа/SDK), frontier-модели (нет ключа), стоимость USD; L2 не
+  перезапускался.
+
 ## Воспроизведение
 
 ```bash
@@ -223,6 +327,14 @@ export OPENCODE_API_KEY="..."   # только env; не коммитьте
 # reduced L1 + L3 (L2 отдельно)
 uv run python -m benchmarks3.run --layer l1 --out benchmarks3/results/bench_l1.json
 uv run python -m benchmarks3.run --layer l2 --out benchmarks3/results/bench_l2.json
+# расширенный L1 pilot: hy4-flash + fastembed multilingual (см. Результаты)
+uv run python -m benchmarks3.run --layer l1 --model hy4-flash \
+  --judge-models deepseek-v4.1-flash,mimo-v2.6-flash \
+  --embed-backend fastembed \
+  --fastembed-model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 \
+  --answer-max-tokens 8192 --lme-answerable 10 --lme-abstention 5 \
+  --locomo-dialogues 2 --locomo-normal 1 --locomo-adversarial 1 \
+  --workers 4 --out benchmarks3/results/l1_hy4_fastembed.json
 # L3-агрегация по существующим trial'ам (без API-вызовов)
 uv run python -m benchmarks3.run --layer l3 \
   --trials-file benchmarks3/results/bench_l1.trials.jsonl \

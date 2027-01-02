@@ -83,7 +83,18 @@ extra chat model if `/models` exposes one, otherwise the answer model as single 
 `--lme-file`, `--locomo-file`, `--no-download`, `--workers N` (parallel answer/judge calls
 per episode; default 1). The chat client sends the required `x-opencode-session` header and
 retries transient transport errors; judge calls use 256 max tokens (reasoning models need
-room for reasoning before the YES/NO answer).
+room for reasoning before the YES/NO answer). Reasoning answer models such as `hy4-flash`
+spend completion tokens on hidden reasoning first: with `--answer-max-tokens 1024` a call
+can finish with empty content (`finish_reason=length`); the `hy4-flash` + fastembed pilot
+used `--answer-max-tokens 8192`. For multilingual fastembed pass both flags explicitly:
+`--embed-backend fastembed --fastembed-model sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`
+(384-dim text space). Capsule Memory L1 capsules have no chunks, so the repository chunk
+ANN (always hash space, 64-dim) stays empty and is never mixed with the capsule text
+space; NaiveRAG embeds its chunks and queries with the same fastembed model. Empty
+`content` responses from reasoning models are retried up to 2 times with the same model
+(no substitution) before stopping with an error that includes `finish_reason`. Adapter
+stats record `embedder_model`/`embedder_dim`; the expanded L1 pilot results are in
+`docs/BENCHMARK3_RESULTS_HY4_FASTEMBED.json` and `docs/BENCHMARK3.md`/`.ru.md`.
 
 ### Resumability and rate limits
 

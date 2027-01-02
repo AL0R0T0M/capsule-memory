@@ -379,10 +379,17 @@ class CapsuleMemoryAdapter:
         return False
 
     def stats(self) -> dict[str, Any]:
+        embedder = getattr(self._repository, "embedder", None)
         return {
             "items": len(self._entries),
             "memory_bytes": dir_size_bytes(self._work_dir),
             "embed_backend": self._settings.embed_backend,
+            "embedder_model": getattr(embedder, "model_name", None),
+            "embedder_dim": getattr(embedder, "dim", None),
+            # L1 adapter creates capsules with chunks=(), so the repository chunk ANN
+            # (always hash space, embedding_dim=64) is empty; capsule retrieval uses
+            # the text-space embedder (fastembed when selected).
+            "chunk_embedding_space": "hash (unused: L1 capsules have no chunks)",
             "outcome_aware_routing": self._outcome_aware_routing,
             "include_provenance_in_context": self._include_provenance_in_context,
         }

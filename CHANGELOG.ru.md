@@ -67,6 +67,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Harness: заголовок `x-opencode-session` для OpenCode Go, повторы транзиентных
   транспортных ошибок, judge max tokens 256, `--workers` для параллельных вызовов,
   `--locomo-dialogues`, исправлена агрегация judge-латентности.
+- Перепрогон L1 Benchmark 3 с `hy4-flash` + fastembed multilingual
+  (`docs/BENCHMARK3_RESULTS_HY4_FASTEMBED.json`, `docs/BENCHMARK3.md`/`.ru.md`):
+  расширенный pilot LongMemEval (10 answerable + 5 abstention) и LoCoMo (2 диалога × 1
+  normal + 1 adversarial), 4 системы × 2 повтора = 152 trial, answer `hy4-flash`
+  (OpenCode Go; пробник `OpenAICompatBackend` с этим id прошёл, `--answer-max-tokens
+  8192`, т.к. это reasoning-модель), те же два judge, текстовые эмбеддинги `fastembed`
+  multilingual `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` (384-dim;
+  L1-капсулы Capsule Memory без chunks, поэтому hash chunk ANN пуст; чанки NaiveRAG —
+  fastembed). Результаты: на LongMemEval `capsule_memory` 24/30 (80,0%, CI 60–100%)
+  против `naiverag` 20/30 (66,7%), `fullcontext`/`truncation` 10/30 (33,3%); на
+  matched-подвыборке old DeepSeek+hash → new у `capsule_memory` success 50%→100%,
+  Recall@5 25%→100%, MRR 0,17→0,67 (`naiverag` 50%→100%, R@5 75%→100%, MRR 0,60→1,00;
+  `fullcontext`/`truncation` без изменений); LoCoMo `capsule_memory` 6/8 (75,0%) всё ещё
+  ниже `fullcontext` 8/8 (100,0%). Конфаунд со сменой answer-модели (не изолированная
+  ablation эмбеддингов); согласованный reduced L1, полный L1 и BEAM — `not measured`;
+  L2 не перезапускался. Harness: `ChatClient` повторяет пустой `content` (усечение
+  reasoning-модели) до 2 раз той же моделью, указывает `finish_reason` в ошибке; stats
+  адаптеров пишут `embedder_model`/`embedder_dim` (Capsule Memory также фиксирует, что
+  hash chunk space не используется).
 
 ## [1.1.0] - 2027-01-01
 
